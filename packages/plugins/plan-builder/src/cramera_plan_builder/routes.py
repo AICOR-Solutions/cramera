@@ -23,6 +23,7 @@ from cramera_plan_builder.environments import (
 )
 from cramera_plan_builder.exceptions import (
     ContentTooLarge,
+    NoTwin,
     MalformedRequestBody,
     NotAUrdfFile,
     PlanBuilderError,
@@ -42,6 +43,7 @@ from cramera_protocol.detection import ScanRequest, SceneScanOrder
 from cramera_protocol.grounding import PlanDiagnostics
 from cramera_protocol.plan_builder import (
     ActionSchema,
+    SceneStaging,
     ConstraintText,
     DemoDocument,
     PlanBuilderCatalog,
@@ -255,6 +257,7 @@ class PlanBuilderRoutes:
                 self.answer_acknowledge,
             ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.SCAN, self.answer_scan),
+            PluginRoute(HttpMethod.POST, PlanBuilderRoute.SCENE, self.answer_scene),
             PluginRoute(
                 HttpMethod.POST, PlanBuilderRoute.VALIDATE, self.answer_validate
             ),
@@ -583,6 +586,29 @@ class PlanBuilderRoutes:
         :return: The state of the demo started last, its stop acknowledged.
         """
         return Response.of_json(self.with_validation_held(self.runner.acknowledge()))
+
+    # %% the scene page
+
+    def answer_scene(self, request: Request) -> Response:
+        """
+        Show the viewer's scene page the deployment's world: the robot profile's twin,
+        staged as a live scene, unless a demo runs, whose world the page follows
+        instead. A staged scene moves nothing, on the real robot neither.
+
+        :param request: A post; its body is not read.
+        :return: The :class:`SceneStaging`.
+        :raises NoTwin: When no robot profile is configured.
+        :raises SafetyStopNotAcknowledged: While nobody acknowledged the safety stop of
+            the demo started last.
+        :raises RunRecordSaving: While the demo started last saves its run's record.
+        """
+        twin = self.profile.twin()
+        if twin is None:
+            raise NoTwin()
+        status = self.runner.stage_unless_running(self.runnable(twin))
+        return Response.of_json(
+            SceneStaging(live_url=self.live_url, run=self.with_validation_held(status))
+        )
 
     # %% scans
 

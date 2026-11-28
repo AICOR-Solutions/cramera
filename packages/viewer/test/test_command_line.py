@@ -374,3 +374,14 @@ def test_the_viewer_command_blocks_no_signal_its_children_would_inherit(tmp_path
         process.send_signal(signal.SIGTERM)
         process.wait(timeout=20)
     assert process.returncode == 0
+
+
+def test_the_configuration_reads_the_scene_pages_side_panels_from_the_environment(
+    locations,
+):
+    configuration = ViewerConfiguration.from_arguments(
+        [], locations, {EnvironmentVariable.SCENE_PANELS: "robot, knowledge"}
+    )
+
+    assert configuration.scene_panels == ["robot", "knowledge"]
+    assert ViewerConfiguration.from_arguments([], locations).scene_panels is None

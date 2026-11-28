@@ -164,7 +164,7 @@ export class QuestionsPanel {
     this.#note.hidden = true;
     this.#presets = document.createElement('div');
     this.#presets.className = 'presets';
-    this.#answer = new AnswerView(document, (window) => this.#replay(window));
+    this.#answer = new AnswerView(document, (window) => this.#replay(window), (entity) => this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, [entity]));
     body.append(this.#reading, this.#note, this.#presets, this.#answer.element);
     this.element.append(box, body);
     this.#showReading(null);

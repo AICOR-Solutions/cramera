@@ -107,6 +107,53 @@ def test_without_a_simulated_scene_the_robot_perceives_its_own(tmp_path, profile
     assert ConfiguredProfile.of_file(without).simulated_objects is None
 
 
+def test_the_twin_is_the_simulated_scene_with_the_profile_s_robot(configured):
+    twin = configured.twin()
+    assert [item.identifier for item in twin.objects] == ["left_cup", "right_cup"]
+    [robot] = twin.robots
+    assert robot.model == "tracy"
+    assert robot.label == "Tracy"
+    assert robot.pose == Pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    assert twin.selected_robot == robot.identifier
+    assert twin.environment is None
+
+
+def test_the_twin_keeps_where_the_scene_stands_the_robot_and_its_environment(
+    tmp_path, profile_file
+):
+    document = json.loads(profile_file.read_text("utf-8"))
+    document[RobotProfileKey.ENVIRONMENT] = "kitchen"
+    profile = tmp_path / "tracy.json"
+    profile.write_text(json.dumps(document), "utf-8")
+    scene = json.loads((profile_file.parent / "scenes" / "two_cups.json").read_text())
+    standing = PlannedRobot(
+        identifier="robot_1",
+        model="tracy",
+        label="Tracy at the table",
+        pose=Pose(1.0, 0.0, 0.9, 0.0, 0.0, 0.0, 1.0),
+    )
+    scene["robots"] = [standing.to_json()]
+    (tmp_path / "scenes").mkdir()
+    (tmp_path / "scenes" / "two_cups.json").write_text(json.dumps(scene), "utf-8")
+    (tmp_path / "templates").symlink_to(profile_file.parent / "templates")
+    twin = ConfiguredProfile.of_file(profile).twin()
+    assert twin.robots == [standing]
+    assert twin.environment == "kitchen"
+
+
+def test_the_twin_of_the_attached_real_robot_holds_no_simulated_objects(
+    profile_with_a_real_run,
+):
+    attached = ConfiguredProfile.of_file(profile_with_a_real_run, RobotConnection.REAL)
+    twin = attached.twin()
+    assert twin.objects == []
+    assert [robot.model for robot in twin.robots] == ["tracy"]
+
+
+def test_without_a_profile_there_is_no_twin():
+    assert ConfiguredProfile().twin() is None
+
+
 # %% resolving skills
 
 

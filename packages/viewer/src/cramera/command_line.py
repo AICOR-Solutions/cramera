@@ -111,6 +111,12 @@ class ViewerConfiguration:
     :attr:`EnvironmentVariable.NAVIGATION`; None for every page.
     """
 
+    scene_panels: Optional[List[str]] = None
+    """
+    The identities of the side panels the scene page offers as tabs, from
+    :attr:`EnvironmentVariable.SCENE_PANELS`; None for every panel.
+    """
+
     @classmethod
     def from_arguments(
         cls,
@@ -172,7 +178,10 @@ class ViewerConfiguration:
             public_origin=public_origin,
             ends_with_input=parsed.lifeline,
             deployment=(environment or {}).get(EnvironmentVariable.DEPLOYMENT),
-            navigation=navigation_of(environment or {}),
+            navigation=identities_of(environment or {}, EnvironmentVariable.NAVIGATION),
+            scene_panels=identities_of(
+                environment or {}, EnvironmentVariable.SCENE_PANELS
+            ),
         )
 
     def scene_directories(self) -> List[SceneDirectory]:
@@ -201,6 +210,7 @@ class ViewerConfiguration:
             branding=self.branding,
             deployment=self.deployment,
             navigation=self.navigation,
+            scene_panels=self.scene_panels,
         )
         answerer = RequestAnswerer(router=application.router(), policy=self.policy())
         return HttpServer(
@@ -282,13 +292,16 @@ class ViewerConfiguration:
 # %% origins
 
 
-def navigation_of(environment: Mapping[str, str]) -> Optional[List[str]]:
+def identities_of(
+    environment: Mapping[str, str], variable: EnvironmentVariable
+) -> Optional[List[str]]:
     """
     :param environment: The environment variables.
-    :return: The identities of the pages :attr:`EnvironmentVariable.NAVIGATION` names,
-        in its order, or None when it is unset.
+    :param variable: A variable naming identities separated by commas, such as
+        :attr:`EnvironmentVariable.NAVIGATION`.
+    :return: The identities it names, in its order, or None when it is unset.
     """
-    named = environment.get(EnvironmentVariable.NAVIGATION)
+    named = environment.get(variable)
     if named is None:
         return None
     return [identity.strip() for identity in named.split(",") if identity.strip()]

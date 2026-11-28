@@ -132,6 +132,30 @@ pages stay reachable by their address. Unset, every page is linked. A page that 
 the user at another page asks `pageShown(info, identity)` of `app/site-header.js`
 first, and words its text without that page where the top bar does not link it.
 
+### The scene page
+
+A plugin module registered in the scene page receives a `PluginContext` with, beside the
+event bus, the side panels, the viewer's routes, the 3D view and the query slot:
+
+| Member | What it is |
+|--------|------------|
+| `worlds` | The worlds offered to the page. `worlds.offer(source)` adds a source, an async function answering a `WorldOffer(address, waiting, following, ended, badged)` or null. When the page's address names neither a scene nor a live publisher, the page follows the first offered world, with the offer's texts, before it shows the scenes directories' first bundle. The plan builder offers the robot profile's twin, staged as a live scene unless a plan runs, whose world it offers instead (`POST /api/plugins/plan-builder/scene`). |
+| `actions` | The scene card's place for next steps, such as the plan builder's *Build a plan →*. |
+| `knowledge` | The Knowledge panel: `knowledge.addView(identity, title, element)` adds a view behind its switch. The questions plugin adds its graphs there; the viewer adds *Classes*, the embedded ontology browser, loaded when first shown. |
+
+A plugin the top bar links gets its side panels without a tab; `panels.addTab(panel)`
+gives a panel about the shown scene a tab anyway, as the plan builder's *Robot* panel
+(the profile's skills, the robot's arms, grippers and joints).
+
+A product may name the side panels the scene page offers as tabs, with the environment
+variable `CRAMERA_SCENE_PANELS`: panel identities separated by commas, in tab order,
+such as `robot,knowledge,scene-graph,details`. The viewer's information reports them as
+`scenePanels`. The other panels get no tab and are shown only when asked for (a link,
+the Live badge). Named so, the Layers overlay starts folded, the scene picker is hidden
+while an offered world is shown, and where `knowledge` is among them the query slot
+docks at the Knowledge panel's top, so the questions and the graphs are one panel.
+Unset, every panel has a tab and the query slot stays above them.
+
 ### Header items
 
 A plugin's header module adds items to the top bar of every page that shows it. The

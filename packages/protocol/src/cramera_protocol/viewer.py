@@ -122,6 +122,14 @@ class EnvironmentVariable(StrEnum):
     Unset, the top bar links every page.
     """
 
+    SCENE_PANELS = "CRAMERA_SCENE_PANELS"
+    """
+    The side panels the scene page offers as tabs, in their order, as identities
+    separated by commas, such as ``knowledge`` and ``details``. A product built on
+    cramera names the panels its people need; the others get no tab. Unset, the scene
+    page offers every panel.
+    """
+
 
 # %% plugins
 
@@ -400,6 +408,12 @@ class ViewerInfoKey(StrEnum):
     The pages the top bar links, or null for every page.
     """
 
+    SCENE_PANELS = "scenePanels"
+    """
+    The side panels the scene page offers as tabs, in their order, or null for every
+    panel.
+    """
+
 
 class Serving(StrEnum):
     """
@@ -470,4 +484,12 @@ class ViewerInfo(JsonDocument):
     """
     The identities of the pages the top bar links, as
     :attr:`EnvironmentVariable.NAVIGATION` names them, or None for every page.
+    """
+
+    scene_panels: Optional[List[str]] = document_field(
+        ViewerInfoKey.SCENE_PANELS, default=None
+    )
+    """
+    The identities of the side panels the scene page offers as tabs, in their order,
+    as :attr:`EnvironmentVariable.SCENE_PANELS` names them, or None for every panel.
     """

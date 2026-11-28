@@ -12,10 +12,12 @@ from pathlib import Path
 from typing_extensions import List, Mapping, Optional
 
 from cramera_plan_builder.exceptions import RunModeNotOffered
+from cramera_protocol.geometry import Pose
 from cramera_protocol.plan_builder import (
     DemoDocument,
     PlanDocument,
     PlannedObject,
+    PlannedRobot,
     PlanStep,
     PlanTemplate,
     RunMode,
@@ -32,6 +34,17 @@ from cramera_protocol.validation import ValidationOrder
 
 # %% configured profile
 
+TWIN_NAME = "twin"
+"""
+The name of the twin of a profile that names no simulated scene.
+"""
+
+TWIN_ROBOT = "robot_1"
+"""
+The identity of the robot the twin adds when its scene holds none of the profile's.
+"""
+
+
 
 @dataclass(frozen=True)
 class ConfiguredProfile:
@@ -47,6 +60,11 @@ class ConfiguredProfile:
     templates: List[PlanTemplate] = field(default_factory=list)
     """
     The plans the profile offers to start from, in the profile's order.
+    """
+
+    scene: Optional[PlanDocument] = None
+    """
+    The profile's simulated scene, or None when it names none.
     """
 
     simulated_objects: Optional[List[PlannedObject]] = None
@@ -137,6 +155,7 @@ class ConfiguredProfile:
         return cls(
             profile=profile,
             templates=templates,
+            scene=scene,
             simulated_objects=(
                 None
                 if scene is None or connection is RobotConnection.REAL
@@ -212,6 +231,36 @@ class ConfiguredProfile:
             profile or when it does not say.
         """
         return None if self.profile is None else self.profile.camera_mount
+
+    def twin(self) -> Optional[PlanDocument]:
+        """
+        :return: The deployment's world as its plans start from it, which the viewer's
+            scene page shows: the profile's environment, its robot where the simulated
+            scene stands it (at the origin when the scene holds none of its model) and,
+            in simulation, the simulated scene's objects; attached to the real robot,
+            the robot's own perception finds the objects, so the twin holds none. None
+            without a profile.
+        """
+        profile = self.profile
+        if profile is None:
+            return None
+        scene = self.scene or PlanDocument(name=TWIN_NAME)
+        robot = next(
+            (robot for robot in scene.robots if robot.model == profile.robot),
+            PlannedRobot(
+                identifier=TWIN_ROBOT,
+                model=profile.robot,
+                label=profile.label,
+                pose=Pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            ),
+        )
+        return replace(
+            scene,
+            environment=scene.environment or profile.environment,
+            robots=[replace(robot, steps=[])],
+            selected_robot=robot.identifier,
+            objects=list(self.simulated_objects or []),
+        )
 
     @staticmethod
     def plan_file(path: Path) -> PlanDocument:

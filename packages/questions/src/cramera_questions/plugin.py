@@ -51,6 +51,16 @@ The version of this source tree, as its ``pyproject.toml`` declares it; reported
 the plugin runs from the sources without being installed.
 """
 
+PYTHON_SUFFIX = ".py"
+"""
+The suffix of a Python module's file.
+"""
+
+PACKAGE_INITIALIZER = "__init__.py"
+"""
+The file that makes a directory a regular package.
+"""
+
 ModuleFinder = Callable[[str], Optional[ModuleSpec]]
 """
 Finds a top-level module without importing it; :func:`importlib.util.find_spec` outside
@@ -122,10 +132,30 @@ class QueryLanguageInstallation:
     def has_code(self, dependency: QuestionsDependency) -> bool:
         """
         :param dependency: A top-level module.
-        :return: Whether a module with code of its own is found under that name.
+        :return: Whether a module with code of its own is found under that name: a
+            module, a package, or a namespace package, as krrood split into several
+            distributions is, one of whose directories holds a module or a package.
         """
         specification = self.finder(dependency.value)
-        return specification is not None and specification.origin is not None
+        if specification is None:
+            return False
+        if specification.origin is not None:
+            return True
+        return any(
+            self.holds_code(Path(location))
+            for location in specification.submodule_search_locations or []
+        )
+
+    @staticmethod
+    def holds_code(directory: Path) -> bool:
+        """
+        :param directory: A directory of a namespace package.
+        :return: Whether it holds a module or a package.
+        """
+        return directory.is_dir() and any(
+            entry.suffix == PYTHON_SUFFIX or (entry / PACKAGE_INITIALIZER).is_file()
+            for entry in directory.iterdir()
+        )
 
 
 @dataclass(frozen=True)

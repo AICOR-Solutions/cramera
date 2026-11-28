@@ -27,6 +27,7 @@ from cramera_plan_builder.bridge_processes import ProcessFile
 from cramera_plan_builder.constraints import ConstraintCompiler
 from cramera_plan_builder.demos import DEMO_SUFFIX, DemoTemplate
 from cramera_plan_builder.exceptions import (
+    NoTwin,
     PlanNotValidated,
     PlanRunning,
     RunModeNotOffered,
@@ -51,6 +52,7 @@ from cramera_protocol.detection import ScanRequest, SceneScan
 from cramera_protocol.live import LIVE_HOST, LIVE_PORT
 from cramera_protocol.geometry import Pose
 from cramera_protocol.plan_builder import (
+    SceneStaging,
     ArmReport,
     ConstraintText,
     DemoDocument,
@@ -447,6 +449,74 @@ def test_a_run_is_started_and_stopped(serve, output, workspace_loader, plan):
     assert started.state is RunState.RUNNING and started.mode is RunMode.STAGE
     assert stopped.state is RunState.STOPPED
     assert RunStatus.from_json(json.loads(get(PlanBuilderRoute.RUN).body)) == stopped
+
+
+def twin_plugin(output, workspace_loader, profile: bool = True) -> PlanBuilderPlugin:
+    """
+    :return: A plan builder of Tracy's test profile, or of none, whose demos wait
+        until they are stopped.
+    """
+    environment = {PlanBuilderVariable.OUTPUT: str(output)}
+    if profile:
+        environment[RobotProfileVariable.PROFILE] = str(
+            DATASET / "profile" / "tracy.json"
+        )
+    return PlanBuilderPlugin(
+        environment=environment,
+        workspace=workspace_loader,
+        template=DemoTemplate(DATASET / "templates" / "waiting_demo.py"),
+    )
+
+
+def test_the_scene_page_is_shown_the_profiles_twin_staged_live(
+    serve, output, workspace_loader
+):
+    answerer = serve(twin_plugin(output, workspace_loader))
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    assert answer.status == HTTPStatus.OK, answer.body
+    staging = SceneStaging.from_json(json.loads(answer.body))
+    catalog = PlanBuilderCatalog.from_json(
+        json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body)
+    )
+    assert staging.live_url == catalog.live_url
+    assert staging.run.state is RunState.RUNNING
+    assert staging.run.mode is RunMode.STAGE
+    staged = demo_document(Path(staging.run.path).read_text("utf-8"))
+    twin = ConfiguredProfile.of_file(DATASET / "profile" / "tracy.json").twin()
+    assert staged.plan.robots == twin.robots
+    assert staged.plan.objects == twin.objects
+    assert staged.plan.environment == twin.environment
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+
+def test_showing_the_scene_leaves_a_running_demo_running(
+    serve, output, workspace_loader, plan
+):
+    answerer = serve(twin_plugin(output, workspace_loader))
+    started = RunStatus.from_json(
+        json.loads(
+            send(
+                answerer,
+                HttpMethod.POST,
+                PlanBuilderRoute.RUN,
+                json.dumps(RunRequest(plan=plan, mode=RunMode.STAGE).to_json()).encode(),
+            ).body
+        )
+    )
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    staging = SceneStaging.from_json(json.loads(answer.body))
+    assert staging.run.path == started.path
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+
+def test_without_a_profile_there_is_no_scene_to_show(serve, output, workspace_loader):
+    answerer = serve(twin_plugin(output, workspace_loader, profile=False))
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    assert answer.status == HTTPStatus.NOT_FOUND
+    assert json.loads(answer.body)[ErrorKey.ERROR] == NoTwin().message()
+    assert RunStatus.from_json(
+        json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
+    ).state is RunState.IDLE
 
 
 def test_an_unfinished_plan_is_not_run(post, read_plan):

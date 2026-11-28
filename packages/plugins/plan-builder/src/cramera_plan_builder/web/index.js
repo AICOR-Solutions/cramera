@@ -1,12 +1,29 @@
 /**
- * The plan view in the viewer: a side panel that shows the plan of a replayed recording
- * as the builder's step cards, with every parameter and constraint each step was
- * recorded with, following the playhead.
+ * The plan builder in the viewer's scene page: a side panel that shows the plan of a
+ * replayed recording as the builder's step cards, with every parameter and constraint
+ * each step was recorded with, following the playhead; the robot profile's twin offered
+ * as the world the page shows when its address names no scene; and *Build a plan* as
+ * the page's next step.
  */
 
-import { PlanBuilderFile, PlanBuilderName, SceneKey, ViewerEvent } from '../../protocol.js';
+import {
+  PlanBuilderCatalogKey,
+  PlanBuilderFile,
+  PlanBuilderName,
+  RobotProfileKey,
+  RunMode,
+  RunStatusKey,
+  SceneKey,
+  SceneStagingKey,
+  Serving,
+  ViewerEvent,
+  ViewerInfoKey,
+} from '../../protocol.js';
+import { WorldOffer } from '../../app/plugin-modules.js';
 import { SidePanel } from '../../panels/panel-host.js';
+import { PlanBuilderApi } from './builder/builder-api.js';
 import { RecordedPlanView } from './builder/recorded-plan-view.js';
+import { RobotPanel, RobotPanelName } from './robot-panel.js';
 
 /**
  * The panel's tab text.
@@ -22,6 +39,72 @@ const FIRST_FRAME = 0;
  * The stylesheet of the step cards, next to this module.
  */
 const STEPS_STYLESHEET = new URL(PlanBuilderFile.STEPS_STYLESHEET, import.meta.url).href;
+
+/**
+ * The stylesheet of the plan builder's parts of the scene page, next to this module.
+ */
+const SCENE_STYLESHEET = new URL('scene.css', import.meta.url).href;
+
+/**
+ * The scene page's next step, which opens the plan builder.
+ */
+export const NEXT_STEP_TEXT = 'Build a plan →';
+
+/**
+ * The plan builder's page, next to this module.
+ */
+const BUILDER_PAGE = new URL(PlanBuilderFile.PAGE, import.meta.url).href;
+
+/**
+ * What the scene page says about the twin it shows, in the person's words.
+ */
+export const TwinText = Object.freeze({
+  /**
+   * @param {string} robot The robot's label.
+   * @returns {string} What the page says while the twin is loaded.
+   */
+  waiting: (robot) => `Loading ${robot} and its world. The first time this takes up to a minute.`,
+  /**
+   * @param {string} robot The robot's label.
+   * @returns {string} What the page says while it shows the twin.
+   */
+  staged: (robot) => `${robot} and its world, as plans start from it. Nothing moves here.`,
+  RUNNING: 'Following the run started in the Plan Builder.',
+  ENDED: 'This view is no longer updated; it shows the last state. Open Scene again to load the world.',
+});
+
+// %% the twin
+
+/**
+ * Offer the scene page the robot profile's twin; a deployment without a profile offers
+ * none.
+ * @param {import('../../app/plugin-modules.js').WorldOffers} worlds The worlds offered
+ *   to the scene page.
+ * @param {PlanBuilderApi} api The plan builder's routes.
+ * @param {Promise<Object>=} catalog The plan builder's catalog, once read.
+ */
+export function offerTwin(worlds, api, catalog = api.catalog()) {
+  worlds.offer(async () => {
+    const profile = (await catalog)[PlanBuilderCatalogKey.PROFILE];
+    if (!profile) return null;
+    const robot = profile[RobotProfileKey.LABEL];
+    const staging = await api.stageScene();
+    const staged = staging[SceneStagingKey.RUN][RunStatusKey.MODE] === RunMode.STAGE;
+    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? TwinText.staged(robot) : TwinText.RUNNING, TwinText.ENDED, !staged);
+  });
+}
+
+/**
+ * @param {Document} document The scene page's document.
+ * @returns {HTMLAnchorElement} *Build a plan*, the scene page's next step.
+ */
+export function nextStep(document) {
+  const link = document.createElement('a');
+  link.className = 'primary next-step';
+  link.href = BUILDER_PAGE;
+  link.textContent = NEXT_STEP_TEXT;
+  return link;
+}
 
 // %% panel
 
@@ -109,12 +192,14 @@ export class PlanBuilderPanel {
 // %% registration
 
 /**
- * Add the plan view's panel and the step cards' stylesheet to the viewer.
+ * Add the plan view's panel and the step cards' stylesheet to the viewer, offer the
+ * scene page the twin and put *Build a plan* among its actions.
  * @param {import('../../app/plugin-modules.js').PluginContext} context What the viewer offers.
  * @param {Document=} document The viewer's document.
+ * @param {function(string, Object=): Promise<Response>=} fetch Fetches a URL.
  * @returns {PlanBuilderPanel} The panel.
  */
-export function register(context, document = globalThis.document) {
+export function register(context, document = globalThis.document, fetch = globalThis.fetch?.bind(globalThis)) {
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = STEPS_STYLESHEET;
@@ -122,5 +207,19 @@ export function register(context, document = globalThis.document) {
   const panel = new PlanBuilderPanel(document);
   panel.connect(context.bus, context.panels);
   context.panels.add(new SidePanel(PlanBuilderName.PLUGIN, PANEL_TITLE, panel.element));
+  context.actions?.append(nextStep(document));
+  // a static site has no plan builder routes to ask, and so no twin
+  if (!context.worlds || context.info?.[ViewerInfoKey.SERVING] === Serving.STATIC) return panel;
+  const sceneStyle = document.createElement('link');
+  sceneStyle.rel = 'stylesheet';
+  sceneStyle.href = SCENE_STYLESHEET;
+  document.head.append(sceneStyle);
+  const api = new PlanBuilderApi(fetch, context.api.url(''));
+  const catalog = api.catalog();
+  const robot = new RobotPanel(document, context.bus);
+  context.panels.addTab(new SidePanel(RobotPanelName.IDENTITY, RobotPanelName.TITLE, robot.element));
+  // a catalog that cannot be read fails the offered twin, which the scene page reports
+  catalog.then((answer) => robot.showProfile(answer[PlanBuilderCatalogKey.PROFILE] ?? null));
+  offerTwin(context.worlds, api, catalog);
   return panel;
 }

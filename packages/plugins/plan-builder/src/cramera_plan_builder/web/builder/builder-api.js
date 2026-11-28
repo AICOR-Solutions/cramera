@@ -261,6 +261,15 @@ export class PlanBuilderApi {
   }
 
   /**
+   * Show the viewer's scene page the deployment's world: the robot profile's twin is
+   * staged as a live scene unless a plan runs, whose world the page follows instead.
+   * @returns {Promise<Object>} The `SceneStaging`.
+   */
+  stageScene() {
+    return this.#client.post(this.url(PlanBuilderRoute.SCENE), {});
+  }
+
+  /**
    * @param {string} model A robot model's name.
    * @returns {Promise<Object>} The `RobotReach`: what each arm of the model reaches and
    *   the table it works at.

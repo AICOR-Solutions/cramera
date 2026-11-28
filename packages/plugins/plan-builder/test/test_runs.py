@@ -345,6 +345,26 @@ def test_a_new_demo_replaces_the_running_one(runner, demo):
     assert runner.status().state is RunState.RUNNING
 
 
+def test_the_scene_is_staged_while_nothing_runs(runner, demo):
+    staged = runner.stage_unless_running(demo)
+    assert staged.state is RunState.RUNNING and staged.mode is RunMode.STAGE
+
+
+@pytest.mark.parametrize("mode", [RunMode.STAGE, RunMode.PERFORM])
+def test_staging_the_scene_never_replaces_a_running_demo(running, demo, mode):
+    running.start(demo, mode)
+    first = running.current
+    shown = running.stage_unless_running(demo)
+    assert running.current is first
+    assert shown.mode is mode and shown.state is RunState.RUNNING
+
+
+def test_the_scene_is_staged_again_once_the_run_ended(runner, demo):
+    runner.start(demo, RunMode.PERFORM)
+    wait_for(runner, lambda status: status.state is not RunState.RUNNING)
+    assert runner.stage_unless_running(demo).mode is RunMode.STAGE
+
+
 def test_a_staged_demo_ends_when_its_owner_goes_away(runner, demo):
     runner.start(demo, RunMode.STAGE)
     wait_for(runner, lambda status: DemoOption.STAGE in status.log)

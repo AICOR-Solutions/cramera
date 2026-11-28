@@ -798,35 +798,65 @@ class DemoRunner:
         :raises RunRecordSaving: While the demo started last saves its run's record.
         """
         with self.lock:
-            self.refuse_to_start()
-            self.release()
-            source = self.template.render(demo)
-            saved = self.directory.write(source)
-            path = Path(saved.path)
-            command = self.command(path, mode, executor)
-            performed_by = executor or mode.default_executor
-            if (
-                grounding is not None
-                and mode.performs_plan
-                and performed_by is not ExecutorKind.REAL
-            ):
-                command.extend(
-                    (DemoOption.GROUNDING, self.write_grounding(source, grounding))
-                )
-            prepared, self.prepared = self.prepared, None
-            self.current = DemoProcess.start(
-                command,
-                path,
-                mode,
-                OutputLog(self.log_limit),
-                arm_halt_command=(
-                    self.arm_halt_command()
-                    if (executor or mode.default_executor) is ExecutorKind.REAL
-                    else None
-                ),
-                prepared=prepared,
+            return self.started(demo, mode, executor, grounding)
+
+    def started(
+        self,
+        demo: DemoDocument,
+        mode: RunMode,
+        executor: Optional[ExecutorKind] = None,
+        grounding: Optional[ValidatedGrounding] = None,
+    ) -> RunStatus:
+        """
+        :meth:`start`, for a caller that holds :attr:`lock`.
+        """
+        self.refuse_to_start()
+        self.release()
+        source = self.template.render(demo)
+        saved = self.directory.write(source)
+        path = Path(saved.path)
+        command = self.command(path, mode, executor)
+        performed_by = executor or mode.default_executor
+        if (
+            grounding is not None
+            and mode.performs_plan
+            and performed_by is not ExecutorKind.REAL
+        ):
+            command.extend(
+                (DemoOption.GROUNDING, self.write_grounding(source, grounding))
             )
-            return self.current.status()
+        prepared, self.prepared = self.prepared, None
+        self.current = DemoProcess.start(
+            command,
+            path,
+            mode,
+            OutputLog(self.log_limit),
+            arm_halt_command=(
+                self.arm_halt_command()
+                if (executor or mode.default_executor) is ExecutorKind.REAL
+                else None
+            ),
+            prepared=prepared,
+        )
+        return self.current.status()
+
+    def stage_unless_running(self, demo: DemoDocument) -> RunStatus:
+        """
+        Stage a world for the viewer's scene page to follow, unless a demo runs, whose
+        world the page follows instead: a run, on the real robot above all, is never
+        replaced by looking at the scene.
+
+        :param demo: The world to stage, as a plan without steps.
+        :return: The state of the running demo, or of the one staged.
+        :raises DemoNotStarted: When the operating system cannot start it.
+        :raises SafetyStopNotAcknowledged: While nobody acknowledged the safety stop
+            of the demo started last.
+        :raises RunRecordSaving: While the demo started last saves its run's record.
+        """
+        with self.lock:
+            if self.current is not None and self.current.process.poll() is None:
+                return self.current.status()
+            return self.started(demo, RunMode.STAGE)
 
     def write_grounding(self, source: DemoSource, grounding: ValidatedGrounding) -> str:
         """

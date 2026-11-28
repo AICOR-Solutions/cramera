@@ -264,3 +264,19 @@ def test_two_plugins_with_one_name_are_refused():
     )
     with pytest.raises(DuplicatePlugin):
         loader.load()
+
+
+def test_info_names_the_side_panels_the_scene_page_is_limited_to(catalog, locations):
+    application = ViewerApplication(
+        catalog=catalog, locations=locations, scene_panels=["robot", "knowledge"]
+    )
+    answerer = RequestAnswerer(router=application.router(), policy=OriginPolicy())
+
+    info = ViewerInfo.from_json(json.loads(get(answerer, ViewerRoute.INFO).body))
+
+    assert info.scene_panels == ["robot", "knowledge"]
+
+
+def test_info_names_no_limit_of_the_side_panels_by_default(plugged):
+    info = ViewerInfo.from_json(json.loads(get(plugged, ViewerRoute.INFO).body))
+    assert info.scene_panels is None

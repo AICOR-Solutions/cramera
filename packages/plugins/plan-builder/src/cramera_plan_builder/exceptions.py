@@ -917,3 +917,17 @@ class ReachNotMeasured(BridgeProcessFailed):
 
     def message(self) -> str:
         return f"Could not measure the robot's reach: {self.reason}"
+
+
+@dataclass
+class NoTwin(PlanBuilderError):
+    """
+    A request for the deployment's scene where no robot profile is configured, so the
+    deployment has no twin of its own.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return "This deployment names no robot profile, so it has no scene of its own."

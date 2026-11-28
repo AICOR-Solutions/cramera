@@ -181,6 +181,13 @@ class PlanBuilderRoute(StrEnum):
     plan's diagnostics.
     """
 
+    SCENE = "scene"
+    """
+    The deployment's scene for the viewer's scene page: a post stages the robot
+    profile's twin as a live scene unless a demo runs, whose world the page follows
+    instead, and answers with the scene staging.
+    """
+
     REACH = "reach"
     """
     What a robot model reaches and the table it works at; a posted reach request answers
@@ -3926,6 +3933,40 @@ class RunStatus(JsonDocument):
     Whether the plan builder holds a passed validation a run needing one may start
     with, which it keeps in memory only, so a restart loses it; None where the status
     does not say, as the demo process's own does not.
+    """
+
+
+class SceneStagingKey(StrEnum):
+    """
+    The keys of the answer to :attr:`PlanBuilderRoute.SCENE`.
+    """
+
+    LIVE_URL = "liveUrl"
+    """
+    The base URL of the live publisher whose world the scene page follows.
+    """
+
+    RUN = "run"
+    """
+    The state of the demo publishing that world: the staged twin, or the run that
+    goes on.
+    """
+
+
+@dataclass(kw_only=True)
+class SceneStaging(JsonDocument):
+    """
+    Where the viewer's scene page finds the deployment's world.
+    """
+
+    live_url: str = document_field(SceneStagingKey.LIVE_URL)
+    """
+    The base URL of the live publisher whose world the scene page follows.
+    """
+
+    run: RunStatus = document_field(SceneStagingKey.RUN)
+    """
+    The state of the demo publishing that world.
     """
 
 

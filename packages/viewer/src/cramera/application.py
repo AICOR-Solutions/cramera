@@ -82,6 +82,12 @@ class ViewerApplication:
     The identities of the pages the top bar links, or None for every page.
     """
 
+    scene_panels: Optional[List[str]] = None
+    """
+    The identities of the side panels the scene page offers as tabs, or None for every
+    panel.
+    """
+
     def router(self) -> Router:
         """
         :return: The router of every viewer and plugin route; the browser files come
@@ -145,6 +151,7 @@ class ViewerApplication:
                 logo_text=self.branding.text(),
                 deployment=self.deployment,
                 navigation=self.navigation,
+                scene_panels=self.scene_panels,
             )
         )
 

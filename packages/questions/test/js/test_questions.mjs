@@ -117,6 +117,18 @@ test('an answer shows its English reading as text, describing columns first, and
   assert.deepEqual(replayed, [ANSWER[QueryAnswerKey.REPLAY][0]]);
 });
 
+test('pressing an answer\'s row picks its entity, to light it up in the 3D view', () => {
+  const picked = [];
+  const view = new AnswerView(new FakeDocument(), () => {}, (entity) => picked.push(entity));
+  view.show({ ...ANSWER, [QueryAnswerKey.ROWS]: [{ [AnswerColumn.ENTITY]: 'TracyLeftArm' }, { [AnswerColumn.VALUE]: 3 }] });
+  const [, , table] = view.element.children;
+  table.children[1].dispatch('click');
+  table.children[2].dispatch('click');
+  assert.deepEqual(picked, ['TracyLeftArm']);
+  assert.equal(table.children[1].className, 'pickable');
+  assert.equal(table.children[2].className, '');
+});
+
 test('a replay window recorded in seconds since the epoch offers no replay', () => {
   const view = new AnswerView(new FakeDocument(), () => {});
   view.show({ ...ANSWER, [QueryAnswerKey.REPLAY]: [{ start: 1790848799.0, end: 1790848801.0 }] });
@@ -332,6 +344,17 @@ test('registering fills the query slot, adds a tab per graph view and follows th
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(panel.element.findAll((element) => element.className === 'preset').length, 1);
   assert.ok(requested.every((url) => url.includes('/api/plugins/')));
+});
+
+test('where the scene page has a Knowledge panel, the graph views join it, the world\'s first', async () => {
+  const { KnowledgePanel } = await import('cramera-viewer/panels/knowledge-panel.js');
+  const { context, document } = contextOf({ [ViewerInfoKey.SERVING]: Serving.SERVER }, filesFetch({}));
+  context.knowledge = new KnowledgePanel(document);
+  register(context);
+  assert.deepEqual(context.panels.identifiers(), []);
+  assert.equal(context.knowledge.shown, graphPanelOf(GraphViewName.KINEMATICS));
+  const switches = context.knowledge.panel.element.children[1].children.map((button) => button.textContent);
+  assert.deepEqual(switches, [VIEW_TITLES[GraphViewName.KINEMATICS], VIEW_TITLES[GraphViewName.PLAN], VIEW_TITLES[GraphViewName.STATECHART]]);
 });
 
 test('on a static site registering reads the recorded answers and asks no route', async () => {
