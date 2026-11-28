@@ -376,8 +376,9 @@ export class BuilderEnvironment {
    *   (the page's `URLSearchParams`), `createScene` (builds a `PlanScene` in a container
    *   with listeners, or null without WebGL), `timer` (`repeat(callback, interval)`
    *   answering a handle, `cancel(handle)`) and, optionally, `clock` (answers the time in
-   *   milliseconds; `Date.now` by default) and `window` (the page's window, which asks
-   *   before the page is left with unsaved changes; null by default).
+   *   milliseconds; `Date.now` by default), `window` (the page's window, which asks
+   *   before the page is left with unsaved changes; null by default) and `pageShown`
+   *   (whether the top bar links a page, by its identity; every page by default).
    */
   constructor(parts) {
     /**
@@ -425,6 +426,12 @@ export class BuilderEnvironment {
      * @type {EventTarget|null}
      */
     this.window = parts.window ?? null;
+    /**
+     * Whether the top bar links a page, by its identity, so the page points only at
+     * pages the product offers.
+     * @type {function(string): boolean}
+     */
+    this.pageShown = parts.pageShown ?? (() => true);
   }
 }
 
@@ -961,6 +968,14 @@ export class BuilderPage {
    */
   preferredModel() {
     return this.#environment.storage.getItem(ROBOT_MODEL_KEY);
+  }
+
+  /**
+   * @param {string} identity A page's identity, such as a plugin's name.
+   * @returns {boolean} Whether the top bar links the page, so the page may point at it.
+   */
+  pageShown(identity) {
+    return this.#environment.pageShown(identity);
   }
 
   /**

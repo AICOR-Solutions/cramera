@@ -82,6 +82,17 @@ def test_the_configuration_reads_the_deployments_build_from_the_environment(
     assert ViewerConfiguration.from_arguments([], locations).deployment is None
 
 
+def test_the_configuration_reads_the_pages_of_the_top_bar_from_the_environment(
+    locations,
+):
+    configuration = ViewerConfiguration.from_arguments(
+        [], locations, {EnvironmentVariable.NAVIGATION: " scene, plan-builder ,"}
+    )
+
+    assert configuration.navigation == ["scene", "plan-builder"]
+    assert ViewerConfiguration.from_arguments([], locations).navigation is None
+
+
 def test_the_lan_option_listens_on_every_address(locations):
     configuration = ViewerConfiguration.from_arguments([Option.LAN], locations)
     assert configuration.host == EVERY_ADDRESS

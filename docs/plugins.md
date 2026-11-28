@@ -82,6 +82,7 @@ The entry point names a callable that returns a `cramera.plugins.ViewerPlugin`:
 | `web_directory()` | The directory of the plugin's browser files, served at `/plugins/<name>/`. |
 | `module()` | The plugin's browser module, relative to `web_directory()`. |
 | `navigation()` | The plugin's entry in the top bar, or None (the default) for a plugin that only adds to the scene page: `PageEntry(title, group, page)` links a page of the plugin's own (`page` relative to `web_directory()`), `PanelEntry(title, group)` shows the plugin's panel, whose identity must be the plugin's name, on the scene page. |
+| `header_module()` | The plugin's header module, relative to `web_directory()`, or None (the default): it adds items of its own to the top bar of every page, see *Header items*. Since plugin API 1.1. |
 | `close()` | Releases what the plugin owns, such as a simulation its routes started; called once the viewer has stopped serving. Does nothing by default. |
 
 Handlers take a `cramera.http.messages.Request` and return a `Response`
@@ -121,6 +122,33 @@ the viewer's header module:
 ```
 
 `data-page` is the plugin's name, so its link is marked as the current page.
+
+A product built on cramera may name the pages its top bar links, with the environment
+variable `CRAMERA_NAVIGATION`: page identities separated by commas, `scene`, `ontology`
+and the names of plugins with a navigation entry, such as
+`CRAMERA_NAVIGATION=scene,plan-builder`. The viewer's information reports them as
+`navigation`; the top bar then links only those, in its usual order, and the other
+pages stay reachable by their address. Unset, every page is linked. A page that points
+the user at another page asks `pageShown(info, identity)` of `app/site-header.js`
+first, and words its text without that page where the top bar does not link it.
+
+### Header items
+
+A plugin's header module adds items to the top bar of every page that shows it. The
+viewer imports the module once per page and calls its `addHeaderItems(slots, context)`:
+
+| Argument | What it is |
+| --- | --- |
+| `slots.start` | The element after the logo, before the page links (`HeaderSlot.START`): what the pages work on, such as a site. |
+| `slots.end` | The element among the actions, before the theme switch (`HeaderSlot.END`): such as a button that closes the product. |
+| `context.info` | The viewer's information. |
+| `context.url(route)` | The URL of a viewer route, below the page's base. |
+| `context.page` | The identity of the page the top bar is on. |
+
+The slots exist only on pages where a plugin has a header module, and an empty slot
+takes no room. A module that fails to load or throws adds nothing; the console names
+the plugin and the reason, and the top bar and the other plugins' items stay. The
+module brings its own styles, for instance as a `<link>` it adds to the page's head.
 
 ## Browser side
 

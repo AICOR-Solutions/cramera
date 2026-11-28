@@ -35,7 +35,7 @@ from cramera_protocol.viewer import (
 
 # %% plugin interface
 
-PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=0)
+PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=1)
 """
 The version of the plugin API this viewer offers: :class:`ViewerPlugin` and the
 facade :mod:`cramera_plan_builder.plugin_api`. A plugin written for another major
@@ -263,6 +263,16 @@ class ViewerPlugin(ABC):
         """
         return None
 
+    def header_module(self) -> Optional[str]:
+        """
+        :return: The plugin's header module, relative to :meth:`web_directory`, or None
+            for a plugin that adds nothing to the top bar; none by default. The module
+            exports ``addHeaderItems(slots, context)``: ``slots`` holds one element per
+            :class:`~cramera_protocol.viewer.HeaderSlot`, ``context`` the viewer's
+            information, the URL of a viewer route and the identity of the page.
+        """
+        return None
+
     def start(self) -> None:
         """
         Begin what the plugin does in the background; the viewer calls it once every
@@ -285,6 +295,7 @@ class ViewerPlugin(ABC):
         """
         module = self.module()
         navigation = self.navigation()
+        header = self.header_module()
         return PluginInfo(
             name=self.name(),
             version=self.version(),
@@ -295,6 +306,11 @@ class ViewerPlugin(ABC):
             ),
             capabilities=self.capabilities(),
             navigation=None if navigation is None else navigation.info(self.name()),
+            header=(
+                None
+                if header is None
+                else f"{ViewerRoute.PLUGIN_FILES}{self.name()}/{header}"
+            ),
         )
 
 

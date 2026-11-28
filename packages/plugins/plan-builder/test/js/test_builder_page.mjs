@@ -55,6 +55,7 @@ import {
   SkillKey,
   PlanTemplateKey,
   ZoneKey,
+  SceneBuilderName,
 } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
@@ -361,9 +362,10 @@ class FakeTimer {
  * Open the page, by default adding one robot as the person would.
  * @param {string} query The page's query.
  * @param {function(Object): void} prepare Prepares the fake API and storage.
- * @param {{robot: boolean}} options Whether to add a robot once the page started.
+ * @param {{robot: boolean, pageShown: function(string): boolean}} options Whether to add
+ *   a robot once the page started, and which pages the top bar links.
  */
-async function openPage(query = '', prepare = () => {}, { robot = true } = {}) {
+async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined } = {}) {
   const document = new FakeDocument();
   const api = new FakeApi();
   const live = new FakeLive();
@@ -383,6 +385,7 @@ async function openPage(query = '', prepare = () => {}, { robot = true } = {}) {
     createScene: (container, listeners) => (scene = new FakeScene(listeners)),
     timer,
     clock: () => clock.now,
+    pageShown,
   });
   const root = document.createElement('div');
   document.body.append(root);
@@ -745,6 +748,16 @@ test('without an environment on offer the section says where environments come f
   });
   assert.equal(page.state.field(PlanKey.ENVIRONMENT), '');
   assert.equal(environmentNote(root), EnvironmentNote.NONE_OFFERED);
+});
+
+test('where the top bar hides the scene builder, the section points at the URDF field only', async () => {
+  const asked = [];
+  const { root } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.ENVIRONMENTS] = [];
+  }, { pageShown: (identity) => { asked.push(identity); return false; } });
+  assert.equal(environmentNote(root), EnvironmentNote.NONE_OFFERED_HERE);
+  assert.doesNotMatch(EnvironmentNote.NONE_OFFERED_HERE, /Scene Builder/);
+  assert.ok(asked.includes(SceneBuilderName.PLUGIN));
 });
 
 test('a URDF loaded from its path is offered and becomes the environment', async () => {

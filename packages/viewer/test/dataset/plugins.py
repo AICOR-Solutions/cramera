@@ -55,8 +55,16 @@ class QuestionPlugin(ViewerPlugin):
     The plugin's entry in the viewer's navigation.
     """
 
+    header: Optional[str] = None
+    """
+    The plugin's header module, relative to its browser files, or None.
+    """
+
     def name(self) -> str:
         return self.plugin_name
+
+    def header_module(self) -> Optional[str]:
+        return self.header
 
     def version(self) -> str:
         return "1.2.3"

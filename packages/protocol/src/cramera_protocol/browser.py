@@ -402,6 +402,7 @@ from cramera_protocol.version import CURRENT_VERSION
 from cramera_protocol.viewer import (
     BuildKey,
     ErrorKey,
+    HeaderSlot,
     NavigationGroup,
     NavigationKey,
     PluginKey,
@@ -570,6 +571,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     PluginKey,
     NavigationKey,
     NavigationGroup,
+    HeaderSlot,
     Serving,
     PageParameter,
     PageLayout,

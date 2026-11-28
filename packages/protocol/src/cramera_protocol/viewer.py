@@ -114,6 +114,14 @@ class EnvironmentVariable(StrEnum):
     build id, shown beside the viewer's version.
     """
 
+    NAVIGATION = "CRAMERA_NAVIGATION"
+    """
+    The pages the top bar links, as identities separated by commas: ``scene``,
+    ``ontology`` and the names of plugins with a navigation entry. A product built on
+    cramera names the pages it offers; the others stay reachable by their address.
+    Unset, the top bar links every page.
+    """
+
 
 # %% plugins
 
@@ -157,6 +165,11 @@ class PluginKey(StrEnum):
     NAVIGATION = "navigation"
     """
     The plugin's entry in the viewer's navigation.
+    """
+
+    HEADER = "header"
+    """
+    The URL of the plugin's header module, which adds items to the top bar.
     """
 
     ERROR = "error"
@@ -205,6 +218,24 @@ class NavigationKey(StrEnum):
     PAGE = "page"
     """
     The route of the plugin's own page below :attr:`ViewerRoute.PLUGIN_FILES`.
+    """
+
+
+class HeaderSlot(StrEnum):
+    """
+    The places of the top bar a plugin's header module adds its items to; the module's
+    ``addHeaderItems(slots, context)`` receives one element per slot.
+    """
+
+    START = "start"
+    """
+    After the logo, before the page links: what the page works on, such as a site.
+    """
+
+    END = "end"
+    """
+    Among the actions on the right, before the theme switch, such as a button that
+    closes the product.
     """
 
 
@@ -265,6 +296,13 @@ class PluginInfo(JsonDocument):
     )
     """
     The plugin's entry in the viewer's navigation, or None for a plugin without one.
+    """
+
+    header: Optional[str] = document_field(PluginKey.HEADER, default=None)
+    """
+    The URL of the plugin's header module, or None for a plugin that adds nothing to
+    the top bar. The module exports ``addHeaderItems(slots, context)``, see
+    :class:`HeaderSlot`.
     """
 
     error: Optional[str] = document_field(PluginKey.ERROR, default=None)
@@ -357,6 +395,11 @@ class ViewerInfoKey(StrEnum):
     Which build of the deployment the viewer runs in.
     """
 
+    NAVIGATION = "navigation"
+    """
+    The pages the top bar links, or null for every page.
+    """
+
 
 class Serving(StrEnum):
     """
@@ -419,4 +462,12 @@ class ViewerInfo(JsonDocument):
     """
     Which build of the deployment the viewer runs in, as
     :attr:`EnvironmentVariable.DEPLOYMENT` names it, or None outside a deployment.
+    """
+
+    navigation: Optional[List[str]] = document_field(
+        ViewerInfoKey.NAVIGATION, default=None
+    )
+    """
+    The identities of the pages the top bar links, as
+    :attr:`EnvironmentVariable.NAVIGATION` names them, or None for every page.
     """

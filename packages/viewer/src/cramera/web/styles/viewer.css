@@ -176,6 +176,12 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 
 .topbar-actions { display: flex; align-items: center; gap: 14px; }
 
+/* the slots a plugin's header module fills: after the logo, and before the theme switch */
+.topbar-slot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.topbar-slot:empty { display: none; }
+.topbar-slot-start { margin-left: 8px; }
+.topbar-slot-start + .page-tabs { margin-left: 12px; }
+
 .version { color: var(--text-faint); text-decoration: none; font: 11px var(--mono); white-space: nowrap; }
 .version:hover { color: var(--text-muted); }
 
@@ -726,6 +732,8 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
   .page-tabs { order: 3; width: 100%; margin: 0; flex-wrap: nowrap; overflow-x: auto; }
   .page-tabs a { padding: 6px 10px; }
   .topbar-actions { margin-left: auto; }
+  .topbar-slot-start { margin-left: 0; }
+  .topbar-slot-start + .page-tabs { margin-left: 0; }
   .version { display: none; }
   .split { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; }
   .split-divider { display: none; }

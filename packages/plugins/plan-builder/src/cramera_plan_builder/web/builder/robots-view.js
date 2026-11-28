@@ -4,7 +4,7 @@
  * robot's model, name and start pose, and adding and removing robots.
  */
 
-import { IndexEntryKey, PlanBuilderCatalogKey, PlanKey, PlannedRobotKey, RobotModelKey, UrdfFolderKey } from '../../../protocol.js';
+import { IndexEntryKey, PlanBuilderCatalogKey, PlanKey, PlannedRobotKey, RobotModelKey, SceneBuilderName, UrdfFolderKey } from '../../../protocol.js';
 import { Elements, PlanAction, PoseAxis } from './elements.js';
 import { PlanPose } from './poses.js';
 
@@ -42,6 +42,8 @@ export const EMPTY_FOLDER = 'No folders or URDF files here.';
 export const EnvironmentNote = Object.freeze({
   EMPTY_FLOOR: 'The robots start on an empty floor.',
   NONE_OFFERED: 'No environment yet: make one in the Scene Builder or load a URDF below.',
+  /** Where the product's top bar does not link the Scene Builder. */
+  NONE_OFFERED_HERE: 'No environment yet: load a URDF below.',
   /**
    * @param {string} label The environment's name for people.
    * @returns {string} What the section says about a chosen environment.
@@ -109,8 +111,9 @@ export class EnvironmentView {
   /**
    * @param {Document} document The page's document.
    * @param {Object} editor The page: `state` (the `PlanState`), `edit(change)`,
-   *   `loadEnvironment(path)` and `listFolder(path)`, which answers a `UrdfFolder` or
-   *   null when the folder cannot be listed.
+   *   `loadEnvironment(path)`, `listFolder(path)`, which answers a `UrdfFolder` or
+   *   null when the folder cannot be listed, and `pageShown(identity)`, whether the top
+   *   bar links a page.
    */
   constructor(document, editor) {
     this.#editor = editor;
@@ -215,7 +218,9 @@ export class EnvironmentView {
    * @returns {string} What the choice means.
    */
   note(chosen) {
-    if (this.#choices.length === 1) return EnvironmentNote.NONE_OFFERED;
+    if (this.#choices.length === 1) {
+      return this.#editor.pageShown(SceneBuilderName.PLUGIN) ? EnvironmentNote.NONE_OFFERED : EnvironmentNote.NONE_OFFERED_HERE;
+    }
     const choice = this.#choices.find((candidate) => candidate.value === chosen);
     return chosen && choice ? EnvironmentNote.chosen(choice.label) : EnvironmentNote.EMPTY_FLOOR;
   }

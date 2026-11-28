@@ -77,6 +77,11 @@ class ViewerApplication:
     Which build of the deployment the viewer runs in, or None outside a deployment.
     """
 
+    navigation: Optional[List[str]] = None
+    """
+    The identities of the pages the top bar links, or None for every page.
+    """
+
     def router(self) -> Router:
         """
         :return: The router of every viewer and plugin route; the browser files come
@@ -139,6 +144,7 @@ class ViewerApplication:
                 plugins=[plugin.info() for plugin in self.plugins],
                 logo_text=self.branding.text(),
                 deployment=self.deployment,
+                navigation=self.navigation,
             )
         )
 

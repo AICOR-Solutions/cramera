@@ -105,6 +105,12 @@ class ViewerConfiguration:
     :attr:`EnvironmentVariable.DEPLOYMENT`; None outside a deployment.
     """
 
+    navigation: Optional[List[str]] = None
+    """
+    The identities of the pages the top bar links, from
+    :attr:`EnvironmentVariable.NAVIGATION`; None for every page.
+    """
+
     @classmethod
     def from_arguments(
         cls,
@@ -166,6 +172,7 @@ class ViewerConfiguration:
             public_origin=public_origin,
             ends_with_input=parsed.lifeline,
             deployment=(environment or {}).get(EnvironmentVariable.DEPLOYMENT),
+            navigation=navigation_of(environment or {}),
         )
 
     def scene_directories(self) -> List[SceneDirectory]:
@@ -193,6 +200,7 @@ class ViewerConfiguration:
             plugins=PluginLoader().load(),
             branding=self.branding,
             deployment=self.deployment,
+            navigation=self.navigation,
         )
         answerer = RequestAnswerer(router=application.router(), policy=self.policy())
         return HttpServer(
@@ -272,6 +280,18 @@ class ViewerConfiguration:
 
 
 # %% origins
+
+
+def navigation_of(environment: Mapping[str, str]) -> Optional[List[str]]:
+    """
+    :param environment: The environment variables.
+    :return: The identities of the pages :attr:`EnvironmentVariable.NAVIGATION` names,
+        in its order, or None when it is unset.
+    """
+    named = environment.get(EnvironmentVariable.NAVIGATION)
+    if named is None:
+        return None
+    return [identity.strip() for identity in named.split(",") if identity.strip()]
 
 
 def origin_of(address: str) -> Optional[str]:

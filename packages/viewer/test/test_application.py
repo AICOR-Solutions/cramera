@@ -81,6 +81,28 @@ def test_info_names_the_deployments_build_it_was_given(catalog, locations):
     assert info.deployment == "03a7259-20261112-1830"
 
 
+def test_info_names_the_pages_the_top_bar_is_limited_to(catalog, locations):
+    application = ViewerApplication(
+        catalog=catalog, locations=locations, navigation=["scene", "plan-builder"]
+    )
+    answerer = RequestAnswerer(router=application.router(), policy=OriginPolicy())
+
+    info = ViewerInfo.from_json(json.loads(get(answerer, ViewerRoute.INFO).body))
+
+    assert info.navigation == ["scene", "plan-builder"]
+
+
+def test_info_names_no_limit_by_default(plugged):
+    info = ViewerInfo.from_json(json.loads(get(plugged, ViewerRoute.INFO).body))
+    assert info.navigation is None
+
+
+def test_a_header_module_is_named_as_a_route_of_the_plugins_files():
+    plugin = QuestionPlugin(header="header.js")
+    assert plugin.info().header == f"{ViewerRoute.PLUGIN_FILES}questions/header.js"
+    assert QuestionPlugin().info().header is None
+
+
 def test_a_page_entry_names_the_plugins_page_as_a_viewer_route():
     plugin = QuestionPlugin(
         entry=PageEntry("Plan Builder", NavigationGroup.BUILDER, "builder.html")
