@@ -1,8 +1,8 @@
 /**
  * Just enough of the DOM for the viewer's and the plugins' parts to build and update
  * their elements in Node: elements with children, attributes, data attributes, text,
- * classes, form state, listeners, focus and scroll requests, and a stand-in for local
- * storage.
+ * classes, form state, listeners, focus and scroll requests, modal dialogs, and a
+ * stand-in for local storage.
  */
 
 // %% elements
@@ -81,6 +81,17 @@ export class FakeElement {
 
   focus() {
     this.ownerDocument.activeElement = this;
+  }
+
+  showModal() {
+    this.open = true;
+  }
+
+  close(returnValue = '') {
+    if (!this.open) return;
+    this.open = false;
+    this.returnValue = returnValue;
+    this.dispatch('close');
   }
 
   scrollIntoView(options) {

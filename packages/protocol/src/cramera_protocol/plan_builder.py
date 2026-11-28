@@ -199,6 +199,12 @@ class PlanBuilderRoute(StrEnum):
     The prefix of the object models' files: ``objects/<file>``.
     """
 
+    OBJECT_THUMBNAILS = "object-thumbnails/"
+    """
+    The prefix of the object models' pictures: ``object-thumbnails/<model>`` answers a
+    model's picture; a post of a PNG picture keeps it as the model's rendered picture.
+    """
+
     ROBOT_FILES = "robots/"
     """
     The prefix of the robot models' files: ``robots/<robot>/<robot>.urdf`` describes a
@@ -2372,6 +2378,21 @@ class ObjectModelKey(StrEnum):
     The model's display name.
     """
 
+    DESCRIPTION = "description"
+    """
+    The model's short description for people.
+    """
+
+    GROUP = "group"
+    """
+    The group the model is offered in, such as its library's category.
+    """
+
+    THUMBNAIL = "thumbnail"
+    """
+    The address of the model's picture.
+    """
+
 
 @dataclass(kw_only=True)
 class ObjectModel(JsonDocument):
@@ -2387,6 +2408,24 @@ class ObjectModel(JsonDocument):
     name: str = document_field(ObjectModelKey.NAME)
     """
     The model's display name, the file name without its suffix.
+    """
+
+    description: Optional[str] = document_field(
+        ObjectModelKey.DESCRIPTION, default=None
+    )
+    """
+    The model's short description, or None where its library gives none.
+    """
+
+    group: Optional[str] = document_field(ObjectModelKey.GROUP, default=None)
+    """
+    The group the model is offered in, or None for a model of no group.
+    """
+
+    thumbnail: Optional[str] = document_field(ObjectModelKey.THUMBNAIL, default=None)
+    """
+    The model's picture, relative to the plan builder's routes, or None while it has
+    none.
     """
 
 

@@ -109,6 +109,15 @@ test('an enumeration offers the robot its own choices', () => {
   assert.deepEqual(state.choices(state.activeRobot(), motion), motion[ActionFieldKey.MEMBERS]);
 });
 
+test('a new object starts at the pose given, or ahead of the robot without one', () => {
+  const state = PlanState.empty(catalog(), 'lab', 'pr2');
+  const spot = PlanPose.of(0.5, -0.25, 0.88, 0);
+  const placed = state.addObject(objectModel(state, 1)[ObjectModelKey.IDENTIFIER], spot);
+  assert.deepEqual(state.object(placed)[PlannedObjectKey.POSE], spot);
+  const ahead = state.addObject(objectModel(state, 0)[ObjectModelKey.IDENTIFIER]);
+  assert.notDeepEqual(state.object(ahead)[PlannedObjectKey.POSE], spot);
+});
+
 // %% steps
 
 test('a new step can run right away once its object is chosen', () => {

@@ -26,6 +26,7 @@ from cramera_plan_builder.exceptions import (
     NoTwin,
     MalformedRequestBody,
     NotAUrdfFile,
+    ThumbnailNotFound,
     PlanBuilderError,
     PlanNotValidated,
     UnsupportedByCatalog,
@@ -36,6 +37,7 @@ from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.runs import DemoRunner
 from cramera_plan_builder.scans import SceneScans
+from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
@@ -43,6 +45,7 @@ from cramera_protocol.detection import ScanRequest, SceneScanOrder
 from cramera_protocol.grounding import PlanDiagnostics
 from cramera_protocol.plan_builder import (
     ActionSchema,
+    ObjectModelKey,
     SceneStaging,
     ConstraintText,
     DemoDocument,
@@ -146,6 +149,11 @@ class PlanBuilderRoutes:
     robot_files: RobotModelFiles
     """
     The robots' model descriptions and their meshes.
+    """
+
+    thumbnails: ObjectThumbnails
+    """
+    The object models' pictures.
     """
 
     plans: PlanStore
@@ -274,6 +282,18 @@ class PlanBuilderRoutes:
             PluginPrefixRoute(
                 HttpMethod.GET, PlanBuilderRoute.ROBOT_FILES, self.answer_robot_file
             ),
+            PluginPrefixRoute(
+                HttpMethod.GET,
+                PlanBuilderRoute.OBJECT_THUMBNAILS,
+                self.answer_object_thumbnail,
+            ),
+            # a kept picture is written to this machine's disk, so other devices may not
+            PluginPrefixRoute(
+                HttpMethod.POST,
+                PlanBuilderRoute.OBJECT_THUMBNAILS,
+                self.answer_keep_object_thumbnail,
+                local_only=True,
+            ),
         ]
 
     # %% catalog
@@ -289,7 +309,7 @@ class PlanBuilderRoutes:
             live_url=self.live_url,
             robots=self.robots_standing_as_profiled(workspace.robots()),
             environments=EnvironmentBundles(self.scenes).entries(),
-            objects=workspace.objects(),
+            objects=self.thumbnails.models_with_pictures(),
             surface_types=workspace.surface_types(),
             saved_surface_types=workspace.saved_surface_types(),
             actions=actions.actions,
@@ -378,6 +398,29 @@ class PlanBuilderRoutes:
         :return: The file.
         """
         return Response.of_file(self.workspace.workspace().object_file(path))
+
+    def answer_object_thumbnail(self, request: Request, model: str) -> Response:
+        """
+        :param request: A request for an object model's picture.
+        :param model: The model's identifier.
+        :return: The picture.
+        :raises ThumbnailNotFound: While the model has no picture.
+        """
+        picture = self.thumbnails.picture(model)
+        if picture is None:
+            raise ThumbnailNotFound(model)
+        return Response.of_file(picture)
+
+    def answer_keep_object_thumbnail(self, request: Request, model: str) -> Response:
+        """
+        :param request: A post of the PNG picture the page rendered of a model.
+        :param model: The model's identifier.
+        :return: The kept picture's address in the catalog's form.
+        """
+        kept = self.thumbnails.keep(model, request.body)
+        return Response.of_json(
+            {ObjectModelKey.THUMBNAIL: self.thumbnails.address(model, kept)}
+        )
 
     def answer_robot_file(self, request: Request, path: str) -> Response:
         """

@@ -64,6 +64,39 @@ class MalformedRequestBody(PlanBuilderError):
         return f"The request is not valid JSON: {self.reason}"
 
 
+@dataclass
+class NotAPicture(PlanBuilderError):
+    """
+    A model's picture that is no PNG image.
+    """
+
+    model: str
+    """
+    The object model the picture was sent for.
+    """
+
+    def message(self) -> str:
+        return f"The picture of {self.model} is no PNG image."
+
+
+@dataclass
+class ThumbnailNotFound(PlanBuilderError):
+    """
+    An object model that has no picture yet.
+    """
+
+    model: str
+    """
+    The object model's identifier.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return f"{self.model} has no picture yet."
+
+
 # %% plans
 
 

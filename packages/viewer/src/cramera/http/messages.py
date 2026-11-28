@@ -217,6 +217,11 @@ class MediaType(StrEnum):
     JPEG images.
     """
 
+    WEBP = "image/webp"
+    """
+    WebP images.
+    """
+
     SVG = "image/svg+xml"
     """
     SVG images.
@@ -267,6 +272,7 @@ SUFFIX_MEDIA_TYPES: Dict[str, MediaType] = {
     ".png": MediaType.PNG,
     ".jpg": MediaType.JPEG,
     ".jpeg": MediaType.JPEG,
+    ".webp": MediaType.WEBP,
     ".svg": MediaType.SVG,
     ".hdr": MediaType.HDR,
     ".wasm": MediaType.WASM,

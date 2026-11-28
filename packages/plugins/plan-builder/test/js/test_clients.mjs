@@ -42,6 +42,18 @@ test('the routes lie below the viewer, also when it is served below a path', () 
   assert.equal(api.robotUrl('pr2'), route(`${PlanBuilderRoute.ROBOT_FILES}pr2/pr2.urdf`));
 });
 
+test('a rendered picture is sent to be kept as the PNG file it encodes', async () => {
+  const address = route(`${PlanBuilderRoute.OBJECT_THUMBNAILS}library/objects/cup%20%232/model.urdf`);
+  const fake = new FakeFetch({ [address]: {} });
+  const api = new PlanBuilderApi(fake.fetch, VIEWER);
+  assert.equal(api.thumbnailUrl('object-thumbnails/milk.stl?v=3'), route('object-thumbnails/milk.stl?v=3'));
+  await api.keepThumbnail('library/objects/cup #2/model.urdf', `data:image/png;base64,${Buffer.from([137, 80, 78, 71]).toString('base64')}`);
+  const [sent] = fake.sentTo(address);
+  assert.equal(sent.method, 'POST');
+  assert.equal(sent.headers['Content-Type'], 'image/png');
+  assert.deepEqual([...sent.body], [137, 80, 78, 71]);
+});
+
 test('a plan is saved as a record, under its identity once it has one', async () => {
   const fake = new FakeFetch({ [route(PlanBuilderRoute.PLANS)]: { [PlanRecordKey.IDENTIFIER]: 'p1' } });
   const api = new PlanBuilderApi(fake.fetch, VIEWER);

@@ -1,6 +1,7 @@
 """
 Object libraries: directories of ready-made object models whose ``collection.json``
-files name each model's folder, its name for people, how it is grasped and its color.
+files name each model's folder, its name for people, a short description, its category,
+how it is grasped and its color.
 
 A collection file declares its format version under ``formatVersion``; a file without
 one is of the format written before files declared it. A reader reads every minor
@@ -45,6 +46,28 @@ class CollectionFile(StrEnum):
     """
 
 
+class LibraryPreviewFile(StrEnum):
+    """
+    The pictures a library may ship in a model's folder, each relative to the folder,
+    in the order they are looked for.
+    """
+
+    THUMBNAIL_PNG = "thumbnail.png"
+    """
+    A square picture of the model.
+    """
+
+    THUMBNAIL_WEBP = "thumbnail.webp"
+    """
+    A square picture of the model, in WebP.
+    """
+
+    RENDER_AT_REST = "renders/rest.webp"
+    """
+    A rendering of the model with its joints at rest.
+    """
+
+
 class CollectionKey(StrEnum):
     """
     The keys of a collection file and of its entries.
@@ -58,6 +81,11 @@ class CollectionKey(StrEnum):
     OBJECTS = "objects"
     """
     The models.
+    """
+
+    CATEGORIES = "categories"
+    """
+    The categories the models are sorted into, each with its title for people.
     """
 
     SLUG = "slug"
@@ -81,8 +109,34 @@ class CollectionKey(StrEnum):
     no single color.
     """
 
+    DESCRIPTION = "desc"
+    """
+    A model's short description for people.
+    """
 
-COLLECTION_FORMAT = ProtocolVersion(major=1, minor=0)
+    CATEGORY = "category"
+    """
+    The key of the category a model belongs to.
+    """
+
+
+class CategoryKey(StrEnum):
+    """
+    The keys of a collection's category.
+    """
+
+    KEY = "key"
+    """
+    The category's key, which models name.
+    """
+
+    TITLE = "title"
+    """
+    The category's name for people.
+    """
+
+
+COLLECTION_FORMAT = ProtocolVersion(major=1, minor=1)
 """
 The collection format version this package reads and writes.
 """
@@ -116,6 +170,16 @@ class CollectionEntry:
     Its color name, or None.
     """
 
+    description: Optional[str] = None
+    """
+    Its short description for people, or None.
+    """
+
+    category: Optional[str] = None
+    """
+    The key of its category, or None.
+    """
+
     unknown: Dict[str, Any] = field(default_factory=dict)
     """
     The keys this reader does not know, kept as written.
@@ -133,6 +197,8 @@ class CollectionEntry:
             name=data[CollectionKey.NAME],
             grasp=data.get(CollectionKey.GRASP),
             color=data.get(CollectionKey.COLOR),
+            description=data.get(CollectionKey.DESCRIPTION),
+            category=data.get(CollectionKey.CATEGORY),
             unknown={key: value for key, value in data.items() if key not in known},
         )
 
@@ -148,7 +214,56 @@ class CollectionEntry:
             data[CollectionKey.GRASP.value] = self.grasp
         if self.color is not None:
             data[CollectionKey.COLOR.value] = self.color
+        if self.description is not None:
+            data[CollectionKey.DESCRIPTION.value] = self.description
+        if self.category is not None:
+            data[CollectionKey.CATEGORY.value] = self.category
         return {**data, **self.unknown}
+
+
+@dataclass(frozen=True)
+class CollectionCategory:
+    """
+    One category of a collection.
+    """
+
+    key: str
+    """
+    The key its models name.
+    """
+
+    title: str
+    """
+    Its name for people.
+    """
+
+    unknown: Dict[str, Any] = field(default_factory=dict)
+    """
+    The keys this reader does not know, kept as written.
+    """
+
+    @classmethod
+    def from_json(cls, data: Dict[str, Any]) -> Self:
+        """
+        :param data: A category of a collection file.
+        :return: The category.
+        """
+        known = {key.value for key in CategoryKey}
+        return cls(
+            key=data[CategoryKey.KEY],
+            title=data[CategoryKey.TITLE],
+            unknown={key: value for key, value in data.items() if key not in known},
+        )
+
+    def to_json(self) -> Dict[str, Any]:
+        """
+        :return: The category as a collection file holds it.
+        """
+        return {
+            CategoryKey.KEY.value: self.key,
+            CategoryKey.TITLE.value: self.title,
+            **self.unknown,
+        }
 
 
 @dataclass(frozen=True)
@@ -160,6 +275,11 @@ class ObjectCollection:
     entries: List[CollectionEntry]
     """
     Its models, in the file's order.
+    """
+
+    categories: List[CollectionCategory] = field(default_factory=list)
+    """
+    Its categories, in the file's order.
     """
 
     format_version: ProtocolVersion = UNVERSIONED
@@ -184,11 +304,19 @@ class ObjectCollection:
             UNVERSIONED if declared is None else ProtocolVersion.from_json(declared)
         )
         version.require_readable_by(COLLECTION_FORMAT)
-        known = {CollectionKey.FORMAT_VERSION.value, CollectionKey.OBJECTS.value}
+        known = {
+            CollectionKey.FORMAT_VERSION.value,
+            CollectionKey.OBJECTS.value,
+            CollectionKey.CATEGORIES.value,
+        }
         return cls(
             entries=[
                 CollectionEntry.from_json(entry)
                 for entry in data.get(CollectionKey.OBJECTS, [])
+            ],
+            categories=[
+                CollectionCategory.from_json(category)
+                for category in data.get(CollectionKey.CATEGORIES, [])
             ],
             format_version=version,
             unknown={key: value for key, value in data.items() if key not in known},
@@ -210,9 +338,24 @@ class ObjectCollection:
         data: Dict[str, Any] = {}
         if self.format_version != UNVERSIONED:
             data[CollectionKey.FORMAT_VERSION.value] = self.format_version.to_json()
+        if self.categories:
+            data[CollectionKey.CATEGORIES.value] = [
+                category.to_json() for category in self.categories
+            ]
         data.update(self.unknown)
         data[CollectionKey.OBJECTS.value] = [entry.to_json() for entry in self.entries]
         return data
+
+    def category_title(self, key: str) -> Optional[str]:
+        """
+        :param key: A category's key.
+        :return: The title the collection gives the category, or None when it names
+            none of that key.
+        """
+        return next(
+            (category.title for category in self.categories if category.key == key),
+            None,
+        )
 
 
 # %% catalogue

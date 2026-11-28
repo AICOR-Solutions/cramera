@@ -45,7 +45,23 @@ cramera
   `<library>/<path of its URDF>`, drawn with its links in the 3D view, and merged into
   the demo's world free to move and graspable, its links named below the object's
   identity. Its environments, such as `environments/aicor_medical_lab`, become plan
-  environments when the viewer is given that directory with `--scenes`.
+  environments when the viewer is given that directory with `--scenes`. A collection
+  entry may also give the model's short description (`desc`) and its `category`,
+  whose title the collection's `categories` give; a model of no category is grouped
+  by its collection's folder.
+- **Adding an object.** "Add object" opens the object picker: every model of the
+  catalog as a tile with its picture, its name and its description, grouped, with a
+  search that filters as you type, the arrow keys between tiles, Enter to pick and
+  Escape to close. A model's picture is the one its library ships in the model's
+  folder (`thumbnail.png`, `thumbnail.webp` or `renders/rest.webp`); else the page
+  renders the model alone in the background, one model at a time, shows a neutral
+  placeholder until then, and hands the picture to the `object-thumbnails/` route,
+  which keeps it in `<data>/plan-builder/object-thumbnails/` (a cache outside every
+  repository; only this machine may write it). The picked model is added resting on
+  the edited robot's table, at the free spot nearest the middle 0.7 m ahead of the
+  robot that an arm may reach, clear of the plan's objects by their size as the 3D
+  view measures it, and is selected; without a known table it lands ahead of the
+  robot as before. Undo takes it back.
 - **CRAM** is reached through `cramera-bridge` only (the `bridge` extra); the plugin
   imports nothing of the CRAM workspace. `cramera_bridge.plans.workspace` hands the
   catalog over as the protocol's `RobotModel`, `ObjectModel` and `ActionCatalog`

@@ -10,7 +10,6 @@ from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 import pytest
-from typing_extensions import Dict
 
 from cramera.cram_imports import CramImports
 from cramera.exceptions import FileNotInDirectory, PathOutsideDirectory
@@ -24,12 +23,13 @@ from cramera_plan_builder.workspace import (
 )
 from cramera_protocol.plan_builder import ActionCatalog
 
-from .dataset.given_workspace import DATASET, ROBOT_MESH, GivenWorkspace
-
-LIBRARY = DATASET / "object_library"
-"""
-The test object library.
-"""
+from .dataset.given_workspace import (
+    DATASET,
+    LIBRARY,
+    ROBOT_MESH,
+    GivenWorkspace,
+    LibraryWorkspace,
+)
 
 
 def finder_without(*absent: CramModule):
@@ -178,16 +178,6 @@ def test_an_installed_workspace_names_nothing_missing(given_workspace):
 
 
 # %% object libraries
-
-
-@dataclass(frozen=True)
-class LibraryWorkspace(GivenWorkspace):
-    """
-    The test workspace with the test object library beside its meshes.
-    """
-
-    def object_roots(self) -> Dict[str, Path]:
-        return {LIBRARY.name: LIBRARY}
 
 
 @pytest.mark.parametrize(

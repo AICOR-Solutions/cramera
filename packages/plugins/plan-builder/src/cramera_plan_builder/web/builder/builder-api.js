@@ -10,6 +10,11 @@ import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, PlanBuil
 const JSON_MEDIA_TYPE = 'application/json';
 
 /**
+ * The media type of the object models' rendered pictures.
+ */
+const PNG_MEDIA_TYPE = 'image/png';
+
+/**
  * The HTTP methods the page uses.
  */
 const Method = Object.freeze({ GET: 'GET', POST: 'POST' });
@@ -82,6 +87,16 @@ export class JsonClient {
    */
   post(url, body) {
     return this.#send(url, { method: Method.POST, headers: { [CONTENT_TYPE]: JSON_MEDIA_TYPE }, body: JSON.stringify(body) });
+  }
+
+  /**
+   * @param {string} url A URL accepting a file.
+   * @param {Uint8Array} body The file's bytes.
+   * @param {string} mediaType The file's media type.
+   * @returns {Promise<Object>} The decoded answer.
+   */
+  postFile(url, body, mediaType) {
+    return this.#send(url, { method: Method.POST, headers: { [CONTENT_TYPE]: mediaType }, body });
   }
 
   /**
@@ -324,6 +339,24 @@ export class PlanBuilderApi {
    */
   objectUrl(identifier) {
     return this.url(`${PlanBuilderRoute.OBJECT_FILES}${identifier.split('/').map(encodeURIComponent).join('/')}`);
+  }
+
+  /**
+   * @param {string} address A picture's address as the catalog names it.
+   * @returns {string} The picture's URL.
+   */
+  thumbnailUrl(address) {
+    return this.url(address);
+  }
+
+  /**
+   * @param {string} identifier An object model's identifier.
+   * @param {string} picture Its rendered picture, a PNG data URL.
+   * @returns {Promise<Object>} Settles once the server kept the picture.
+   */
+  keepThumbnail(identifier, picture) {
+    const bytes = Uint8Array.from(atob(picture.slice(picture.indexOf(',') + 1)), (character) => character.charCodeAt(0));
+    return this.#client.postFile(this.url(`${PlanBuilderRoute.OBJECT_THUMBNAILS}${identifier.split('/').map(encodeURIComponent).join('/')}`), bytes, PNG_MEDIA_TYPE);
   }
 
   /**

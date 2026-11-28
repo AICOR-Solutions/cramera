@@ -66,6 +66,7 @@ import { SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constr
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
 import { LEGEND, MarkerKind, Selection } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
 import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
+import { OBJECT_GAP } from '../../src/cramera_plan_builder/web/builder/free-place.js';
 import { EMPTY_FOLDER, EnvironmentNote, REAL_ROBOT_POSE, RobotTag, RobotsNote, UrdfButtonTitle } from '../../src/cramera_plan_builder/web/builder/robots-view.js';
 import { END_DROP_HINT, NOT_SET, REASON_TEXTS, STEP_PALETTE_SIZE, noAnnotation, stepParameters } from '../../src/cramera_plan_builder/web/builder/steps-view.js';
 import { SafetyStopBanner } from '../../src/cramera_plan_builder/web/builder/safety-stop.js';
@@ -138,6 +139,15 @@ class FakeApi {
   async cancelValidation() {
     this.cancelled = (this.cancelled ?? 0) + 1;
     return { cancelled: true };
+  }
+
+  thumbnailUrl(address) {
+    return `/plan-builder/${address}`;
+  }
+
+  async keepThumbnail(identifier, picture) {
+    this.keptPictures = [...(this.keptPictures ?? []), [identifier, picture]];
+    return {};
   }
 
   async reach(model) {
@@ -306,6 +316,10 @@ class FakeScene {
     this.selected = selection;
   }
 
+  async modelExtent(model) {
+    return this.extents?.[model] ?? { bottom: 0, radius: 0 };
+  }
+
   setMode(mode) {
     this.mode = mode;
   }
@@ -421,11 +435,20 @@ const chooseFirstObject = (root, page) => {
  * Add a copy of the milk, the object the test's live world holds.
  * @param {Object} root The page's root.
  */
-function addMilk(root) {
-  const model = byAction(root, PlanAction.OBJECT_MODEL)[0];
-  model.value = 'milk.stl';
-  model.dispatch(DomEvent.CHANGE);
+async function addMilk(root) {
+  await pickObject(root, 'milk.stl');
+}
+
+/**
+ * Add an object through the object picker, as the person does.
+ * @param {Object} root The page's root.
+ * @param {string|null} model The model picked; the first tile's when null.
+ */
+async function pickObject(root, model = null) {
   byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  const tiles = byAction(root.ownerDocument.body, PlanAction.PICK_OBJECT);
+  (model === null ? tiles[0] : tiles.find((tile) => tile.dataset.model === model)).click();
+  await settled();
 }
 
 // %% starting
@@ -531,7 +554,7 @@ test('a gripper step offers its enumerations with the choices of the robot', asy
 
 test('optional fields fold under more options and keep their defaults until set', async () => {
   const { root, page } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'pick_up').click();
   const values = () => page.state.steps()[0][PlanStepKey.VALUES];
   assert.equal(root.findAll((element) => element.className === 'more-options').length, 1);
@@ -553,7 +576,7 @@ test('optional fields fold under more options and keep their defaults until set'
 
 test('an annotation without a live entity is typed by name', async () => {
   const { root, page } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'cutting').click();
   const tool = parameter(root, 'tool');
   assert.ok(root.findAll((element) => element.className === 'empty').some((element) => element.textContent === noAnnotation('tool')));
@@ -576,7 +599,7 @@ test('an annotation field offers the environment\'s annotations of its class', a
   });
   await settled();
   assert.deepEqual(api.annotationsAsked, [page.state.field(PlanKey.ENVIRONMENT)]);
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'cutting').click();
   const tool = parameter(root, 'tool');
   assert.equal(tool.tagName, 'SELECT');
@@ -594,7 +617,7 @@ test('the empty floor offers no annotations and asks for none', async () => {
   environment.dispatch(DomEvent.CHANGE);
   await settled();
   assert.equal(api.annotationsAsked.length, 1);
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'cutting').click();
   assert.equal(parameter(root, 'tool').tagName, 'INPUT');
 });
@@ -617,7 +640,7 @@ test('a step that no longer fits its action shows why', async () => {
 test('a required object a step has no value for shows choose… instead of looking chosen', async () => {
   const { root, page } = await openPage();
   block(root, 'pick_up').click();
-  addMilk(root);
+  await addMilk(root);
   const object = parameter(root, 'object_designator');
   assert.deepEqual([object.value, object.children[0].textContent], ['', 'choose…']);
   const milk = page.state.objects()[0][PlannedObjectKey.IDENTIFIER];
@@ -645,7 +668,7 @@ test('a refused edit is reported', async () => {
 
 test('a dropped sentence is compiled for its step and attached', async () => {
   const { root, page, api } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'pick_up').click();
   chooseFirstObject(root, page);
   drop(steps(root)[0], DragText.of(DragKind.CONSTRAINT, RULES[0][ConstraintRuleKey.SENTENCE]));
@@ -696,7 +719,7 @@ test('robots are added, edited and removed', async () => {
 
 test('pose inputs are labelled with their unit and explain the world frame and the rotation', async () => {
   const { root } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'navigate').click();
   const labels = root.findAll((element) => element.className === 'number');
   const shown = (row) => row.findAll((element) => element.className === 'number').map((label) => [label.children[0].textContent, label.title]);
@@ -969,7 +992,7 @@ test('a detect step looks at the whole table', async () => {
 
 test('a later step names the object a detect step finds', async () => {
   const { root, page } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'detect').click();
   block(root, 'pick_up').click();
   const [detect, pick] = page.state.steps();
@@ -984,7 +1007,7 @@ test('a later step names the object a detect step finds', async () => {
 
 test('a later step names what a detect step finds by the number and name its card shows', async () => {
   const { root, page } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'detect').click();
   block(root, 'pick_up').click();
   // moved behind a step added later, the detect step's identity no longer matches its number
@@ -999,7 +1022,7 @@ test('a later step names what a detect step finds by the number and name its car
 
 test('a step before the detect step cannot name what it finds', async () => {
   const { root, page } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'pick_up').click();
   block(root, 'detect').click();
   const [pick, detect] = page.state.steps();
@@ -1011,7 +1034,7 @@ test('a step before the detect step cannot name what it finds', async () => {
 
 test('a dragged object moves in the plan and, while live, in the live world', async () => {
   const { root, page, live, timer, api, scene } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   byAction(root, PlanAction.STAGE)[0].click();
   await settled();
   await timer.tick();
@@ -1026,7 +1049,7 @@ test('a dragged object moves in the plan and, while live, in the live world', as
 
 test('an object edited in the list moves in the live world too', async () => {
   const { root, page, live, timer } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   byAction(root, PlanAction.STAGE)[0].click();
   await settled();
   await timer.tick();
@@ -1073,7 +1096,7 @@ test('every tool button of the 3D view says what it does as its tooltip', async 
 
 test('a picked object is marked in the list', async () => {
   const { root, page, scene } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   const milk = page.state.objects()[0][PlannedObjectKey.IDENTIFIER];
   scene().listeners.onPick(new Selection(MarkerKind.OBJECT, milk));
   assert.equal(root.findAll((element) => element.dataset.object === milk)[0].className, 'object selected');
@@ -1083,11 +1106,49 @@ test('a picked object is marked in the list', async () => {
   assert.equal(scene().selected.identifier, milk);
 });
 
+test('Add object opens the picker of every model, and a pick adds the object, selects it and undoes', async () => {
+  const { document, root, page, api, scene } = await openPage();
+  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  const [dialog] = document.body.findAll((element) => element.tagName === 'DIALOG');
+  assert.equal(dialog.open, true);
+  const tiles = byAction(dialog, PlanAction.PICK_OBJECT);
+  assert.deepEqual(tiles.map((tile) => tile.dataset.model), api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS].map((model) => model.id));
+  tiles[1].click();
+  assert.equal(dialog.open, false);
+  await settled();
+  const [added] = page.state.objects();
+  assert.equal(added[PlannedObjectKey.MODEL], 'milk.stl');
+  assert.equal(scene().selected.identifier, added[PlannedObjectKey.IDENTIFIER]);
+  assert.equal(root.findAll((element) => element.dataset.object === added[PlannedObjectKey.IDENTIFIER])[0].className, 'object selected');
+  const undo = byAction(root, PlanAction.UNDO)[0];
+  assert.match(undo.title, /^Undo: Add milk/);
+  undo.click();
+  assert.deepEqual(page.state.objects(), []);
+});
+
+test('a new object rests on a free spot of the robot\'s table, apart from the objects there', async () => {
+  const { root, page, scene } = await openPage();
+  await settled();
+  scene().extents = { 'big-knife.stl': { bottom: 0.025, radius: 0.2 }, 'milk.stl': { bottom: 0, radius: 0.05 } };
+  await pickObject(root);
+  await pickObject(root, 'milk.stl');
+  const [first, second] = page.state.objects().map((item) => PlanPose.position(item[PlannedObjectKey.POSE]));
+  const height = TRACY_REACH.table.height;
+  assert.deepEqual([first[2], second[2]], [PlanPose.rounded(height + 0.025), height]);
+  assert.ok(Math.hypot(first[0] - second[0], first[1] - second[1]) >= 0.2 + 0.05 + OBJECT_GAP - 1e-9);
+});
+
+test('an empty catalog says it offers no object models', async () => {
+  const { root } = await openPage('', ({ api }) => (api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS] = []));
+  assert.equal(byAction(root, PlanAction.ADD_OBJECT).length, 0);
+  assert.ok(root.findAll((element) => element.className === 'empty').some((element) => /no object models/.test(element.textContent)));
+});
+
 // %% running
 
 test('a performing run shows the live statuses and attaches its constraints once', async () => {
   const { root, page, live, timer } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'park_arms').click();
   block(root, 'pick_up').click();
   drop(steps(root)[1], DragText.of(DragKind.CONSTRAINT, RULES[0][ConstraintRuleKey.SENTENCE]));
@@ -1106,7 +1167,7 @@ test('a performing run shows the live statuses and attaches its constraints once
 
 test('a performing run moves the robot and the objects in the 3D view as often as the scene page', async () => {
   const { root, page, live, timer, scene } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   byAction(root, PlanAction.PERFORM)[0].click();
   await settled();
   await timer.tick();
@@ -1187,7 +1248,7 @@ test('a simulated robot is never greyed for its posture', async () => {
 
 test('a run in physics asks for the physics run mode and attaches its constraints', async () => {
   const { root, api, live, timer } = await openPage();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'park_arms').click();
   block(root, 'pick_up').click();
   drop(steps(root)[1], DragText.of(DragKind.CONSTRAINT, RULES[0][ConstraintRuleKey.SENTENCE]));
@@ -1202,7 +1263,7 @@ test('a run in physics asks for the physics run mode and attaches its constraint
 
 test('live poses are captured into the plan and the surfaces offered', async () => {
   const { root, page, live, timer } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   block(root, 'transport').click();
   byAction(root, PlanAction.STAGE)[0].click();
   await settled();
@@ -1411,7 +1472,7 @@ const validation = (root) => root.findAll((element) => element.className === 'st
  */
 async function pickAndPlace(prepare = () => {}) {
   const opened = await openPage('', prepare);
-  byAction(opened.root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(opened.root);
   for (const action of ['park_arms', 'pick_up', 'place']) block(opened.root, action).click();
   return opened;
 }
@@ -1723,7 +1784,7 @@ test('an edit after a failed validation no longer shows the failure in the statu
 
 test('a live object moved away from its pose in the plan invalidates the validation for good', async () => {
   const { root, page, live, timer } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
   const planned = page.state.objects()[0][PlannedObjectKey.POSE];
   const standing = structuredClone(live.world);
@@ -1795,7 +1856,7 @@ test('a simulated run button follows the executor the robot profile names for it
 async function safetyStopped() {
   const opened = await openPage();
   const { root, api, timer } = opened;
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'park_arms').click();
   byAction(root, PlanAction.SIMULATE)[0].click();
   await settled();
@@ -2039,8 +2100,8 @@ async function tracyPlacing() {
     api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = ZONED_PROFILE;
   }, { robot: false });
   await settled();
-  byAction(opened.root, PlanAction.ADD_OBJECT)[0].click();
-  byAction(opened.root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(opened.root);
+  await pickObject(opened.root);
   for (const action of ['pick_up', 'place']) block(opened.root, action).click();
   chooseFirstObject(opened.root, opened.page);
   const place = opened.page.state.steps()[1];
@@ -2121,7 +2182,7 @@ test('a detect step looks in a zone or around a marker', async () => {
     api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = ZONED_PROFILE;
   }, { robot: false });
   await settled();
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'detect').click();
   const detect = page.state.steps()[0][PlanStepKey.IDENTIFIER];
   const region = parameter(root, 'region');
@@ -3101,7 +3162,7 @@ test('an edit after a finished run leaves the run view and does not count the ru
  */
 async function runningWithMilk(action = PlanAction.PERFORM, prepare = () => {}) {
   const opened = await openPage();
-  addMilk(opened.root);
+  await addMilk(opened.root);
   block(opened.root, 'park_arms').click();
   await prepare(opened);
   byAction(opened.root, action)[0].click();
@@ -3238,7 +3299,7 @@ test('objects a run moved invalidate the validation, so the robot run waits for 
 test('after a run on the real robot that moved the objects the page still says the run used the validation', async () => {
   const opened = await openPage('', profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL }));
   const { root, page, api, timer } = opened;
-  addMilk(root);
+  await addMilk(root);
   block(root, 'park_arms').click();
   validateButton(root).click();
   await settled();
@@ -3365,7 +3426,7 @@ test('every kind of edit is undone one at a time', async () => {
   const name = byAction(root, PlanAction.NAME)[0];
   name.value = 'tower';
   name.dispatch(DomEvent.CHANGE);
-  byAction(root, PlanAction.ADD_OBJECT)[0].click();
+  await pickObject(root);
   block(root, 'park_arms').click();
   block(root, 'pick_up').click();
   byAction(root, PlanAction.MOVE_STEP_UP)[1].click();
@@ -3399,7 +3460,7 @@ test('the keyboard undoes and redoes, except in a text field, which keeps its ow
 
 test('a marker dragged in the 3D view is undone in one step, in the live world too', async () => {
   const { root, page, live, timer, scene } = await openPage();
-  addMilk(root);
+  await addMilk(root);
   byAction(root, PlanAction.STAGE)[0].click();
   await settled();
   await timer.tick();

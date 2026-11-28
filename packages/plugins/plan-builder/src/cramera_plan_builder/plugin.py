@@ -32,6 +32,7 @@ from cramera_plan_builder.routes import PlanBuilderRoutes
 from cramera_plan_builder.runs import DemoRunner
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.scans import SceneScans
+from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.validations import PlanValidations
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
 from cramera_protocol.live import LIVE_HOST, LIVE_PORT
@@ -86,6 +87,12 @@ class StorageDirectory(StrEnum):
     ROBOTS = "robots"
     """
     The robots' model descriptions the 3D view loads, below :attr:`BUILDER`.
+    """
+
+    THUMBNAILS = "object-thumbnails"
+    """
+    The object models' pictures the builder page rendered, below :attr:`BUILDER`; a
+    cache, which may be deleted.
     """
 
 
@@ -149,6 +156,13 @@ class PlanBuilderStorage:
         The directory of the robots' model descriptions.
         """
         return self.directory / StorageDirectory.ROBOTS
+
+    @property
+    def thumbnails(self) -> Path:
+        """
+        The directory of the object models' rendered pictures.
+        """
+        return self.directory / StorageDirectory.THUMBNAILS
 
 
 # %% plugin
@@ -242,6 +256,9 @@ class PlanBuilderPlugin(ViewerPlugin):
             workspace=self.workspace,
             annotations=EnvironmentAnnotationCache(self.workspace),
             robot_files=RobotModelFiles(self.workspace, storage.robots),
+            thumbnails=ObjectThumbnails(
+                workspace=self.workspace, cache=storage.thumbnails
+            ),
             plans=PlanStore(storage.plans),
             compiler=ConstraintCompiler.of_file(camera_mount=profile.camera_mount()),
             demos=demos,

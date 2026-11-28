@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { ZoneKey } from 'cramera-viewer/protocol.js';
-import { FreePlace, RobotFrame } from '../../src/cramera_plan_builder/web/builder/free-place.js';
+import { FreePlace, OBJECT_AHEAD, OBJECT_CLEARANCE, OBJECT_GAP, RobotFrame } from '../../src/cramera_plan_builder/web/builder/free-place.js';
 import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
 
 const TRACY_REACH = JSON.parse(readFileSync(new URL('dataset/tracy_reach.json', import.meta.url), 'utf8'));
@@ -51,4 +51,48 @@ test('a zone lies on the table top, its corners in world coordinates', () => {
   close(zone.corners[0].slice(0, 2), [1.6, 0.3]);
   close(zone.corners[2].slice(0, 2), [1.8, 0.5]);
   assert.ok(zone.corners.every((corner) => corner[2] > 0.88 && corner[2] < 0.89));
+});
+
+// %% a free spot for a new object
+
+test('a new object gets the free spot on the table nearest the middle ahead of the robot', () => {
+  const place = new FreePlace(TRACY_REACH, AT_ORIGIN);
+  const first = place.freeSpot([]);
+  assert.deepEqual(PlanPose.position(first), [OBJECT_AHEAD, 0, 0.88]);
+  const second = place.freeSpot([{ position: PlanPose.position(first), radius: 0 }]);
+  const [x, y, z] = PlanPose.position(second);
+  assert.equal(z, 0.88);
+  assert.ok(Math.hypot(x - OBJECT_AHEAD, y) >= OBJECT_CLEARANCE - 1e-9, `${x}, ${y} is too near the first object`);
+  assert.ok(place.reaches(second));
+});
+
+test('the free spots stay on the table, apart from every object, and run out', () => {
+  const place = new FreePlace(TRACY_REACH, AT_ORIGIN);
+  const taken = [];
+  for (;;) {
+    const spot = place.freeSpot(taken);
+    if (spot === null) break;
+    const [x, y, z] = PlanPose.position(spot);
+    assert.equal(z, 0.88);
+    assert.ok(x > 0 && x < 1.18 && y > -0.8 && y < 0.8, `${x}, ${y} is off the table`);
+    assert.ok(taken.every(({ position: [otherX, otherY] }) => Math.hypot(x - otherX, y - otherY) >= OBJECT_CLEARANCE - 1e-9));
+    taken.push({ position: PlanPose.position(spot), radius: 0 });
+  }
+  assert.ok(taken.length > 10);
+});
+
+test('a large object keeps its own size clear of the objects there and inside the table', () => {
+  const place = new FreePlace(TRACY_REACH, AT_ORIGIN);
+  const rack = { position: [OBJECT_AHEAD, 0, 0.88], radius: 0.12 };
+  const [x, y] = PlanPose.position(place.freeSpot([rack], 0.2));
+  assert.ok(Math.hypot(x - OBJECT_AHEAD, y) >= 0.12 + 0.2 + OBJECT_GAP - 1e-9, `${x}, ${y} overlaps the rack`);
+  assert.ok(x - 0.2 >= 0 && x + 0.2 <= 1.18 && Math.abs(y) + 0.2 <= 0.8, `${x}, ${y} leaves the table`);
+  assert.equal(place.freeSpot([], 5), null);
+});
+
+test('the free spot moves with the robot, and is not known without its table', () => {
+  const turned = PlanPose.of(2, 1, 0, Math.PI / 2);
+  close(PlanPose.position(new FreePlace(TRACY_REACH, turned).freeSpot([])), [2, 1 + OBJECT_AHEAD, 0.88]);
+  assert.equal(new FreePlace(null, AT_ORIGIN).freeSpot([]), null);
+  assert.equal(new FreePlace({ ...TRACY_REACH, table: null }, AT_ORIGIN).freeSpot([]), null);
 });

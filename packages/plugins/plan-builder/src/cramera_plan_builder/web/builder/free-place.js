@@ -17,6 +17,33 @@ import { PlanPose } from './poses.js';
  */
 const ZONE_LIFT = 0.002;
 
+/**
+ * How far ahead of the robot a new object is put by preference, in metres.
+ */
+export const OBJECT_AHEAD = 0.7;
+
+/**
+ * How far apart, in metres, a new object stands from every object of the plan at least,
+ * measured between their origins on the table.
+ */
+export const OBJECT_CLEARANCE = 0.15;
+
+/**
+ * The gap, in metres, left between the circles around a new object and around each
+ * object of the plan, seen from above.
+ */
+export const OBJECT_GAP = 0.03;
+
+/**
+ * How far, in metres, a new object stays inside the table's edges.
+ */
+const TABLE_MARGIN = 0.08;
+
+/**
+ * The spacing of the spots tried for a new object, in metres.
+ */
+const SPOT_SPACING = 0.05;
+
 // %% the robot's frame
 
 export class RobotFrame {
@@ -112,6 +139,45 @@ export class FreePlace {
       const shoulder = arm[ArmReachKey.SHOULDER];
       return Math.hypot(point[0] - shoulder[0], point[1] - shoulder[1], point[2] - shoulder[2]) <= arm[ArmReachKey.RADIUS];
     });
+  }
+
+  /**
+   * @param {Array<{position: Array<number>, radius: number}>} taken The plan's objects:
+   *   each one's position in world coordinates and the radius of the circle around it
+   *   seen from above, 0 where it is not known.
+   * @param {number} radius The radius of the circle around the new object, seen from
+   *   above, 0 where it is not known.
+   * @returns {Array<number>|null} A pose for a new object on the robot's table, its
+   *   origin on the table's top: the spot nearest the middle ahead of the robot that an
+   *   arm may reach, inside the table's edges and clear of every object by
+   *   `OBJECT_GAP`, at least `OBJECT_CLEARANCE` from each; null while the table is not
+   *   known or when no such spot is left.
+   */
+  freeSpot(taken, radius = 0) {
+    const area = this.#reach?.[RobotReachKey.TABLE]?.[TableTopKey.AREA];
+    if (!area) return null;
+    const height = this.#frame.toWorld([0, 0, this.#reach[RobotReachKey.TABLE][TableTopKey.HEIGHT]])[2];
+    const others = taken.map((object) => ({ point: this.#frame.toRobot(object.position), apart: Math.max(OBJECT_CLEARANCE, object.radius + radius + OBJECT_GAP) }));
+    const margin = Math.max(TABLE_MARGIN, radius);
+    const [minX, maxX] = [area[RectangleKey.MIN_X] + margin, area[RectangleKey.MAX_X] - margin];
+    const [minY, maxY] = [area[RectangleKey.MIN_Y] + margin, area[RectangleKey.MAX_Y] - margin];
+    if (minX > maxX || minY > maxY) return null;
+    const preferred = [Math.min(Math.max(OBJECT_AHEAD, minX), maxX), Math.min(Math.max(0, minY), maxY)];
+    const spots = [];
+    const steps = (from, to, around) => {
+      const values = [];
+      for (let value = around; value >= from - 1e-9; value -= SPOT_SPACING) values.push(value);
+      for (let value = around + SPOT_SPACING; value <= to + 1e-9; value += SPOT_SPACING) values.push(value);
+      return values;
+    };
+    for (const x of steps(minX, maxX, preferred[0])) {
+      for (const y of steps(minY, maxY, preferred[1])) spots.push([x, y]);
+    }
+    spots.sort((one, other) => Math.hypot(one[0] - preferred[0], one[1] - preferred[1]) - Math.hypot(other[0] - preferred[0], other[1] - preferred[1]));
+    const free = spots.find(([x, y]) => others.every(({ point, apart }) => Math.hypot(x - point[0], y - point[1]) >= apart - 1e-9) && this.reaches(PlanPose.of(...this.#frame.toWorld([x, y, 0]).slice(0, 2), height, 0)));
+    if (!free) return null;
+    const [worldX, worldY] = this.#frame.toWorld([free[0], free[1], 0]);
+    return PlanPose.of(PlanPose.rounded(worldX), PlanPose.rounded(worldY), PlanPose.rounded(height), this.#frame.yaw);
   }
 
   /**

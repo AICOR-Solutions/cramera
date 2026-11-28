@@ -13,6 +13,7 @@ import pytest
 from cramera_protocol.exceptions import UnsupportedProtocolVersion
 from cramera_protocol.object_library import (
     COLLECTION_FORMAT,
+    CollectionCategory,
     CollectionKey,
     LibraryVariable,
     ObjectCatalog,
@@ -76,3 +77,33 @@ def test_the_catalogue_describes_a_model_by_the_folder_its_path_ends_in(tmp_path
     assert (red.name, red.color) == ("Red cube", "red")
     assert catalog.description("aicor/objects/cubes/green_cube/model.urdf") is None
     assert ObjectCatalog.from_environment({}).descriptions == {}
+
+
+LABORATORY = {
+    "categories": [{"key": "laboratory", "title": "Laboratory", "count": 1}],
+    "objects": [
+        {
+            "slug": "centrifuge",
+            "name": "Centrifuge",
+            "desc": "Compact centrifuge with a hinged lid.",
+            "category": "laboratory",
+            "size": [0.3, 0.3, 0.3],
+        }
+    ],
+}
+
+
+def test_a_collection_names_its_models_descriptions_and_categories(tmp_path):
+    collection = ObjectCollection.from_file(write_collection(tmp_path, LABORATORY))
+    entry = collection.entries[0]
+    assert (entry.description, entry.category) == (
+        "Compact centrifuge with a hinged lid.",
+        "laboratory",
+    )
+    assert entry.unknown == {"size": [0.3, 0.3, 0.3]}
+    assert collection.categories == [
+        CollectionCategory(key="laboratory", title="Laboratory", unknown={"count": 1})
+    ]
+    assert collection.category_title("laboratory") == "Laboratory"
+    assert collection.category_title("kitchen") is None
+    assert collection.to_json() == LABORATORY

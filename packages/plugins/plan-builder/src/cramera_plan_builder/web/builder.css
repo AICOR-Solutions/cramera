@@ -384,3 +384,52 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .seen-image { margin: 6px 0 0; }
 .seen-image img { display: block; max-width: 100%; height: auto; border-radius: 4px; }
 .seen-image figcaption { font-size: 12px; color: var(--text-muted); }
+
+/* the object picker: a dialog of tiles with the models' pictures */
+.object-picker { width: min(880px, calc(100vw - 24px)); max-height: min(86vh, 900px); box-sizing: border-box; padding: 0; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); overflow: hidden; }
+.object-picker[open] { display: flex; flex-direction: column; }
+.object-picker::backdrop { background: var(--overlay); }
+.picker-head, .object-picker input[type="search"], .picker-groups, .picker-none { flex: none; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 8px; }
+.picker-head h2 { margin: 0; font-size: 17px; }
+.picker-head button { width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; }
+.object-picker input[type="search"] { margin: 0 16px; padding: 8px 10px; font-size: 14px; }
+.picker-groups { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 4px; }
+.picker-groups[hidden] { display: none; }
+.picker-chip { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.picker-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.picker-grid { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.picker-group[hidden] { display: none; }
+.picker-group h3 { margin: 12px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.picker-group h3[hidden] { display: none; }
+.picker-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.object-tile { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; min-width: 0; }
+.object-tile[hidden] { display: none; }
+.object-tile:hover { border-color: var(--accent); }
+.object-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
+.tile-frame { display: block; aspect-ratio: 1; border-radius: 6px; background: radial-gradient(circle at 50% 40%, var(--surface-raised), var(--surface-sunken)); overflow: hidden; }
+.tile-picture { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tile-picture.placeholder { background: repeating-linear-gradient(135deg, transparent 0 9px, var(--border) 9px 10px); opacity: 0.7; }
+.tile-text { display: flex; flex-direction: column; gap: 2px; padding: 0 2px 2px; min-width: 0; }
+.tile-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.tile-description { font-size: 11.5px; line-height: 1.35; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.picker-none { margin: 0; padding: 0 16px 16px; color: var(--text-muted); font-size: 13px; }
+.picker-none[hidden] { display: none; }
+@media (max-width: 520px) {
+  .object-picker { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+  .picker-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .picker-groups { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .object-picker input[type="search"] { margin: 0 12px; }
+  .picker-head, .picker-groups, .picker-grid { padding-left: 12px; padding-right: 12px; }
+}
+
+/* a phone's width: the side column, the plan and the 3D view stack and the page scrolls */
+@media (max-width: 720px) {
+  body.builder-page { height: auto; min-height: 100vh; overflow: visible; }
+  .builder-root { display: block; }
+  .builder-main { display: flex; flex-direction: column; }
+  .builder-side, .builder-plan { overflow: visible; border-right: 0; border-bottom: 1px solid var(--border); }
+  .builder-view { min-width: 0; }
+  .builder-stage { height: 60vh; min-height: 320px; }
+  .builder-bar input[type="text"] { min-width: 0; width: 100%; max-width: none; }
+}

@@ -389,6 +389,37 @@ export class WorkAreaFraming {
 }
 
 /**
+ * @param {string} url The URL of an object model's mesh or, for a library model, its URDF.
+ * @param {string} model The model's identifier.
+ * @returns {Promise<THREE.Object3D>} The model's mesh, or a library model's links as its
+ *   URDF describes them at rest, once every mesh they name arrived.
+ */
+export function loadObjectModel(url, model) {
+  const manager = new THREE.LoadingManager();
+  const loading = new MeshLoading(manager, () => {});
+  return model.toLowerCase().endsWith(DESCRIPTION_SUFFIX) ? loadDescription(url, manager, loading) : loading.load(url);
+}
+
+/**
+ * @param {string} url A URDF.
+ * @param {THREE.LoadingManager} manager Tracks the loader's requests.
+ * @param {MeshLoading} loading Loads the meshes the URDF names.
+ * @returns {Promise<THREE.Object3D>} The described links at rest, once every mesh they
+ *   name arrived: the loader hands the links over before, and markers copy them.
+ */
+function loadDescription(url, manager, loading) {
+  const meshesLoaded = new Promise((resolve) => {
+    manager.onLoad = resolve;
+  });
+  const loader = new URDFLoader(manager);
+  loader.parseCollision = false;
+  loader.loadMeshCb = (meshUrl, _manager, material, done) => {
+    loading.load(meshUrl, material).then((mesh) => done(mesh), (error) => done(null, error));
+  };
+  return loader.loadAsync(url).then((model) => meshesLoaded.then(() => model));
+}
+
+/**
  * How an object's marker is coloured: a library model in the colours its URDF gives it,
  * unless the plan or a perception names one colour for the object, and a put-down target
  * see-through.
@@ -955,7 +986,7 @@ export class PlanScene {
   #robotModel(model) {
     if (!this.#robotModels.has(model)) {
       const manager = new THREE.LoadingManager();
-      this.#robotModels.set(model, PlanScene.#described(this.#robotUrl(model), manager, new MeshLoading(manager, () => {})));
+      this.#robotModels.set(model, loadDescription(this.#robotUrl(model), manager, new MeshLoading(manager, () => {})));
     }
     return this.#robotModels.get(model);
   }
@@ -1037,36 +1068,28 @@ export class PlanScene {
 
   /**
    * @param {string} model An object model's identifier.
+   * @returns {Promise<{bottom: number, radius: number}>} The model's extent at rest:
+   *   how far its origin lies above its lowest point, and the radius of the circle
+   *   around its origin that holds it, seen from above; both 0 for a model without
+   *   extent.
+   */
+  modelExtent(model) {
+    return this.#mesh(model).then((mesh) => {
+      const box = new THREE.Box3().setFromObject(mesh);
+      if (box.isEmpty()) return { bottom: 0, radius: 0 };
+      const reach = (low, high) => Math.max(Math.abs(low), Math.abs(high));
+      return { bottom: Math.max(-box.min.z, 0), radius: Math.hypot(reach(box.min.x, box.max.x), reach(box.min.y, box.max.y)) };
+    });
+  }
+
+  /**
+   * @param {string} model An object model's identifier.
    * @returns {Promise<THREE.Object3D>} Its mesh, or a library model's links as its URDF
    *   describes them at rest, loaded once.
    */
   #mesh(model) {
-    if (!this.#meshes.has(model)) {
-      const manager = new THREE.LoadingManager();
-      const loading = new MeshLoading(manager, () => {});
-      const url = this.#objectUrl(model);
-      this.#meshes.set(model, model.toLowerCase().endsWith(DESCRIPTION_SUFFIX) ? PlanScene.#described(url, manager, loading) : loading.load(url));
-    }
+    if (!this.#meshes.has(model)) this.#meshes.set(model, loadObjectModel(this.#objectUrl(model), model));
     return this.#meshes.get(model);
-  }
-
-  /**
-   * @param {string} url A library model's URDF.
-   * @param {THREE.LoadingManager} manager Tracks the loader's requests.
-   * @param {MeshLoading} loading Loads the meshes the URDF names.
-   * @returns {Promise<THREE.Object3D>} The model's links, once every mesh they name
-   *   arrived: the loader hands the links over before, and markers copy them.
-   */
-  static #described(url, manager, loading) {
-    const meshesLoaded = new Promise((resolve) => {
-      manager.onLoad = resolve;
-    });
-    const loader = new URDFLoader(manager);
-    loader.parseCollision = false;
-    loader.loadMeshCb = (meshUrl, _manager, material, done) => {
-      loading.load(meshUrl, material).then((mesh) => done(mesh), (error) => done(null, error));
-    };
-    return loader.loadAsync(url).then((model) => meshesLoaded.then(() => model));
   }
 
   /**

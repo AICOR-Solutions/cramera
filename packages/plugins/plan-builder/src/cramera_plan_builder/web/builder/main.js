@@ -8,6 +8,7 @@ import { pageShown } from '../../../app/site-header.js';
 import { PlanBuilderApi } from './builder-api.js';
 import { BuilderEnvironment, BuilderPage } from './builder-page.js';
 import { LiveClient } from './live-client.js';
+import { ObjectSnapshot } from './object-snapshot.js';
 import { PlanScene } from './plan-scene.js';
 
 /**
@@ -30,6 +31,7 @@ const info = await viewerApi.info().catch((error) => {
   console.warn('The viewer\'s information could not be read; the page names every page:', error);
   return {};
 });
+const snapshots = PlanScene.isAvailable(document) ? new ObjectSnapshot() : null;
 const environment = new BuilderEnvironment({
   document,
   api,
@@ -40,6 +42,7 @@ const environment = new BuilderEnvironment({
   window,
   timer: { repeat: (callback, interval) => window.setInterval(callback, interval), cancel: (handle) => window.clearInterval(handle) },
   pageShown: (identity) => pageShown(info, identity),
+  snapshot: snapshots ? (model) => snapshots.take(api.objectUrl(model), model) : null,
 });
 const root = document.getElementById(ROOT_IDENTIFIER);
 const page = new BuilderPage(root, environment);

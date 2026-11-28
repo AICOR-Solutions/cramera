@@ -19,6 +19,7 @@ from pathlib import Path
 from typing_extensions import Dict, List, Mapping, Optional
 
 from cramera_protocol.object_library import (
+    CollectionEntry,
     CollectionFile,
     CollectionKey,
     LibraryVariable,
@@ -91,6 +92,24 @@ class ObjectGrasp(StrEnum):
 
 
 @dataclass(frozen=True)
+class ListedModel:
+    """
+    A model's entry in its collection, with the group the collection puts it in.
+    """
+
+    entry: CollectionEntry
+    """
+    The model's entry.
+    """
+
+    group: str
+    """
+    The title of the entry's category; the collection's folder as words for an entry
+    of no category.
+    """
+
+
+@dataclass(frozen=True)
 class ObjectLibrary:
     """
     One directory of object models.
@@ -121,16 +140,47 @@ class ObjectLibrary:
         descriptions = sorted(
             (self.directory / LibraryFile.OBJECTS).rglob(LibraryFile.MODEL)
         )
-        names = self.entry_values(CollectionKey.NAME)
-        return [
-            ObjectModel(
-                identifier=SEPARATOR.join(
-                    (self.name, description.relative_to(self.directory).as_posix())
-                ),
-                name=names.get(self.slug(description), self.readable(description)),
+        listed = self.listed_models()
+        models: List[ObjectModel] = []
+        for description in descriptions:
+            identifier = SEPARATOR.join(
+                (self.name, description.relative_to(self.directory).as_posix())
             )
-            for description in descriptions
-        ]
+            found = listed.get(self.slug(description))
+            if found is None:
+                models.append(
+                    ObjectModel(identifier=identifier, name=self.readable(description))
+                )
+                continue
+            models.append(
+                ObjectModel(
+                    identifier=identifier,
+                    name=found.entry.name,
+                    description=found.entry.description,
+                    group=found.group,
+                )
+            )
+        return models
+
+    def listed_models(self) -> Dict[str, ListedModel]:
+        """
+        :return: The entry of every model the library's collection files name, with
+            its group, by slug.
+        """
+        listed: Dict[str, ListedModel] = {}
+        for path in sorted(
+            (self.directory / LibraryFile.OBJECTS).rglob(LibraryFile.COLLECTION)
+        ):
+            collection = ObjectCollection.from_file(path)
+            folder = self.words(path.parent.name)
+            for entry in collection.entries:
+                group = folder
+                if entry.category is not None:
+                    group = collection.category_title(entry.category) or self.words(
+                        entry.category
+                    )
+                listed[entry.slug] = ListedModel(entry=entry, group=group)
+        return listed
 
     def entry_values(self, key: CollectionKey) -> Dict[str, str]:
         """
@@ -172,7 +222,15 @@ class ObjectLibrary:
         :param description: A model's URDF.
         :return: Its folder's slug as words, for a model no collection names.
         """
-        return cls.slug(description).replace("_", " ").capitalize()
+        return cls.words(cls.slug(description))
+
+    @staticmethod
+    def words(slug: str) -> str:
+        """
+        :param slug: A folder's or a category's slug, such as ``storage-shelving``.
+        :return: The slug as capitalised words, such as ``Storage shelving``.
+        """
+        return slug.replace("_", " ").replace("-", " ").capitalize()
 
 
 # %% libraries

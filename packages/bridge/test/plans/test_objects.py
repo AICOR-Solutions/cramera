@@ -37,10 +37,25 @@ The identifier of the model only its folder names.
 
 
 def test_a_library_offers_every_model_by_its_collection_name_or_its_folder():
-    assert ObjectLibrary(LIBRARY).models() == [
-        ObjectModel(identifier=CUP, name="Cup with Lid"),
-        ObjectModel(identifier=BOX, name="Plain box"),
-    ]
+    assert [
+        (model.identifier, model.name) for model in ObjectLibrary(LIBRARY).models()
+    ] == [(CUP, "Cup with Lid"), (BOX, "Plain box")]
+
+
+def test_a_model_is_described_and_grouped_as_its_collection_says():
+    cup, box = ObjectLibrary(LIBRARY).models()
+    assert cup == ObjectModel(
+        identifier=CUP,
+        name="Cup with Lid",
+        description="A cup with a screw lid.",
+        group="Kitchen",
+    )
+    assert (box.description, box.group) == (None, None)
+
+
+def test_a_model_of_no_category_is_grouped_by_its_collection_folder():
+    cubes = ObjectLibrary(DATASET / "cube_library").models()
+    assert {model.group for model in cubes} == {"Cubes"}
 
 
 def test_a_directory_without_models_is_no_library(tmp_path):

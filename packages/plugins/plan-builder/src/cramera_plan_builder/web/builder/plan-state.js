@@ -824,13 +824,14 @@ export class PlanState {
   }
 
   /**
-   * Add a copy of an object model in front of the edited robot, spread out from the
-   * objects added before.
+   * Add a copy of an object model at a pose, by default in front of the edited robot,
+   * spread out from the objects added before.
    * @param {string} modelIdentifier The identifier of an object model.
+   * @param {Array<number>|null} pose Where the object starts, or null for the default.
    * @returns {string} The object's identity, made from the model's name.
    * @throws {PlanRefused} When the catalog has no such model or the plan is full.
    */
-  addObject(modelIdentifier) {
+  addObject(modelIdentifier, pose = null) {
     const model = this.#catalog[PlanBuilderCatalogKey.OBJECTS].find((candidate) => candidate[ObjectModelKey.IDENTIFIER] === modelIdentifier);
     if (!model) throw new PlanRefused(`The catalog has no object ${modelIdentifier}.`);
     this.#within(this.objects(), PlanBuilderLimitsKey.MAXIMUM_OBJECTS);
@@ -838,21 +839,29 @@ export class PlanState {
     const name = IDENTITY_START.test(base) ? base : `${IdentityPrefix.OBJECT}${base}`;
     const taken = this.objects().map((item) => item[PlannedObjectKey.IDENTIFIER]);
     const identifier = taken.includes(name) ? this.#nextIdentity(`${name}_`, taken) : name;
+    this.objects().push({
+      [PlannedObjectKey.IDENTIFIER]: identifier,
+      [PlannedObjectKey.MODEL]: modelIdentifier,
+      [PlannedObjectKey.POSE]: pose ?? this.#objectAhead(),
+    });
+    return identifier;
+  }
+
+  /**
+   * @returns {Array<number>} The default pose of a new object: in front of the edited
+   *   robot, spread out from the objects added before.
+   */
+  #objectAhead() {
     const robotPose = this.activeRobot()?.[PlannedRobotKey.POSE] ?? PlanPose.of(0, 0, 0, 0);
     const [x, y] = PlanPose.position(robotPose);
     const yaw = PlanPose.yaw(robotPose);
     const sideways = (this.objects().length % 2 === 0 ? 1 : -1) * Math.ceil(this.objects().length / 2) * Placement.OBJECT_SPREAD;
-    this.objects().push({
-      [PlannedObjectKey.IDENTIFIER]: identifier,
-      [PlannedObjectKey.MODEL]: modelIdentifier,
-      [PlannedObjectKey.POSE]: PlanPose.of(
-        PlanPose.rounded(x + Placement.OBJECT_AHEAD * Math.cos(yaw) - sideways * Math.sin(yaw)),
-        PlanPose.rounded(y + Placement.OBJECT_AHEAD * Math.sin(yaw) + sideways * Math.cos(yaw)),
-        Placement.OBJECT_HEIGHT,
-        0,
-      ),
-    });
-    return identifier;
+    return PlanPose.of(
+      PlanPose.rounded(x + Placement.OBJECT_AHEAD * Math.cos(yaw) - sideways * Math.sin(yaw)),
+      PlanPose.rounded(y + Placement.OBJECT_AHEAD * Math.sin(yaw) + sideways * Math.cos(yaw)),
+      Placement.OBJECT_HEIGHT,
+      0,
+    );
   }
 
   /**

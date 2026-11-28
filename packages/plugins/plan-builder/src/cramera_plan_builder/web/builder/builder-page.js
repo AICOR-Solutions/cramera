@@ -61,6 +61,7 @@ import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { DomEvent, Elements, PlanAction, showText } from './elements.js';
 import { FreePlace } from './free-place.js';
 import { LiveNames } from './live-client.js';
+import { ObjectPictures } from './object-pictures.js';
 import { ObjectsView } from './objects-view.js';
 import { LEGEND, MarkerKind, PlanSceneListeners, SceneOverlay, Selection } from './plan-scene.js';
 import { HistoryShortcut, HistoryTravel, PlanHistory, describeChange, editsText, historyShortcut } from './plan-history.js';
@@ -377,8 +378,10 @@ export class BuilderEnvironment {
    *   with listeners, or null without WebGL), `timer` (`repeat(callback, interval)`
    *   answering a handle, `cancel(handle)`) and, optionally, `clock` (answers the time in
    *   milliseconds; `Date.now` by default), `window` (the page's window, which asks
-   *   before the page is left with unsaved changes; null by default) and `pageShown`
-   *   (whether the top bar links a page, by its identity; every page by default).
+   *   before the page is left with unsaved changes; null by default), `pageShown`
+   *   (whether the top bar links a page, by its identity; every page by default) and
+   *   `snapshot` (renders an object model's picture as a PNG data URL, or null when the
+   *   browser cannot render; null by default).
    */
   constructor(parts) {
     /**
@@ -432,6 +435,11 @@ export class BuilderEnvironment {
      * @type {function(string): boolean}
      */
     this.pageShown = parts.pageShown ?? (() => true);
+    /**
+     * Renders an object model's picture as a PNG data URL, or null.
+     * @type {(function(string): Promise<string>)|null}
+     */
+    this.snapshot = parts.snapshot ?? null;
   }
 }
 
@@ -1315,6 +1323,21 @@ export class BuilderPage {
     const robot = this.state.activeRobot();
     const reach = robot ? (this.#reaches.get(robot[PlannedRobotKey.MODEL]) ?? null) : null;
     return new FreePlace(reach, robot?.[PlannedRobotKey.POSE] ?? PlanPose.of(0, 0, 0, 0));
+  }
+
+  /**
+   * @param {string} model An object model's identifier.
+   * @returns {Promise<{bottom: number, radius: number}>} The model's extent, as the 3D
+   *   view measures it; both 0 without a 3D view or when the model does not load, which
+   *   the console is told.
+   */
+  objectExtent(model) {
+    const unknown = { bottom: 0, radius: 0 };
+    if (!this.#scene) return Promise.resolve(unknown);
+    return this.#scene.modelExtent(model).catch((error) => {
+      console.warn(`The extent of ${model} is not known; it is put down at its origin:`, error);
+      return unknown;
+    });
   }
 
   /**
@@ -2306,7 +2329,13 @@ export class BuilderPage {
 
     parts.robots = new RobotsView(document, this);
     parts.steps = new StepsView(document, this);
-    parts.objects = new ObjectsView(document, this);
+    const api = this.#environment.api;
+    const pictures = new ObjectPictures({
+      url: (address) => api.thumbnailUrl(address),
+      snapshot: this.#environment.snapshot,
+      keep: (model, picture) => api.keepThumbnail(model, picture),
+    });
+    parts.objects = new ObjectsView(document, this, pictures);
     parts.constraints = new ConstraintsView(document, this, new ConstraintSentences(this.state.catalog[PlanBuilderCatalogKey.CONSTRAINT_RULES], this.#environment.storage));
     const side = elements.create('aside', 'builder-side');
     side.append(

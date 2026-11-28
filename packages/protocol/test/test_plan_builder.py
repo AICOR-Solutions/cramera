@@ -30,6 +30,8 @@ from cramera_protocol.plan_builder import (
     ActionGroup,
     ActionSchema,
     ActionSchemaKey,
+    ObjectModel,
+    ObjectModelKey,
     DemoDocument,
     DemoDocumentKey,
     Destination,
@@ -682,3 +684,26 @@ def test_a_demo_document_carries_the_profiles_safety_limits():
     )
     assert DemoDocument.from_json(demo.to_json()) == demo
     assert DemoDocumentKey.SAFETY not in DemoDocument(plan=demo.plan).to_json()
+
+
+# %% object models
+
+
+def test_an_object_model_names_its_group_description_and_thumbnail_when_known():
+    described = ObjectModel(
+        identifier="lab/objects/scale/model.urdf",
+        name="Scale",
+        description="A bench scale.",
+        group="Laboratory",
+        thumbnail="object-thumbnails/lab/objects/scale/model.urdf?v=3",
+    )
+    data = described.to_json()
+    assert data[ObjectModelKey.GROUP] == described.group
+    assert data[ObjectModelKey.DESCRIPTION] == described.description
+    assert data[ObjectModelKey.THUMBNAIL] == described.thumbnail
+    assert ObjectModel.from_json(data) == described
+    bare = ObjectModel(identifier="milk.stl", name="milk")
+    assert bare.to_json() == {
+        ObjectModelKey.IDENTIFIER: "milk.stl",
+        ObjectModelKey.NAME: "milk",
+    }
