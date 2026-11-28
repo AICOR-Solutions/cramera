@@ -964,3 +964,61 @@ class NoTwin(PlanBuilderError):
 
     def message(self) -> str:
         return "This deployment names no robot profile, so it has no scene of its own."
+
+
+# %% goal editors
+
+
+@dataclass
+class InvalidGoalEditorIdentity(PlanBuilderError):
+    """
+    A goal editor whose identity is no route segment.
+    """
+
+    identity: str
+    """
+    The identity its entry point declares.
+    """
+
+    def message(self) -> str:
+        return (
+            f"The goal editor {self.identity!r} needs an identity of lowercase letters, "
+            "digits and single hyphens."
+        )
+
+
+@dataclass
+class UnknownGoalEditor(PlanBuilderError):
+    """
+    A request for a goal editor that is not installed or does not suit the robot
+    profile.
+    """
+
+    identity: str
+    """
+    The requested editor's identity.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return f"There is no goal editor {self.identity!r} for this robot."
+
+
+@dataclass
+class UnknownGoalEditorRoute(PlanBuilderError):
+    """
+    A request below a goal editor's prefix that names none of its routes.
+    """
+
+    path: str
+    """
+    The requested path below the goal editors' prefix.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return f"No goal editor answers {self.path!r}."

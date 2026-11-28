@@ -67,6 +67,15 @@ export const PlanAction = Object.freeze({
   REPLACE_PLAN: 'replace-plan',
   KEEP_PLAN: 'keep-plan',
   SKIP_TO_FLOW: 'skip-to-flow',
+  DESCRIBE_GOAL: 'describe-goal',
+  CHOOSE_GOAL_EDITOR: 'choose-goal-editor',
+  CLOSE_GOAL_EDITORS: 'close-goal-editors',
+  GENERATE_PLAN: 'generate-plan',
+  CANCEL_GOAL: 'cancel-goal',
+  USE_GENERATED_PLAN: 'use-generated-plan',
+  BACK_TO_GOAL: 'back-to-goal',
+  REPLACE_WITH_GENERATED: 'replace-with-generated',
+  KEEP_CURRENT_PLAN: 'keep-current-plan',
 });
 
 /**

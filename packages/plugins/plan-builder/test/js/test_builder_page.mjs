@@ -69,6 +69,8 @@ import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
 import { OBJECT_GAP } from '../../src/cramera_plan_builder/web/builder/free-place.js';
 import { EMPTY_FOLDER, EnvironmentNote, REAL_ROBOT_POSE, RobotTag, RobotsNote, UrdfButtonTitle } from '../../src/cramera_plan_builder/web/builder/robots-view.js';
 import { END_DROP_HINT, NOT_SET, REASON_TEXTS, STEP_PALETTE_SIZE, noAnnotation, stepParameters } from '../../src/cramera_plan_builder/web/builder/steps-view.js';
+import { GoalModeText } from '../../src/cramera_plan_builder/web/builder/goal-mode.js';
+import { HistoryShortcut } from '../../src/cramera_plan_builder/web/builder/plan-history.js';
 import { SafetyStopBanner } from '../../src/cramera_plan_builder/web/builder/safety-stop.js';
 import { READY, cutOffOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
 import { RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
@@ -243,6 +245,23 @@ class FakeApi {
   objectUrl(identifier) {
     return `objects/${identifier}`;
   }
+
+  async goalEditors() {
+    return structuredClone(this.goalEditorsAnswer ?? { editors: [], unloadable: [] });
+  }
+
+  goalEditorModuleUrl(editor) {
+    return `/api/plugins/plan-builder/${editor.module}`;
+  }
+
+  generateFromGoal(identity, goal, plan) {
+    this.generations = [...(this.generations ?? []), { identity, goal, plan }];
+    return this.generator(identity, goal, plan);
+  }
+
+  async askGoalEditor(identity, route, body) {
+    return { identity, route, body };
+  }
 }
 
 /**
@@ -326,6 +345,18 @@ class FakeScene {
 
   frame() {}
 
+  frameOn(bounds) {
+    this.framedOn = bounds;
+  }
+
+  viewpoint() {
+    return structuredClone(this.looking ?? { position: [3, 3, 2], target: [0, 0, 0.8] });
+  }
+
+  lookFrom(viewpoint) {
+    this.looking = structuredClone(viewpoint);
+  }
+
   frameMarkers() {
     this.framed += 1;
   }
@@ -379,7 +410,7 @@ class FakeTimer {
  * @param {{robot: boolean, pageShown: function(string): boolean}} options Whether to add
  *   a robot once the page started, and which pages the top bar links.
  */
-async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined } = {}) {
+async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined, importModule = undefined } = {}) {
   const document = new FakeDocument();
   const api = new FakeApi();
   const live = new FakeLive();
@@ -400,6 +431,8 @@ async function openPage(query = '', prepare = () => {}, { robot = true, pageShow
     timer,
     clock: () => clock.now,
     pageShown,
+    importModule,
+    sdk: { SDK_VERSION: 'test' },
   });
   const root = document.createElement('div');
   document.body.append(root);
@@ -3557,4 +3590,282 @@ test('a new plan, a template or an opened plan starts with an empty history', as
   await settled();
   assert.equal(page.state.objects().length, 1);
   assert.deepEqual([undoButton(root).disabled, redoButton(root).disabled], [true, true]);
+});
+
+// %% goal editors
+
+const SORTING = { id: 'sorting', title: 'Sorting', description: 'Drag objects into zones.', robots: [], skills: [], module: 'goal-editors/sorting/files/editor.js' };
+const SENTENCE = { id: 'sentence', title: 'A sentence', description: 'Type what to do.', robots: [], skills: [], module: 'goal-editors/sentence/files/editor.js' };
+
+/**
+ * A goal editor's browser module, which records the context it opened with.
+ */
+class FakeEditorModule {
+  constructor() {
+    this.opened = [];
+    this.closed = 0;
+    this.goalValue = { placements: ['milk'] };
+  }
+
+  openGoalEditor(context) {
+    this.opened.push(context);
+    context.side.append(context.document.createElement('input'));
+    return { goal: () => this.goalValue, close: () => (this.closed += 1) };
+  }
+}
+
+/**
+ * A generator the test answers by hand.
+ */
+function handGenerator(api) {
+  const pending = [];
+  api.generator = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  return pending;
+}
+
+/**
+ * @returns {Object} A plan the generator answers: the plan given, with one park step.
+ */
+function generatedFrom(plan) {
+  const generated = structuredClone(plan);
+  generated[PlanKey.NAME] = 'goal_plan';
+  generated[PlanKey.ROBOTS][0][PlannedRobotKey.STEPS] = [{ [PlanStepKey.IDENTIFIER]: 'park_1', [PlanStepKey.ACTION]: 'park_arms', [PlanStepKey.VALUES]: {} }];
+  return { plan: generated, summary: ['Park the arms'] };
+}
+
+async function openWithEditors(editors, prepare = () => {}) {
+  const module = new FakeEditorModule();
+  const imported = [];
+  const opened = await openPage('', ({ api, storage }) => {
+    api.goalEditorsAnswer = { editors, unloadable: [] };
+    api.generator = async (identity, goal, plan) => generatedFrom(plan);
+    prepare({ api, storage });
+  }, { importModule: async (url) => {
+    imported.push(url);
+    return module;
+  } });
+  return { ...opened, module, imported };
+}
+
+const goalBar = (root) => root.findAll((element) => element.className === 'goal-bar')[0];
+const goalStatus = (root) => root.findAll((element) => element.className === 'goal-status')[0].textContent;
+const shownButtons = (root) => goalBar(root).findAll((element) => element.tagName === 'BUTTON' && !element.hidden).map((button) => button.dataset.action);
+const describe = (root) => byAction(root, PlanAction.DESCRIBE_GOAL)[0];
+
+async function enterGoalMode(root) {
+  describe(root).click();
+  await settled();
+}
+
+test('without a goal editor the page offers no Describe the goal', async () => {
+  const { root } = await openPage();
+  assert.equal(describe(root).hidden, true);
+});
+
+test('one goal editor opens at once in the 3D view, in place of the side column, the steps and the run controls', async () => {
+  const { root, module, imported, page } = await openWithEditors([SORTING]);
+  assert.equal(describe(root).hidden, false);
+  assert.equal(describe(root).textContent, GoalModeText.DESCRIBE);
+  await enterGoalMode(root);
+  assert.deepEqual(imported, [`/api/plugins/plan-builder/${SORTING.module}`]);
+  const bar = goalBar(root);
+  assert.equal(bar.findAll((element) => element.className === 'goal-title')[0].textContent, SORTING.title);
+  assert.deepEqual(shownButtons(root), [PlanAction.GENERATE_PLAN, PlanAction.CANCEL_GOAL]);
+  for (const className of ['bar builder-bar', 'builder-side', 'builder-plan', 'builder-controls', 'builder-output']) {
+    assert.equal(root.findAll((element) => element.className === className)[0].hidden, true, className);
+  }
+  const [context] = module.opened;
+  assert.deepEqual(context.plan, page.state.document);
+  assert.notEqual(context.plan, page.state.document);
+  assert.equal(context.side.children.length, 1);
+  assert.equal(context.sdk.SDK_VERSION, 'test');
+});
+
+test('several goal editors are offered in a chooser by title and description', async () => {
+  const { document, root, imported } = await openWithEditors([SENTENCE, SORTING]);
+  describe(root).click();
+  const [dialog] = document.body.findAll((element) => element.tagName === 'DIALOG');
+  assert.equal(dialog.open, true);
+  const choices = byAction(dialog, PlanAction.CHOOSE_GOAL_EDITOR);
+  assert.deepEqual(choices.map((choice) => choice.innerText), [`${SENTENCE.title}${SENTENCE.description}`, `${SORTING.title}${SORTING.description}`]);
+  choices[1].click();
+  await settled();
+  assert.equal(dialog.open, false);
+  assert.deepEqual(imported, [`/api/plugins/plan-builder/${SORTING.module}`]);
+});
+
+test('the editor draws, frames and hears the 3D view while the mode is open', async () => {
+  const { root, module, scene, page } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  const [context] = module.opened;
+  const view = { activeRobot: () => null, robots: () => [], objects: () => [], steps: () => [], targets: () => [] };
+  context.scene.show(view);
+  assert.equal(scene().shown.document, undefined);
+  context.scene.frameOn({ min: [0, 0, 0], max: [1, 1, 1] });
+  assert.deepEqual(scene().framedOn, { min: [0, 0, 0], max: [1, 1, 1] });
+  const heard = [];
+  context.scene.onPick((selection) => heard.push(['pick', selection]));
+  context.scene.onPlace((selection, pose) => heard.push(['place', selection.identifier, pose]));
+  const before = JSON.stringify(page.state.document);
+  scene().listeners.onPick(new Selection(MarkerKind.OBJECT, 'milk'));
+  scene().listeners.onPlace(new Selection(MarkerKind.OBJECT, 'milk'), [1, 2, 0, 0, 0, 0, 1]);
+  assert.deepEqual(heard.map((entry) => entry[0]), ['pick', 'place']);
+  assert.equal(JSON.stringify(page.state.document), before);
+  context.scene.showPlan();
+  assert.deepEqual(scene().shown.document, page.state.document);
+});
+
+test('Cancel leaves the plan, the camera and the picked marker as they were', async () => {
+  const { root, module, scene, page } = await openWithEditors([SORTING]);
+  scene().looking = { position: [5, 1, 2], target: [1, 0, 1] };
+  const robot = page.state.activeRobot()[PlannedRobotKey.IDENTIFIER];
+  scene().listeners.onPick(new Selection(MarkerKind.ROBOT, robot));
+  const before = JSON.stringify(page.state.document);
+  await enterGoalMode(root);
+  assert.equal(scene().selected, null);
+  scene().looking = { position: [0.7, 0, 1.6], target: [0.7, 0, 0.8] };
+  module.opened[0].scene.show({ activeRobot: () => null, robots: () => [], objects: () => [], steps: () => [], targets: () => [] });
+  byAction(root, PlanAction.CANCEL_GOAL)[0].click();
+  assert.equal(goalBar(root), undefined);
+  assert.equal(module.closed, 1);
+  assert.equal(JSON.stringify(page.state.document), before);
+  assert.deepEqual(scene().looking, { position: [5, 1, 2], target: [1, 0, 1] });
+  assert.equal(scene().selected.identifier, robot);
+  assert.deepEqual(scene().shown.document, page.state.document);
+  assert.equal(root.findAll((element) => element.className === 'builder-side')[0].hidden, false);
+});
+
+test('Generate plan previews the generated plan and its summary, the plan untouched', async () => {
+  const { root, api, scene, page } = await openWithEditors([SORTING]);
+  const before = JSON.stringify(page.state.document);
+  await enterGoalMode(root);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  assert.deepEqual(api.generations.map((entry) => [entry.identity, entry.goal]), [[SORTING.id, { placements: ['milk'] }]]);
+  assert.deepEqual(api.generations[0].plan, JSON.parse(before));
+  assert.deepEqual(shownButtons(root), [PlanAction.BACK_TO_GOAL, PlanAction.USE_GENERATED_PLAN, PlanAction.CANCEL_GOAL]);
+  assert.equal(goalStatus(root), GoalModeText.PREVIEW(1));
+  assert.deepEqual(root.findAll((element) => element.tagName === 'LI' && element.parentElement.className === 'goal-summary').map((item) => item.textContent), ['Park the arms']);
+  assert.equal(scene().shown.document[PlanKey.NAME], 'goal_plan');
+  assert.equal(JSON.stringify(page.state.document), before);
+  byAction(root, PlanAction.BACK_TO_GOAL)[0].click();
+  assert.deepEqual(shownButtons(root), [PlanAction.GENERATE_PLAN, PlanAction.CANCEL_GOAL]);
+});
+
+test('the preview keeps the editor\'s own view, which shows the goal the plan reaches', async () => {
+  const { root, module, scene } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  const view = { activeRobot: () => null, robots: () => [], objects: () => [], steps: () => [], targets: () => [] };
+  module.opened[0].scene.show(view);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  assert.equal(scene().shown.document, undefined);
+  assert.equal(goalStatus(root), GoalModeText.PREVIEW(1));
+});
+
+test('a plan without steps is replaced at once, and the generated plan is not validated', async () => {
+  const { root, api, page } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  byAction(root, PlanAction.USE_GENERATED_PLAN)[0].click();
+  assert.equal(goalBar(root), undefined);
+  assert.equal(page.state.field(PlanKey.NAME), 'goal_plan');
+  assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.IDENTIFIER]), ['park_1']);
+  assert.deepEqual(api.validated, []);
+  assert.equal(byAction(root, PlanAction.VALIDATE)[0].hidden, false);
+});
+
+test('a plan with steps is replaced only once confirmed, as one change Undo takes back', async () => {
+  const { root, page } = await openWithEditors([SORTING]);
+  block(root, 'park_arms').click();
+  block(root, 'move_torso').click();
+  const before = page.state.document;
+  await enterGoalMode(root);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  byAction(root, PlanAction.USE_GENERATED_PLAN)[0].click();
+  assert.deepEqual(shownButtons(root), [PlanAction.KEEP_CURRENT_PLAN, PlanAction.REPLACE_WITH_GENERATED, PlanAction.CANCEL_GOAL]);
+  const question = root.findAll((element) => element.className === 'goal-question')[0];
+  assert.equal(question.hidden, false);
+  assert.equal(question.innerText, `${GoalModeText.REPLACE_QUESTION}${GoalModeText.REPLACE_DETAIL(2)}`);
+  byAction(root, PlanAction.KEEP_CURRENT_PLAN)[0].click();
+  assert.deepEqual(shownButtons(root), [PlanAction.BACK_TO_GOAL, PlanAction.USE_GENERATED_PLAN, PlanAction.CANCEL_GOAL]);
+  byAction(root, PlanAction.USE_GENERATED_PLAN)[0].click();
+  byAction(root, PlanAction.REPLACE_WITH_GENERATED)[0].click();
+  assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.IDENTIFIER]), ['park_1']);
+  const undo = byAction(root, PlanAction.UNDO)[0];
+  assert.equal(undo.title, `Undo: ${GoalModeText.DESCRIBE}: ${SORTING.title} (${HistoryShortcut.UNDO})`);
+  undo.click();
+  assert.deepEqual(page.state.document, before);
+});
+
+test('a generator that fails shows its message and keeps the goal being edited', async () => {
+  const { root, api, page } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  const pending = handGenerator(api);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  assert.equal(goalStatus(root), GoalModeText.GENERATING);
+  assert.equal(byAction(root, PlanAction.GENERATE_PLAN)[0].disabled, true);
+  pending[0].reject(new Error('The red cube cannot stand on itself.'));
+  await settled();
+  assert.equal(goalStatus(root), GoalModeText.NO_PLAN('The red cube cannot stand on itself.'));
+  assert.deepEqual(shownButtons(root), [PlanAction.GENERATE_PLAN, PlanAction.CANCEL_GOAL]);
+  assert.equal(byAction(root, PlanAction.GENERATE_PLAN)[0].disabled, false);
+  assert.equal(page.state.steps().length, 0);
+});
+
+test('a generation still running when the mode is cancelled changes nothing', async () => {
+  const { root, api, page } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  const pending = handGenerator(api);
+  byAction(root, PlanAction.GENERATE_PLAN)[0].click();
+  await settled();
+  byAction(root, PlanAction.CANCEL_GOAL)[0].click();
+  pending[0].resolve(generatedFrom(page.state.document));
+  await settled();
+  assert.equal(goalBar(root), undefined);
+  assert.equal(page.state.steps().length, 0);
+});
+
+test('the editor may hold Generate back with a reason, show progress, and generate itself', async () => {
+  const { root, module, api } = await openWithEditors([SORTING]);
+  await enterGoalMode(root);
+  const [context] = module.opened;
+  context.setReady(false, 'Drag a cube first.');
+  const generate = byAction(root, PlanAction.GENERATE_PLAN)[0];
+  assert.equal(generate.disabled, true);
+  assert.equal(generate.title, 'Drag a cube first.');
+  context.status('Reading the sentence…');
+  assert.equal(goalStatus(root), 'Reading the sentence…');
+  context.setReady(true);
+  await context.generate();
+  assert.equal(api.generations.length, 1);
+  assert.deepEqual(await context.ask('arrangement', { a: 1 }), { identity: SORTING.id, route: 'arrangement', body: { a: 1 } });
+});
+
+test('an editor that cannot start says so, and Cancel still leaves the mode', async () => {
+  const { root } = await openPage('', ({ api }) => {
+    api.goalEditorsAnswer = { editors: [SORTING], unloadable: [] };
+  }, { importModule: async () => { throw new Error('404 Not Found'); } });
+  const errors = [];
+  const original = console.error;
+  console.error = (...parts) => errors.push(parts);
+  await enterGoalMode(root);
+  console.error = original;
+  assert.equal(goalStatus(root), GoalModeText.NO_START('404 Not Found'));
+  assert.equal(errors.length, 1);
+  assert.deepEqual(shownButtons(root), [PlanAction.GENERATE_PLAN, PlanAction.CANCEL_GOAL]);
+  assert.equal(byAction(root, PlanAction.GENERATE_PLAN)[0].disabled, true);
+  byAction(root, PlanAction.CANCEL_GOAL)[0].click();
+  assert.equal(goalBar(root), undefined);
+});
+
+test('Undo waits while the goal mode is open', async () => {
+  const { root } = await openWithEditors([SORTING]);
+  block(root, 'park_arms').click();
+  await enterGoalMode(root);
+  const undo = byAction(root, PlanAction.UNDO)[0];
+  assert.equal(undo.disabled, true);
 });

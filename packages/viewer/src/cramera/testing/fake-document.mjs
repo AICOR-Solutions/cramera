@@ -47,6 +47,14 @@ export class FakeElement {
     this.children.push(...existing);
   }
 
+  after(...siblings) {
+    const parent = this.parentElement;
+    const index = parent.children.indexOf(this);
+    const following = parent.children.splice(index + 1);
+    parent.append(...siblings);
+    parent.children.push(...following);
+  }
+
   replaceChildren(...children) {
     this.children = [];
     this.append(...children);

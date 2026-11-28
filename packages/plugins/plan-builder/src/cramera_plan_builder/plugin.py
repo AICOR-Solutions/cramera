@@ -14,7 +14,6 @@ from pathlib import Path
 
 from typing_extensions import List, Mapping, Optional
 
-from cramera.locations import DataLocations
 from cramera.plugins import (
     NavigationEntry,
     PageEntry,
@@ -27,11 +26,14 @@ from cramera_plan_builder.demos import DemoDirectory, DemoTemplate
 from cramera_plan_builder.plans import PlanStore
 from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.environments import EnvironmentAnnotationCache
+from cramera_plan_builder.goal_editors import GoalEditorLoader, GoalEditorRoutes
 from cramera_plan_builder.mirroring import PostureMirror
 from cramera_plan_builder.routes import PlanBuilderRoutes
 from cramera_plan_builder.runs import DemoRunner
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.scans import SceneScans
+from cramera_plan_builder.services import PlanBuilderServices
+from cramera_plan_builder.storage import PlanBuilderStorage
 from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.validations import PlanValidations
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
@@ -60,40 +62,7 @@ NAVIGATION_TITLE = "Plan Builder"
 The text of the plugin's entry in the viewer's navigation.
 """
 
-# %% storage
-
-
-class StorageDirectory(StrEnum):
-    """
-    The directories the plan builder writes, below cramera's data directory.
-    """
-
-    BUILDER = "plan-builder"
-    """
-    The plan builder's own directory.
-    """
-
-    PLANS = "plans"
-    """
-    The saved plans, below :attr:`BUILDER`.
-    """
-
-    DEMOS = "demos"
-    """
-    The generated demos, below :attr:`BUILDER`, unless the environment names another
-    directory.
-    """
-
-    ROBOTS = "robots"
-    """
-    The robots' model descriptions the 3D view loads, below :attr:`BUILDER`.
-    """
-
-    THUMBNAILS = "object-thumbnails"
-    """
-    The object models' pictures the builder page rendered, below :attr:`BUILDER`; a
-    cache, which may be deleted.
-    """
+# %% distribution
 
 
 class Distribution(StrEnum):
@@ -105,64 +74,6 @@ class Distribution(StrEnum):
     """
     The distribution's name, under which its version is recorded.
     """
-
-
-@dataclass(frozen=True)
-class PlanBuilderStorage:
-    """
-    Where the plan builder keeps plans and writes demos, apart from every CRAM checkout.
-    """
-
-    directory: Path
-    """
-    The plan builder's directory.
-    """
-
-    demos: Path
-    """
-    The directory generated demos are written to.
-    """
-
-    @classmethod
-    def of(
-        cls, locations: DataLocations, environment: Mapping[str, str]
-    ) -> PlanBuilderStorage:
-        """
-        :param locations: Where cramera keeps its data.
-        :param environment: The process environment, which may name the demo directory.
-        :return: The storage below cramera's data directory.
-        """
-        directory = locations.data / StorageDirectory.BUILDER
-        configured = environment.get(PlanBuilderVariable.OUTPUT)
-        return cls(
-            directory=directory,
-            demos=(
-                Path(configured).expanduser()
-                if configured
-                else directory / StorageDirectory.DEMOS
-            ),
-        )
-
-    @property
-    def plans(self) -> Path:
-        """
-        The directory of the saved plans.
-        """
-        return self.directory / StorageDirectory.PLANS
-
-    @property
-    def robots(self) -> Path:
-        """
-        The directory of the robots' model descriptions.
-        """
-        return self.directory / StorageDirectory.ROBOTS
-
-    @property
-    def thumbnails(self) -> Path:
-        """
-        The directory of the object models' rendered pictures.
-        """
-        return self.directory / StorageDirectory.THUMBNAILS
 
 
 # %% plugin
@@ -212,6 +123,11 @@ class PlanBuilderPlugin(ViewerPlugin):
     mirror: PostureMirror = field(default_factory=PostureMirror)
     """
     Mirrors where the real robot stands, while the builder is attached to it.
+    """
+
+    goal_editors: GoalEditorLoader = field(default_factory=GoalEditorLoader)
+    """
+    Finds the installed goal editors.
     """
 
     def name(self) -> str:
@@ -271,6 +187,9 @@ class PlanBuilderPlugin(ViewerPlugin):
             validations=self.validations,
             reaches=self.reaches,
             mirror=self.mirror,
+        ).declarations() + GoalEditorRoutes(
+            editors=self.goal_editors.load(),
+            services=PlanBuilderServices.of(context, self.environment),
         ).declarations()
 
     def start(self) -> None:

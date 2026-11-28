@@ -35,7 +35,7 @@ from cramera_protocol.viewer import (
 
 # %% plugin interface
 
-PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=1)
+PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=2)
 """
 The version of the plugin API this viewer offers: :class:`ViewerPlugin` and the
 facade :mod:`cramera_plan_builder.plugin_api`. A plugin written for another major

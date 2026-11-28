@@ -872,6 +872,26 @@ export class PlanScene {
   }
 
   /**
+   * @returns {{position: Array<number>, target: Array<number>}} Where the camera stands
+   *   and what it looks at, which {@link lookFrom} goes back to.
+   */
+  viewpoint() {
+    return { position: this.#view.camera.position.toArray(), target: this.#view.controls.target.toArray() };
+  }
+
+  /**
+   * Look from a viewpoint {@link viewpoint} answered, as the person left it.
+   * @param {{position: Array<number>, target: Array<number>}} viewpoint The viewpoint.
+   */
+  lookFrom(viewpoint) {
+    this.#firstFraming.notePersonMoved();
+    this.#view.camera.position.fromArray(viewpoint.position);
+    this.#view.controls.target.fromArray(viewpoint.target);
+    this.#view.controls.update();
+    this.#view.requestRender();
+  }
+
+  /**
    * Look at the plan's markers.
    */
   frameMarkers() {

@@ -2,7 +2,7 @@
  * The plan builder's routes as the builder page calls them.
  */
 
-import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
+import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
 
 /**
  * The media type of JSON bodies, which also explain errors.
@@ -366,5 +366,43 @@ export class PlanBuilderApi {
   robotUrl(name) {
     const robot = encodeURIComponent(name);
     return this.url(`${PlanBuilderRoute.ROBOT_FILES}${robot}/${robot}.urdf`);
+  }
+
+  // %% goal editors
+
+  /**
+   * @returns {Promise<Object>} The `GoalEditorList`: the goal editors that suit the
+   *   robot profile, and those that could not be loaded.
+   */
+  goalEditors() {
+    return this.#client.get(this.url(GoalEditorRoute.EDITORS));
+  }
+
+  /**
+   * @param {Object} editor A `GoalEditorDeclaration`.
+   * @returns {string} The URL of the editor's browser module.
+   */
+  goalEditorModuleUrl(editor) {
+    return this.url(editor[GoalEditorKey.MODULE]);
+  }
+
+  /**
+   * @param {string} identity A goal editor's identity.
+   * @param {*} goal The goal, in the editor's own vocabulary.
+   * @param {Object} plan The plan the goal starts from.
+   * @returns {Promise<Object>} The `GeneratedPlan`.
+   */
+  generateFromGoal(identity, goal, plan) {
+    return this.#client.post(this.url(`${GoalEditorRoute.EDITOR}${encodeURIComponent(identity)}/${GoalEditorPath.GENERATE}`), { [GoalGenerationKey.GOAL]: goal, [GoalGenerationKey.PLAN]: plan });
+  }
+
+  /**
+   * @param {string} identity A goal editor's identity.
+   * @param {string} route One of the editor's own routes.
+   * @param {*} body The body the route reads.
+   * @returns {Promise<*>} The route's answer.
+   */
+  askGoalEditor(identity, route, body) {
+    return this.#client.post(this.url(`${GoalEditorRoute.EDITOR}${encodeURIComponent(identity)}/${route}`), body);
   }
 }

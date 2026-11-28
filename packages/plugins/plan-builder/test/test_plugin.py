@@ -37,11 +37,8 @@ from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.scans import SceneScans
 from cramera_plan_builder.validations import PlanValidations
-from cramera_plan_builder.plugin import (
-    PlanBuilderPlugin,
-    PlanBuilderStorage,
-    StorageDirectory,
-)
+from cramera_plan_builder.plugin import PlanBuilderPlugin
+from cramera_plan_builder.storage import PlanBuilderStorage, StorageDirectory
 from cramera_plan_builder.workspace import (
     CramModule,
     CramModules,

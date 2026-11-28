@@ -19,4 +19,4 @@ export { MarkerKind, PlanScene, PlanSceneListeners, SceneOverlay } from '../../p
 /**
  * The SDK's version, `major.minor`; the plugin API version of the Python facade.
  */
-export const SDK_VERSION = '1.1';
+export const SDK_VERSION = '1.2';

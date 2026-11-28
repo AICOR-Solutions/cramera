@@ -54,6 +54,14 @@ from cramera_protocol.events import (
     ViewerEvent,
 )
 from cramera_protocol.geometry import RectangleKey
+from cramera_protocol.goal_editors import (
+    GeneratedPlanKey,
+    GoalEditorKey,
+    GoalEditorListKey,
+    GoalEditorPath,
+    GoalEditorRoute,
+    GoalGenerationKey,
+)
 from cramera_protocol.laboratory.knowledge import (
     CitationKey,
     EvaluationKey,
@@ -787,6 +795,12 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     DiagnosticSeverity,
     DiagnosticKey,
     PlanDiagnosticsKey,
+    GoalEditorRoute,
+    GoalEditorPath,
+    GoalEditorKey,
+    GoalEditorListKey,
+    GoalGenerationKey,
+    GeneratedPlanKey,
 )
 """
 The enumerations the browser application reads.

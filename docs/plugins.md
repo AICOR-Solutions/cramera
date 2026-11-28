@@ -174,6 +174,87 @@ takes no room. A module that fails to load or throws adds nothing; the console n
 the plugin and the reason, and the top bar and the other plugins' items stay. The
 module brings its own styles, for instance as a `<link>` it adds to the page's head.
 
+## Goal editors
+
+A goal editor lets a person describe the *goal* of a task in the plan builder's own 3D
+view, such as where objects should end up, and generates the plan's steps from it. The
+plan builder shows **Describe the goal** above the plan when at least one installed
+editor suits the robot profile: with one, the button opens it; with several, it offers
+a chooser of their titles and descriptions; with none, there is no button. A package
+may bring an editor without being a viewer plugin.
+
+### Declaring an editor
+
+```toml
+# pyproject.toml of the package
+[project.entry-points."cramera.goal_editors"]
+table-sorting = "example_goals.editor:TableSortingEditor"
+```
+
+The entry point's name is the editor's identity (lowercase letters, digits and `-`);
+its value names a class the plan builder creates without arguments. The class
+subclasses `GoalEditor` from `cramera_plan_builder.plugin_api` (plugin API 1.2):
+
+| Method | Returns |
+| --- | --- |
+| `title()` | The editor's name, the title of its mode's bar and of its entry in the chooser. |
+| `description()` | One sentence on what goals it describes, shown in the chooser. |
+| `fit()` | A `GoalEditorFit(robots=[...], skills=[...])`: the robots it suits (registry identifiers in any name the registry knows them by; empty for every robot) and the skills a robot profile must offer. Every profile by default. |
+| `is_suited_to(services=...)` | Whether the plan builder offers it for the configured profile; by default whether the profile meets `fit()`. Override it for a further condition, such as zones the profile must name. |
+| `web_directory()`, `module()` | The editor's browser files and its module among them, served at `/api/plugins/plan-builder/goal-editors/<identity>/files/<path>`. |
+| `generate(generation=..., services=...)` | The generator: turns a `GoalGeneration` (the editor's `goal`, any JSON value, and the `plan` the goal starts from) into a `GeneratedPlan` (the `plan` and a `summary`, one sentence per thing the plan does). Raise a `ViewerError` for a goal that cannot be reached; the page shows its message. |
+| `routes(services=...)` | The editor's own POST routes by path, answered at `/api/plugins/plan-builder/goal-editors/<identity>/<path>`, such as one its controls ask while the goal is edited. None by default. |
+
+`services` is the plan builder's `PlanBuilderServices`: the configured robot profile,
+the object catalogue, the saved plans and the identifier registry. The plan builder
+lists the editors at `GET /api/plugins/plan-builder/goal-editors` (a `GoalEditorList`
+of `cramera_protocol.goal_editors`); an editor whose package fails to import or whose
+class raises is listed under `unloadable` with its error, and the console of the plan
+builder page names it, while the other editors keep working.
+
+### The goal mode
+
+Opening an editor puts the plan builder into its goal mode: a bar with the editor's
+title, *Generate plan* and *Cancel* takes the place of the plan's bar, and a side area
+for the editor's controls the place of the side column, the steps and the run
+controls. The 3D view stays the plan builder's own. The plan does not change while the
+mode is open, and Undo waits. *Cancel* leaves the plan, the camera and the picked
+marker as they were.
+
+*Generate plan* asks the editor for its goal and posts it, with the plan as it stood
+when the mode opened, to the generator. While it works, the bar says so; Cancel drops
+an answer still on its way. A refused goal shows the generator's message in the bar
+and leaves the goal as the person left it. A generated plan is previewed: the summary in
+the side area, and in the 3D view what the editor draws (the generated plan where it
+draws nothing). *Use this plan* replaces a plan without steps at once; a plan with steps
+only once the person answers *Replace the current plan?*. Replacing is one change, which
+Undo takes back. The generated plan is not validated: the validation gate before a run
+stays as for any edit.
+
+The editor's browser module exports `openGoalEditor(context)` and answers
+`{goal(), close()}`: `goal()` answers the goal for the generator (or a promise of it),
+`close()` removes what the editor added. The module imports no cramera file; the
+context brings what it needs:
+
+| Context member | What it is |
+| --- | --- |
+| `side` | The element for the editor's controls, such as a list, a text field or a progress line. |
+| `plan` | A copy of the plan the goal starts from: its robots, objects and environment. |
+| `profile`, `objectModels` | The robot profile (skills, zones) or null, and the catalogue's object models. |
+| `scene` | The 3D view: `show(view, overlay)` draws a plan-shaped view (`activeRobot()`, `robots()`, `objects()`, `steps()`, `targets(step)`, as a plan state answers) with a `SceneOverlay`; `showPlan()` draws the plan again; `frameOn(bounds)` looks at a box; `select(selection)` picks a marker or none; `onPick(listener)`, `onPlace(listener)` and `onMove(listener)` hear a pressed marker, a marker let go where it was dragged, and are asked where a dragged marker rests. |
+| `ask(route, body)` | Posts to one of the editor's own routes; rejects with the server's message. |
+| `setReady(ready, hint)` | Whether *Generate plan* may be pressed, and if not, why (its tooltip). |
+| `status(text, tone)` | A line in the mode's bar, such as progress; `tone` is `idle` or `error`. |
+| `generate()` | Generates as *Generate plan* does, such as on Enter in a text field. |
+| `sdk` | The plugin SDK `/sdk/v1/index.js`: the protocol's keys, `SceneOverlay`, `MarkerKind`. |
+| `document` | The page's document. |
+
+So an editor of typed sentences fills `side` with a text field and calls `generate()`
+on Enter, leaving the slow work to its generator; an editor that asks what to do with
+an object listens with `scene.onPick` and asks the person in `side`. The module brings
+its own styles, for instance as a `<link>` it adds to the page's head and removes on
+`close()`; use the viewer's CSS variables so it follows the theme.
+
 ## Browser side
 
 The viewer imports each plugin's module and calls its `register` function with a

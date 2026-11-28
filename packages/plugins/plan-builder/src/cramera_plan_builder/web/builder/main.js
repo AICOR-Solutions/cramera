@@ -10,6 +10,7 @@ import { BuilderEnvironment, BuilderPage } from './builder-page.js';
 import { LiveClient } from './live-client.js';
 import { ObjectSnapshot } from './object-snapshot.js';
 import { PlanScene } from './plan-scene.js';
+import * as sdk from '../../../sdk/v1/index.js';
 
 /**
  * The viewer's page, relative to the builder page.
@@ -43,6 +44,8 @@ const environment = new BuilderEnvironment({
   timer: { repeat: (callback, interval) => window.setInterval(callback, interval), cancel: (handle) => window.clearInterval(handle) },
   pageShown: (identity) => pageShown(info, identity),
   snapshot: snapshots ? (model) => snapshots.take(api.objectUrl(model), model) : null,
+  importModule: (url) => import(url),
+  sdk,
 });
 const root = document.getElementById(ROOT_IDENTIFIER);
 const page = new BuilderPage(root, environment);

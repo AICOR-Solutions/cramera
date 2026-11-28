@@ -53,6 +53,8 @@ import {
   ConstraintTextKey,
   SurfaceKey,
   SurfacesKey,
+  GoalEditorKey,
+  GoalEditorListKey,
 } from '../../../protocol.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { RequestRefused } from './builder-api.js';
@@ -60,6 +62,8 @@ import { seenImageFigures } from './seen-images.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { DomEvent, Elements, PlanAction, showText } from './elements.js';
 import { FreePlace } from './free-place.js';
+import { GoalEditorChooser } from './goal-chooser.js';
+import { GoalMode, GoalModeText, stepCount } from './goal-mode.js';
 import { LiveNames } from './live-client.js';
 import { ObjectPictures } from './object-pictures.js';
 import { ObjectsView } from './objects-view.js';
@@ -109,6 +113,11 @@ export const URDF_FOLDER_KEY = 'cramera.plan-builder.urdf-folder';
  * plan named in its query shows it, so a reload or a second tab keeps the plan.
  */
 export const DRAFT_KEY = 'cramera.plan-builder.draft';
+
+/**
+ * The class of the page's main area while a goal editor is open.
+ */
+const GOAL_MODE_CLASS = 'goal-mode';
 
 /**
  * The choice of the saved plans' select that opens none.
@@ -381,7 +390,9 @@ export class BuilderEnvironment {
    *   before the page is left with unsaved changes; null by default), `pageShown`
    *   (whether the top bar links a page, by its identity; every page by default) and
    *   `snapshot` (renders an object model's picture as a PNG data URL, or null when the
-   *   browser cannot render; null by default).
+   *   browser cannot render; null by default), `importModule` (imports a browser module
+   *   by its URL, a goal editor's; `import()` by default) and `sdk` (the plugin SDK a
+   *   goal editor is handed; empty by default).
    */
   constructor(parts) {
     /**
@@ -440,6 +451,16 @@ export class BuilderEnvironment {
      * @type {(function(string): Promise<string>)|null}
      */
     this.snapshot = parts.snapshot ?? null;
+    /**
+     * Imports a browser module by its URL.
+     * @type {function(string): Promise<Object>}
+     */
+    this.importModule = parts.importModule ?? ((url) => import(url));
+    /**
+     * The plugin SDK, `/sdk/v1/index.js`, which a goal editor is handed.
+     * @type {Object}
+     */
+    this.sdk = parts.sdk ?? {};
   }
 }
 
@@ -759,6 +780,31 @@ export class BuilderPage {
   #pageStatus;
 
   /**
+   * The goal editors that suit the robot profile, as `GoalEditorDeclaration`s.
+   * @type {Array<Object>}
+   */
+  #goalEditors = [];
+
+  /**
+   * The goal mode while a goal editor is open, else null.
+   * @type {GoalMode|null}
+   */
+  #goalMode = null;
+
+  /**
+   * The chooser of goal editors, once opened.
+   * @type {GoalEditorChooser|null}
+   */
+  #goalChooser = null;
+
+  /**
+   * Where the 3D view looked and which marker was picked before the goal mode, which
+   * Cancel goes back to.
+   * @type {{viewpoint: (Object|null), selection: (Object|null)}|null}
+   */
+  #beforeGoal = null;
+
+  /**
    * The page's root element.
    * @type {HTMLElement}
    */
@@ -793,6 +839,7 @@ export class BuilderPage {
     const environment = environments.includes(asked) ? asked : (configured ?? environments[0] ?? null);
     this.#adopt(PlanState.empty(catalog, environment, profile?.[RobotProfileKey.ROBOT] ?? null));
     this.#layout(statusLine);
+    await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     const draft = this.#environment.storage.getItem(DRAFT_KEY);
     if (saved) await this.#open(saved);
@@ -827,6 +874,9 @@ export class BuilderPage {
     if (robot) this.#environment.storage.setItem(ROBOT_MODEL_KEY, robot[PlannedRobotKey.MODEL]);
     this.#environment.storage.setItem(DRAFT_KEY, JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
     parts.replaceConfirm.hidden = this.#pendingReplace === null;
+    parts.describeGoal.hidden = this.#goalEditors.length === 0;
+    parts.describeGoal.disabled = this.lockedByRun() !== null;
+    parts.describeGoal.title = this.lockedByRun() ?? '';
     this.#showRun();
     this.#askReach();
     this.#showScene();
@@ -922,6 +972,7 @@ export class BuilderPage {
    *   they may: not while a run starts or goes, nor while the plan is saved.
    */
   #historyLocked() {
+    if (this.#goalMode) return 'Generate a plan from the goal or cancel it first.';
     return this.lockedByRun() ?? (this.#savingPlan ? 'Wait until the plan is saved.' : null);
   }
 
@@ -2227,6 +2278,7 @@ export class BuilderPage {
    */
   #showScene() {
     if (!this.#scene) return;
+    if (this.#goalMode && this.#showGoalScene()) return;
     const environment = this.state.field(PlanKey.ENVIRONMENT) || null;
     if (environment !== this.#shownEnvironment) {
       this.#shownEnvironment = environment;
@@ -2275,6 +2327,137 @@ export class BuilderPage {
     if (!this.#runShown) return new Map();
     const progress = this.#progress();
     return new Map(progress.perceived.filter((seen) => seen.color).map((seen) => [seen.target, seen.color]));
+  }
+
+  // %% goal editors
+
+  /**
+   * Learn which goal editors suit the robot profile; the console is told of those that
+   * could not be loaded.
+   * @returns {Promise<void>} Settles once known, or once the list could not be read.
+   */
+  async #loadGoalEditors() {
+    const api = this.#environment.api;
+    if (!api.goalEditors) return;
+    // the page's boundary for a list it cannot read: the page offers no goal editor and
+    // the console says why
+    try {
+      const listed = await api.goalEditors();
+      this.#goalEditors = listed[GoalEditorListKey.EDITORS];
+      for (const failed of listed[GoalEditorListKey.UNLOADABLE] ?? []) console.warn(`The goal editor ${failed[GoalEditorKey.IDENTITY]} could not be loaded: ${failed[GoalEditorKey.ERROR]}`);
+    } catch (error) {
+      console.warn('The goal editors could not be listed; Describe the goal is not offered:', error);
+      this.#goalEditors = [];
+    }
+  }
+
+  /**
+   * Open the one goal editor, or the chooser among several.
+   */
+  #describeGoal() {
+    if (this.#goalMode || this.lockedByRun() !== null) return;
+    if (this.#goalEditors.length === 1) {
+      this.#enterGoalMode(this.#goalEditors[0]);
+      return;
+    }
+    this.#goalChooser ??= new GoalEditorChooser(this.#environment.document, (editor) => this.#enterGoalMode(editor));
+    this.#goalChooser.open(this.#goalEditors);
+  }
+
+  /**
+   * Open a goal editor in the 3D view, in place of the side column, the steps and the
+   * run controls; the plan stays as it is until a generated plan replaces it.
+   * @param {Object} editor The `GoalEditorDeclaration`.
+   * @returns {Promise<void>} Settles once the editor is open or failed to open.
+   */
+  #enterGoalMode(editor) {
+    const parts = this.#parts;
+    const environment = this.#environment;
+    const api = environment.api;
+    this.#beforeGoal = { viewpoint: this.#scene?.viewpoint?.() ?? null, selection: this.#selection() };
+    this.#scene?.select(null);
+    const mode = new GoalMode({
+      document: environment.document,
+      editor,
+      plan: this.state.document,
+      profile: this.state.catalog[PlanBuilderCatalogKey.PROFILE] ?? null,
+      objectModels: this.state.catalog[PlanBuilderCatalogKey.OBJECTS] ?? [],
+      sdk: environment.sdk,
+      load: () => environment.importModule(api.goalEditorModuleUrl(editor)),
+      generate: (identity, goal, plan) => api.generateFromGoal(identity, goal, plan),
+      ask: (identity, route, body) => api.askGoalEditor(identity, route, body),
+      view: {
+        redraw: () => this.#showScene(),
+        frameOn: (bounds) => this.#scene?.frameOn(bounds),
+        select: (selection) => this.#scene?.select(selection),
+      },
+      accept: (plan) => this.#acceptGenerated(editor, plan),
+      cancel: () => this.#leaveGoalMode(true),
+    });
+    this.#goalMode = mode;
+    for (const part of parts.planParts) part.hidden = true;
+    // what the view shows is the editor's, not a run's
+    if (parts.viewMode) parts.viewMode.hidden = true;
+    parts.builderBar.after(mode.bar);
+    parts.main.prepend(mode.side);
+    parts.main.classList.add(GOAL_MODE_CLASS);
+    this.render();
+    return mode.start();
+  }
+
+  /**
+   * Leave the goal mode, showing the plan builder's parts again and looking from where
+   * the view looked before.
+   * @param {boolean} restore Whether to pick the marker picked before the mode, as Cancel
+   *   does; a replaced plan may no longer hold it.
+   */
+  #leaveGoalMode(restore) {
+    const parts = this.#parts;
+    const mode = this.#goalMode;
+    if (!mode) return;
+    this.#goalMode = null;
+    mode.bar.remove();
+    mode.side.remove();
+    for (const part of parts.planParts) part.hidden = false;
+    if (parts.viewMode) parts.viewMode.hidden = false;
+    parts.main.classList.remove(GOAL_MODE_CLASS);
+    const before = this.#beforeGoal;
+    this.#beforeGoal = null;
+    this.render();
+    if (!before) return;
+    if (before.viewpoint) this.#scene?.lookFrom?.(before.viewpoint);
+    if (!restore) return;
+    parts.selection = before.selection;
+    this.#scene?.select(before.selection);
+  }
+
+  /**
+   * Replace the plan with a generated one, as one change Undo takes back.
+   * @param {Object} editor The `GoalEditorDeclaration` that generated it.
+   * @param {Object} plan The generated plan document.
+   */
+  #acceptGenerated(editor, plan) {
+    this.#leaveGoalMode(false);
+    this.#forgetRun();
+    this.edit(() => this.state.restore(plan), `${GoalModeText.DESCRIBE}: ${editor[GoalEditorKey.TITLE]}`);
+    this.report(`Plan generated from the goal: ${stepCount(plan)} steps. Validate it before a run.`);
+  }
+
+  /**
+   * Draw what the goal mode shows instead of the plan.
+   * @returns {boolean} Whether the goal mode drew the view; false leaves the plan to it.
+   */
+  #showGoalScene() {
+    const shown = this.#goalMode.shown();
+    if (shown === null) return false;
+    const live = { objects: new Map(), robots: new Map() };
+    if (shown.plan) {
+      const preview = new PlanState(this.state.catalog, shown.plan);
+      this.#scene.show(preview, live, new SceneOverlay(this.freePlace().zones(preview.zones())));
+      return true;
+    }
+    this.#scene.show(shown.view, live, shown.overlay ?? new SceneOverlay(this.freePlace().zones(this.state.zones())));
+    return true;
   }
 
   // %% layout
@@ -2351,8 +2534,11 @@ export class BuilderPage {
       this.#runShown = !this.#runShown;
       this.render();
     });
+    parts.describeGoal = elements.button(GoalModeText.DESCRIBE, PlanAction.DESCRIBE_GOAL, () => this.#describeGoal());
+    parts.describeGoal.className = 'describe-goal';
+    parts.describeGoal.hidden = true;
     const planHead = elements.create('div', 'plan-head');
-    planHead.append(parts.planTitle, parts.runToggle);
+    planHead.append(parts.planTitle, parts.describeGoal, parts.runToggle);
     const planColumn = elements.create('section', 'builder-plan');
     planColumn.append(planHead, parts.steps.list, parts.runView.element);
 
@@ -2442,6 +2628,10 @@ export class BuilderPage {
     view.append(controls, stage, output);
     const main = elements.create('div', 'builder-main');
     main.append(side, planColumn, view);
+    // what the goal mode hides while an editor is open, the 3D view staying
+    parts.planParts = [bar, side, planColumn, controls, output];
+    parts.builderBar = bar;
+    parts.main = main;
     // the flow sits after the side panel and the steps; the keyboard reaches it first
     const skip = elements.button('Skip to Scan scene, Validate, Run and Stop', PlanAction.SKIP_TO_FLOW, () => this.#focusFlow(flowRow));
     skip.className = 'skip-link';
@@ -2453,14 +2643,21 @@ export class BuilderPage {
         stage,
         new PlanSceneListeners(
           (selection) => {
+            if (this.#goalMode) {
+              this.#goalMode.scene.picked(selection);
+              return;
+            }
             parts.selection = selection;
             parts.objects.render(selection?.kind === MarkerKind.OBJECT ? selection.identifier : null);
             const robot = selection?.kind === MarkerKind.ROBOT ? selection.identifier : null;
             if (robot && robot !== this.state.activeRobot()?.[PlannedRobotKey.IDENTIFIER] && this.lockedByRun() === null) this.edit(() => this.state.selectRobot(robot));
           },
-          (selection, pose) => this.#placed(selection, pose),
+          (selection, pose) => (this.#goalMode ? this.#goalMode.scene.placed(selection, pose) : this.#placed(selection, pose)),
           (error) => this.report(error.message, Tone.ERROR),
-          (selection, pose) => (selection.kind === MarkerKind.TARGET ? this.movingMarker(selection, pose) : null),
+          (selection, pose) => {
+            if (this.#goalMode) return this.#goalMode.scene.moving(selection, pose);
+            return selection.kind === MarkerKind.TARGET ? this.movingMarker(selection, pose) : null;
+          },
         ),
       );
     } else {
@@ -2566,6 +2763,9 @@ export class BuilderPage {
     this.#polling = null;
     this.#following = null;
     for (const part of [this.#parts.environment, this.#parts.robots, this.#parts.steps, this.#parts.objects, this.#parts.constraints]) part?.dispose();
+    this.#goalMode?.close();
+    this.#goalMode = null;
+    this.#goalChooser?.dispose();
     this.#scene?.dispose();
     this.#scene = null;
     this.#elements.dispose();
