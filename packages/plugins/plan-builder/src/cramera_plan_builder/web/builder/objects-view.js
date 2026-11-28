@@ -1,11 +1,13 @@
 /**
  * The plan's free objects: adding copies of object models through the object picker,
- * where each starts, and removing them.
+ * syncing them with what an attached robot sees, where each starts and when it was last
+ * seen, and removing them.
  */
 
 import { PlanBuilderCatalogKey, PlannedObjectKey } from '../../../protocol.js';
 import { Elements, PlanAction, POSITION_AXES, PoseAxis } from './elements.js';
 import { ObjectPicker } from './object-picker.js';
+import { lastSeenText } from './object-sync.js';
 import { PlanPose } from './poses.js';
 
 /**
@@ -41,6 +43,19 @@ export class ObjectsView {
   #picker;
 
   /**
+   * Answers the time now, in milliseconds since the epoch.
+   * @type {function(): number}
+   */
+  #clock;
+
+  /**
+   * The page's sync button and its confirmation, shown beside Add object; the page
+   * keeps them across renders.
+   * @type {{button: HTMLElement|null, confirm: HTMLElement|null}}
+   */
+  #sync;
+
+  /**
    * @param {Document} document The page's document.
    * @param {Object} editor The page: `state` (the `PlanState`), `edit(change)`,
    *   `placeObject(identifier, pose)` (moves an object in the plan and, while live, in
@@ -49,9 +64,15 @@ export class ObjectsView {
    *   `radius`, as `PlanScene.modelExtent`).
    * @param {import('./object-pictures.js').ObjectPictures} pictures The object models'
    *   pictures.
+   * @param {{button: HTMLElement|null, confirm: HTMLElement|null}=} sync The page's sync
+   *   button and the confirmation of a sync's changes, which the view places.
+   * @param {function(): number=} clock Answers the time now, in milliseconds since the
+   *   epoch, which a last-seen note is told against.
    */
-  constructor(document, editor, pictures) {
+  constructor(document, editor, pictures, sync = { button: null, confirm: null }, clock = () => Date.now()) {
     this.#editor = editor;
+    this.#sync = sync;
+    this.#clock = clock;
     this.#shown = new Elements(document);
     this.element = this.#shown.create('div', 'objects');
     this.#picker = new ObjectPicker(document, pictures, (model) => this.#add(model));
@@ -74,10 +95,10 @@ export class ObjectsView {
     const adding = elements.create('div', 'button-row');
     const add = elements.button('Add object', PlanAction.ADD_OBJECT, () => this.#picker.open(models));
     add.setAttribute('aria-haspopup', 'dialog');
-    adding.append(add);
+    adding.append(add, ...[this.#sync.button].filter(Boolean));
     const list = elements.create('ul', 'object-list');
     list.append(...state.objects().map((item) => this.#entry(item, selected)));
-    this.element.replaceChildren(adding, list);
+    this.element.replaceChildren(adding, ...[this.#sync.confirm].filter(Boolean), list);
   }
 
   /**
@@ -110,6 +131,12 @@ export class ObjectsView {
       elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(pose)), PlanAction.POSE, (value) => this.#editor.placeObject(identifier, PlanPose.turned(pose, PlanPose.radians(value)))),
     );
     entry.append(head, row);
+    const seen = item[PlannedObjectKey.LAST_SEEN];
+    if (seen) {
+      const note = elements.create('span', 'last-seen', lastSeenText(seen, this.#clock()));
+      note.title = `The robot's camera last saw ${identifier} here at ${new Date(seen).toLocaleString()}.`;
+      entry.append(note);
+    }
     return entry;
   }
 

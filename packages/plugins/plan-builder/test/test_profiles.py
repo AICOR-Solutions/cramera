@@ -31,7 +31,9 @@ from cramera_protocol.robot_profile import (
     RobotConnection,
     RobotProfileKey,
     RobotProfileVariable,
+    RobotSync,
 )
+from cramera_protocol.detection import DetectionRegion, RegionKind, SceneScanOrder
 
 # %% reading
 
@@ -281,6 +283,27 @@ def test_a_validation_starts_where_the_attached_real_robot_stands(
     assert attached.validation_order(demo).reads_robot_posture is True
     assert simulated.validation_order(demo) == ValidationOrder(
         demo=demo, simulated_objects=simulated.simulated_objects
+    )
+
+
+@pytest.mark.parametrize("sync", list(RobotSync))
+def test_attached_to_the_real_robot_a_scan_syncs_as_the_profile_declares(
+    tmp_path, profile_with_a_real_run, sync
+):
+    document = json.loads(profile_with_a_real_run.read_text("utf-8"))
+    document[RobotProfileKey.SYNC] = sync.value
+    profile_with_a_real_run.write_text(json.dumps(document), "utf-8")
+    demo = DemoDocument(plan=plan_of())
+    region = DetectionRegion(kind=RegionKind.TABLE)
+
+    attached = ConfiguredProfile.of_file(profile_with_a_real_run, RobotConnection.REAL)
+    simulated = ConfiguredProfile.of_file(profile_with_a_real_run)
+
+    assert attached.scan_order(demo, region) == SceneScanOrder(
+        demo=demo, region=region, sync=sync
+    )
+    assert simulated.scan_order(demo, region) == SceneScanOrder(
+        demo=demo, region=region, simulated_objects=simulated.simulated_objects
     )
 
 

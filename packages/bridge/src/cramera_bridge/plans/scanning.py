@@ -7,6 +7,11 @@ becomes a copy of the object model matching its kind and color.
 A simulated robot perceives a simulated scene: RoboKudo renders its camera from a world
 of its own holding the scene's objects, so the plan's twin can start empty.
 
+The scan names the objects perception saw and the plan's objects that lay in the
+camera's view, so the plan builder can sync the plan with what a robot attached to it
+sees: a robot that sees only what is in view looks live from where it stands, whether
+or not it sees the region's centre.
+
 Run as ``python -m cramera_bridge.plans.scanning <order.json> <scan.json>``, it reads a
 :class:`~cramera_protocol.detection.SceneScanOrder` and writes the
 :class:`~cramera_protocol.detection.SceneScan`, once its standard input closes, so each scan has a process of its own.
@@ -20,9 +25,12 @@ from pathlib import Path
 
 from typing_extensions import Any, Dict, List, Optional
 
+from coraplex.datastructures.enums import DetectionGrounding as Grounding
 from coraplex.perception import (
     DetectedScene,
     Detection,
+    GroundedDetections,
+    PerceptionInterface,
     PerceptionQuery,
     ValidationPerception,
 )
@@ -41,6 +49,7 @@ from cramera_bridge.plans.robot_perception import RobotPerception
 from cramera_bridge.plans.world import GRASPABLE_TYPES, OBJECT_TYPE_ANNOTATIONS
 from cramera_protocol.detection import DetectionGrounding, SceneScan, SceneScanOrder
 from cramera_protocol.plan_builder import PlannedObject
+from cramera_protocol.robot_profile import RobotSync
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -102,9 +111,17 @@ class SceneScanner:
                 robot=context.robot,
                 world=world,
             )
+            robot_camera = context.robot.get_default_camera()
+            in_view = [
+                planned.identifier
+                for planned in self.order.demo.plan.objects
+                if robot_camera.is_in_field_of_view(
+                    point=believed.bodies[planned.identifier].global_transform.position
+                )
+            ]
             camera.observe_started()
             with self.perception.perceiving() as live:
-                grounded = ValidationPerception(live=live).look_for(query=query)
+                grounded = self.look(live, query)
             grounding = DetectionGrounding(grounded.grounding.value)
             bodies = DetectedScene(
                 detections=grounded.detections, region=query.region
@@ -119,8 +136,9 @@ class SceneScanner:
             None if body in known else self.matching_model(detection)
             for detection, body in zip(grounded.detections, bodies)
         ]
+        objects = self.plan_objects(world, believed.bodies, models, bodies)
         return SceneScan(
-            objects=self.plan_objects(world, believed.bodies, models, bodies),
+            objects=objects,
             grounding=grounding,
             unrecognized=sum(
                 1
@@ -128,7 +146,50 @@ class SceneScanner:
                 if body not in known and model is None
             ),
             images=[image.to_inline_image() for image in images],
+            seen=(
+                self.seen_objects(objects, believed.bodies, bodies)
+                if grounding is DetectionGrounding.PERCEIVED
+                else []
+            ),
+            in_view=in_view,
         )
+
+    def look(
+        self, live: PerceptionInterface, query: PerceptionQuery
+    ) -> GroundedDetections:
+        """
+        :param live: The robot's perception.
+        :param query: What to look for, and where.
+        :return: What a robot that sees only what is in view perceives from where it
+            stands; any other robot perceives where its camera sees the region's
+            centre now, else the twin's objects are assumed.
+        """
+        if self.order.sync is RobotSync.VIEW:
+            return GroundedDetections(
+                detections=live.look_for(query=query), grounding=Grounding.PERCEIVED
+            )
+        return ValidationPerception(live=live).look_for(query=query)
+
+    def seen_objects(
+        self,
+        objects: List[PlannedObject],
+        planned: Dict[str, Body],
+        bodies: List[Body],
+    ) -> List[str]:
+        """
+        :param objects: The plan's objects after the scan, see :meth:`plan_objects`.
+        :param planned: The bodies of the plan's objects, by their identity.
+        :param bodies: The body each detection moved or added.
+        :return: The identities of ``objects`` a detection reported: the plan's objects
+            it moved and the new ones, in the order of ``objects``.
+        """
+        held = len(self.order.demo.plan.objects)
+        detected = set(bodies)
+        return [
+            planned_object.identifier
+            for index, planned_object in enumerate(objects)
+            if index >= held or planned[planned_object.identifier] in detected
+        ]
 
     def plan_objects(
         self,

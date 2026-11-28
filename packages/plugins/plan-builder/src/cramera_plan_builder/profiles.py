@@ -29,6 +29,7 @@ from cramera_protocol.robot_profile import (
     RobotProfile,
     RobotProfileVariable,
 )
+from cramera_protocol.detection import DetectionRegion, SceneScanOrder
 from cramera_protocol.registry import IdKind, Registry
 from cramera_protocol.validation import ValidationOrder
 
@@ -206,6 +207,21 @@ class ConfiguredProfile:
             demo=demo,
             simulated_objects=self.simulated_objects,
             reads_robot_posture=self.connection is RobotConnection.REAL,
+        )
+
+    def scan_order(self, demo: DemoDocument, region: DetectionRegion) -> SceneScanOrder:
+        """
+        :param demo: A checked plan and its environment.
+        :param region: Where the scan looks.
+        :return: Its scan in the scene the robot's camera sees; attached to the real
+            robot, the scan syncs the plan's objects as the profile declares.
+        """
+        attached = self.connection is RobotConnection.REAL
+        return SceneScanOrder(
+            demo=demo,
+            region=region,
+            simulated_objects=self.simulated_objects,
+            sync=(self.profile.sync if attached and self.profile is not None else None),
         )
 
     def expected_validation_order(self) -> Optional[ValidationOrder]:

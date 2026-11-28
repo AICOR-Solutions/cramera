@@ -30,6 +30,7 @@ from cramera_plan_builder.exceptions import (
     NoTwin,
     PlanNotValidated,
     PlanRunning,
+    RefusedRequest,
     RunModeNotOffered,
 )
 from cramera_plan_builder.mirroring import STALE_AFTER_SECONDS, PostureMirror
@@ -1406,6 +1407,37 @@ def test_no_validation_while_a_plan_runs_on_the_real_robot(
 
     assert validate(answer, plan).passed
     assert run_on_the_robot(answer, plan) == HTTPStatus.OK
+    send(answer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP)
+
+
+def test_no_scan_while_a_plan_runs_on_the_real_robot(
+    serve, real_run_plugin, plan
+):
+    answer = serve(
+        replace(
+            real_run_plugin,
+            scans=SceneScans(
+                interpreter=str(DATASET / "scanning_interpreter.py"),
+                modules=real_run_plugin.validations.modules,
+            ),
+        )
+    )
+    validate(answer, plan)
+    assert run_on_the_robot(answer, plan) == HTTPStatus.OK
+
+    refused = send(
+        answer,
+        HttpMethod.POST,
+        PlanBuilderRoute.SCAN,
+        json.dumps(ScanRequest(plan=plan).to_json()).encode(),
+    )
+
+    assert refused.status == HTTPStatus.CONFLICT
+    assert (
+        json.loads(refused.body)[ErrorKey.ERROR]
+        == PlanRunning(RunMode.ROBOT.value, RefusedRequest.SCAN).message()
+    )
+    assert "scan once it ends" in json.loads(refused.body)[ErrorKey.ERROR]
     send(answer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP)
 
 

@@ -7,10 +7,12 @@
  */
 
 import {
+  ExecutorKind,
   PlanBuilderCatalogKey,
   PlanBuilderFile,
   PlanBuilderName,
   RobotProfileKey,
+  RobotSync,
   RunMode,
   RunStatusKey,
   SceneKey,
@@ -69,6 +71,20 @@ export const TwinText = Object.freeze({
    * @returns {string} What the page says while it shows the twin.
    */
   staged: (robot) => `${robot} and its world, as plans start from it. Nothing moves here.`,
+  /**
+   * @param {string} robot The robot's label.
+   * @param {string|null} sync How the robot syncs its objects, a `RobotSync`, or null.
+   * @returns {string} What the page says while it shows the twin of the real robot it is
+   *   attached to, which holds no objects: the robot's perception finds them.
+   */
+  attached: (robot, sync) =>
+    `${robot} and its world. ${
+      sync === RobotSync.WORKSPACE
+        ? 'No objects yet: scan the workspace in the Plan Builder.'
+        : sync === RobotSync.VIEW
+          ? 'No objects yet: use Look from here in the Plan Builder.'
+          : "No objects are shown: the real robot's camera finds them when a plan runs."
+    } Nothing moves here.`,
   RUNNING: 'Following the run started in the Plan Builder.',
   ENDED: 'This view is no longer updated; it shows the last state. Open Scene again to load the world.',
 });
@@ -90,7 +106,10 @@ export function offerTwin(worlds, api, catalog = api.catalog()) {
     const robot = profile[RobotProfileKey.LABEL];
     const staging = await api.stageScene();
     const staged = staging[SceneStagingKey.RUN][RunStatusKey.MODE] === RunMode.STAGE;
-    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? TwinText.staged(robot) : TwinText.RUNNING, TwinText.ENDED, !staged);
+    // attached to the real robot, the twin holds no objects until a sync finds them
+    const attached = Object.values(profile[RobotProfileKey.EXECUTORS] ?? {}).includes(ExecutorKind.REAL);
+    const shown = attached ? TwinText.attached(robot, profile[RobotProfileKey.SYNC] ?? null) : TwinText.staged(robot);
+    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged);
   });
 }
 

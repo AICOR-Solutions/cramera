@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PlanBuilderCatalogKey, PlanBuilderName, PlanBuilderRoute, RobotProfileKey, RunMode, RunStatusKey, SceneStagingKey, ViewerRoute } from 'cramera-viewer/protocol.js';
+import { ExecutorKind, PlanBuilderCatalogKey, PlanBuilderName, PlanBuilderRoute, RobotProfileKey, RobotSync, RunMode, RunStatusKey, SceneStagingKey, ViewerRoute } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { WorldOffers } from 'cramera-viewer/app/plugin-modules.js';
@@ -41,6 +41,32 @@ test('the scene page is offered the robot profile\'s twin, staged as a live scen
   assert.match(world.following, /Nothing moves/);
   assert.equal(world.badged, false);
   assert.equal(fetch.sentTo(route(PlanBuilderRoute.SCENE))[0].method, 'POST');
+});
+
+/**
+ * @param {string|undefined} sync How the profile's robot syncs, or undefined for none.
+ * @returns {Object} The catalog of Tracy's profile attached to the real robot.
+ */
+const attached = (sync) => ({ [PlanBuilderCatalogKey.PROFILE]: { [RobotProfileKey.LABEL]: 'Tracy', [RobotProfileKey.EXECUTORS]: { [RunMode.ROBOT]: ExecutorKind.REAL }, ...(sync ? { [RobotProfileKey.SYNC]: sync } : {}) } });
+
+test('attached to the real robot the twin holds no objects yet, and the page says where to sync them', async () => {
+  const cases = [
+    [RobotSync.WORKSPACE, /No objects yet: scan the workspace in the Plan Builder\./],
+    [RobotSync.VIEW, /No objects yet: use Look from here in the Plan Builder\./],
+    [undefined, /No objects are shown: the real robot's camera finds them when a plan runs\./],
+  ];
+  for (const [sync, said] of cases) {
+    const { worlds } = sceneWith({ [route(PlanBuilderRoute.CATALOG)]: attached(sync), [route(PlanBuilderRoute.SCENE)]: staged(RunMode.STAGE) });
+    const world = await worlds.first();
+    assert.match(world.following, said);
+    assert.match(world.following, /^Tracy and its world/);
+  }
+});
+
+test('in simulation the twin shows its objects and says nothing of syncing', async () => {
+  const { worlds } = sceneWith({ [route(PlanBuilderRoute.CATALOG)]: { [PlanBuilderCatalogKey.PROFILE]: { [RobotProfileKey.LABEL]: 'Tracy', [RobotProfileKey.SYNC]: RobotSync.WORKSPACE } }, [route(PlanBuilderRoute.SCENE)]: staged(RunMode.STAGE) });
+  const world = await worlds.first();
+  assert.doesNotMatch(world.following, /No objects/);
 });
 
 test('while a plan runs the scene page follows its world and says so', async () => {

@@ -26,6 +26,7 @@ from cramera_plan_builder.prepared_demo import DemoOrder, PreparedDemoOption
 from cramera_plan_builder.exceptions import (
     DemoNotStarted,
     PlanRunning,
+    RefusedRequest,
     RunRecordSaving,
     SafetyStopNotAcknowledged,
 )
@@ -997,11 +998,14 @@ class DemoRunner:
         if self.current.state() is RunState.SAVING:
             raise RunRecordSaving()
 
-    def refuse_to_validate(self) -> Optional[DemoProcess]:
+    def refuse_to_validate(
+        self, request: RefusedRequest = RefusedRequest.VALIDATION
+    ) -> Optional[DemoProcess]:
         """
-        Refuse a validation while a demo performs a plan, as well as whenever a new demo
-        is refused; a staged live scene performs none.
+        Refuse a validation, or a scan, while a demo performs a plan, as well as
+        whenever a new demo is refused; a staged live scene performs none.
 
+        :param request: What is asked for, which the refusal names.
         :return: The demo started last, which :meth:`refuse_validated` compares with the
             demo started last once the validation is over.
         :raises PlanRunning: While a demo that is no staged scene runs.
@@ -1016,21 +1020,27 @@ class DemoRunner:
                 and self.current.mode is not RunMode.STAGE
                 and self.current.state() is RunState.RUNNING
             ):
-                raise PlanRunning(self.current.mode.value)
+                raise PlanRunning(self.current.mode.value, request)
             return self.current
 
-    def refuse_validated(self, before: Optional[DemoProcess]) -> None:
+    def refuse_validated(
+        self,
+        before: Optional[DemoProcess],
+        request: RefusedRequest = RefusedRequest.VALIDATION,
+    ) -> None:
         """
-        Refuse a validation's report when any demo started while it was validated: a
-        run on the real robot closes the gate as it starts, and the report must not
-        open it again, not even when a staged scene replaced that run meanwhile.
+        Refuse a validation's report, or a scan's, when any demo started while it was
+        made: a run on the real robot closes the gate as it starts, and the report must
+        not open it again, not even when a staged scene replaced that run meanwhile; a
+        scan looked at a scene the run changes.
 
         :param before: What :meth:`refuse_to_validate` answered before the validation.
+        :param request: What was asked for, which the refusal names.
         :raises PlanRunning: When a demo started meanwhile.
         """
         with self.lock:
             if self.current is not before:
-                raise PlanRunning(self.current.mode.value)
+                raise PlanRunning(self.current.mode.value, request)
 
     def release(self) -> None:
         """

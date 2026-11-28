@@ -28,6 +28,7 @@ from cramera_plan_builder.exceptions import (
     NotAUrdfFile,
     ThumbnailNotFound,
     PlanBuilderError,
+    RefusedRequest,
     PlanNotValidated,
     UnsupportedByCatalog,
 )
@@ -41,7 +42,7 @@ from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
-from cramera_protocol.detection import ScanRequest, SceneScanOrder
+from cramera_protocol.detection import ScanRequest
 from cramera_protocol.grounding import PlanDiagnostics
 from cramera_protocol.plan_builder import (
     ActionSchema,
@@ -663,20 +664,22 @@ class PlanBuilderRoutes:
 
         :param request: A request whose body is a :class:`ScanRequest`.
         :return: The :class:`SceneScan`, the plan's objects after the scan.
+        :raises PlanRunning: While a demo performs a plan, or when one started while
+            the scene was scanned: a scan never looks while the robot moves.
+        :raises SafetyStopNotAcknowledged: While nobody acknowledged the safety stop of
+            the demo started last.
+        :raises RunRecordSaving: While the demo started last saves its run's record.
         """
+        before = self.runner.refuse_to_validate(RefusedRequest.SCAN)
         scan = ScanRequest.from_json(self.body(request))
         plan = self.translated(scan.plan)
         PlanCheck(self.limits).check(plan)
         CatalogCheck(self.catalog(), self.limits).check_scene(plan)
-        return Response.of_json(
-            self.scans.scan(
-                SceneScanOrder(
-                    demo=self.demo_document(plan),
-                    region=scan.region,
-                    simulated_objects=self.profile.simulated_objects,
-                )
-            )
+        scanned = self.scans.scan(
+            self.profile.scan_order(self.demo_document(plan), scan.region)
         )
+        self.runner.refuse_validated(before, RefusedRequest.SCAN)
+        return Response.of_json(scanned)
 
     # %% validation
 

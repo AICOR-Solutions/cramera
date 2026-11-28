@@ -904,11 +904,28 @@ class SafetyStopNotAcknowledged(PlanBuilderError):
         )
 
 
+class RefusedRequest(StrEnum):
+    """
+    A request the plan builder refuses while a demo performs a plan, by the verb the
+    refusal tells the person to try again with.
+    """
+
+    VALIDATION = "validate"
+    """
+    A validation, whose report would let the plan run again while it runs.
+    """
+
+    SCAN = "scan"
+    """
+    A scan of the scene, which would look at a scene the running plan changes.
+    """
+
+
 @dataclass
 class PlanRunning(PlanBuilderError):
     """
-    A validation asked for while a demo performs a plan, or one during which such a demo
-    started: its report would let the plan run again while it runs.
+    A validation or a scan asked for while a demo performs a plan, or one during which
+    such a demo started.
     """
 
     mode: str
@@ -916,12 +933,18 @@ class PlanRunning(PlanBuilderError):
     The running demo's run mode value.
     """
 
+    request: RefusedRequest = RefusedRequest.VALIDATION
+    """
+    What was refused.
+    """
+
     def status(self) -> HTTPStatus:
         return HTTPStatus.CONFLICT
 
     def message(self) -> str:
         return (
-            f"A {self.mode!r} run is in progress; validate once it ends or is stopped."
+            f"A {self.mode!r} run is in progress; {self.request.value} once it ends or "
+            f"is stopped."
         )
 
 

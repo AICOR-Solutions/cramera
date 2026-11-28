@@ -141,6 +141,25 @@ class CameraMount(StrEnum):
     """
 
 
+class RobotSync(StrEnum):
+    """
+    How a robot attached to the platform brings the objects of a plan in line with what
+    its perception sees, as its profile declares.
+    """
+
+    WORKSPACE = "workspace"
+    """
+    A stationary robot that sees its whole workspace: one look replaces the plan's
+    objects with what it sees.
+    """
+
+    VIEW = "view"
+    """
+    A mobile robot that sees only what is in view: a look updates the objects in its
+    camera's view, and the others keep where they were last seen.
+    """
+
+
 class GraspClosingAxis(StrEnum):
     """
     The axis of an object taken from above, in the object's own frame, that the robot's
@@ -526,6 +545,11 @@ class RobotProfileKey(StrEnum):
     How a run in physics moves the base of a robot that walks on legs.
     """
 
+    SYNC = "sync"
+    """
+    How the robot, once attached, brings a plan's objects in line with what it sees.
+    """
+
 
 @dataclass(kw_only=True)
 class RobotProfile(JsonDocument):
@@ -629,6 +653,12 @@ class RobotProfile(JsonDocument):
     """
     How a run in physics moves the base of a robot that walks on legs; None walks it
     on its legs all the time.
+    """
+
+    sync: Optional[RobotSync] = document_field(RobotProfileKey.SYNC, default=None)
+    """
+    How the robot, once attached, brings a plan's objects in line with what its
+    perception sees; None offers no sync beyond adding objects by hand.
     """
 
     format_version: ProtocolVersion = document_field(

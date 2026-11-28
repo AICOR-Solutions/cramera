@@ -33,9 +33,16 @@ from cramera_bridge.plans.scanning import SceneScanner
 from cramera_bridge.plans.world import PlannedGraspable
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.bundle.scene import PerceptionImageSource
-from cramera_protocol.detection import DetectionGrounding, SceneScan, SceneScanOrder
+from cramera_protocol.detection import (
+    DetectionGrounding,
+    DetectionRegion,
+    RegionKind,
+    SceneScan,
+    SceneScanOrder,
+)
+from cramera_protocol.geometry import Pose as PlanPose
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlannedObject
-from cramera_protocol.robot_profile import PerceptionSettings
+from cramera_protocol.robot_profile import PerceptionSettings, RobotSync
 from krrood_spatial_math.spatial_types import Pose
 from rclpy.executors import MultiThreadedExecutor
 from semantic_digital_twin.robots.tracy import Tracy
@@ -215,6 +222,68 @@ def test_a_scan_reads_the_libraries_as_often_however_many_objects_it_finds(
     scanned(order, (ColorName.WHITE,) * 5)
 
     assert len(reads) == reads_for_one
+
+
+# %% what a scan saw and what lay in view
+
+
+def test_a_scan_names_the_objects_it_saw_and_those_that_lay_in_view(monkeypatch, cubes):
+    """
+    The camera reports a red and a green cube: the plan's red cube moves and the green
+    one is new, both seen; the yellow and blue cubes, on the table in front of Tracy,
+    lay in view but were not reported; a cube behind Tracy lay out of view.
+    """
+    monkeypatch.setenv(LIBRARY_VARIABLE, str(CUBE_LIBRARY))
+    behind = replace(
+        cubes.objects[1],
+        identifier="cube_behind",
+        pose=PlanPose(-1.5, 0.0, 0.906, 0, 0, 0, 1),
+    )
+    plan = replace(cubes, objects=[*cubes.objects, behind])
+    order = SceneScanOrder(demo=DemoDocument(plan=plan))
+
+    scan = scanned(order, (ColorName.RED, ColorName.YELLOW, ColorName.WHITE))
+
+    assert scan.grounding is DetectionGrounding.PERCEIVED
+    assert scan.seen == ["red_cube", "yellow_cube"]
+    assert set(scan.in_view) == {"red_cube", "yellow_cube", "blue_cube"}
+
+
+def test_a_scan_assumed_from_the_twin_saw_nothing(monkeypatch, cubes):
+    monkeypatch.setenv(LIBRARY_VARIABLE, str(CUBE_LIBRARY))
+    order = SceneScanOrder(
+        demo=DemoDocument(plan=cubes),
+        region=DetectionRegion(
+            kind=RegionKind.MARKER, pose=PlanPose(-1.5, 0.0, 0.906, 0, 0, 0, 1)
+        ),
+    )
+
+    scan = scanned(order, (ColorName.RED,))
+
+    assert scan.grounding is DetectionGrounding.ASSUMED
+    assert scan.seen == []
+
+
+def test_a_robot_that_sees_only_what_is_in_view_looks_from_where_it_stands(
+    monkeypatch, cubes
+):
+    """
+    The region's centre lies behind Tracy, which a scan of the workspace assumes from
+    the twin; a look from here asks the robot's perception all the same.
+    """
+    monkeypatch.setenv(LIBRARY_VARIABLE, str(CUBE_LIBRARY))
+    order = SceneScanOrder(
+        demo=DemoDocument(plan=cubes),
+        region=DetectionRegion(
+            kind=RegionKind.MARKER, pose=PlanPose(-1.5, 0.0, 0.906, 0, 0, 0, 1)
+        ),
+        sync=RobotSync.VIEW,
+    )
+
+    scan = scanned(order, ())
+
+    assert scan.grounding is DetectionGrounding.PERCEIVED
+    assert scan.seen == []
 
 
 # %% scanning through the simulated camera

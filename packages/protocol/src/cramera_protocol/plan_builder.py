@@ -1372,6 +1372,11 @@ class PlannedObjectKey(StrEnum):
     The object's colour.
     """
 
+    LAST_SEEN = "lastSeen"
+    """
+    When the robot's perception last saw the object.
+    """
+
 
 @dataclass(kw_only=True)
 class PlannedObject(JsonDocument):
@@ -1397,6 +1402,13 @@ class PlannedObject(JsonDocument):
     color: Optional[str] = document_field(PlannedObjectKey.COLOR, default=None)
     """
     The object's colour as a CSS hexadecimal colour, or None for the model's own.
+    """
+
+    last_seen: Optional[str] = document_field(PlannedObjectKey.LAST_SEEN, default=None)
+    """
+    When the attached robot's perception last saw the object where :attr:`pose` puts
+    it, as an ISO 8601 time, or None when no look of a robot that sees only what is in
+    view saw it. It informs the person only: an object of the twin counts as seen.
     """
 
 

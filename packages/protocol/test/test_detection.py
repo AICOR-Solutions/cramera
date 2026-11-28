@@ -24,7 +24,13 @@ from cramera_protocol.detection import (
 )
 from cramera_protocol.exceptions import InvalidDocumentValue
 from cramera_protocol.geometry import Pose
-from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlannedObject
+from cramera_protocol.plan_builder import (
+    DemoDocument,
+    PlanDocument,
+    PlannedObject,
+    PlannedObjectKey,
+)
+from cramera_protocol.robot_profile import RobotSync
 
 # %% regions
 
@@ -80,6 +86,55 @@ def test_a_scan_order_and_its_scan_survive_their_json():
             ScanRequest(plan=PlanDocument(name="empty")).to_json()
         ).region
         == DetectionRegion()
+    )
+
+
+def test_a_scan_says_which_objects_were_seen_and_which_lay_in_view():
+    cube = PlannedObject(
+        identifier="red_cube",
+        model="cubes/red.urdf",
+        pose=Pose(0.5, 0, 0.9, 0, 0, 0, 1),
+    )
+    order = SceneScanOrder(
+        demo=DemoDocument(plan=PlanDocument(name="cubes", objects=[cube])),
+        sync=RobotSync.VIEW,
+    )
+    scan = SceneScan(
+        objects=[cube],
+        grounding=DetectionGrounding.PERCEIVED,
+        seen=["red_cube"],
+        in_view=["red_cube", "blue_cube"],
+    )
+
+    assert SceneScanOrder.from_json(order.to_json()) == order
+    assert SceneScan.from_json(scan.to_json()) == scan
+    assert scan.to_json()[SceneScanKey.IN_VIEW] == ["red_cube", "blue_cube"]
+
+
+def test_a_scan_of_an_earlier_scanner_saw_nothing_in_view():
+    scan = SceneScan.from_json(
+        {SceneScanKey.OBJECTS: [], SceneScanKey.GROUNDING: "perceived"}
+    )
+
+    assert (scan.seen, scan.in_view) == ([], [])
+    assert SceneScanOrder(demo=DemoDocument(plan=PlanDocument(name="x"))).sync is None
+
+
+def test_an_object_says_when_it_was_last_seen():
+    seen = PlannedObject(
+        identifier="red_cube",
+        model="cubes/red.urdf",
+        pose=Pose(0.5, 0, 0.9, 0, 0, 0, 1),
+        last_seen="2026-11-28T14:02:00Z",
+    )
+
+    assert seen.to_json()[PlannedObjectKey.LAST_SEEN] == "2026-11-28T14:02:00Z"
+    assert PlannedObject.from_json(seen.to_json()) == seen
+    assert (
+        PlannedObjectKey.LAST_SEEN
+        not in PlannedObject(
+            identifier="red_cube", model="cubes/red.urdf", pose=seen.pose
+        ).to_json()
     )
 
 

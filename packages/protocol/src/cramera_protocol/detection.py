@@ -14,6 +14,7 @@ from typing_extensions import List, Optional
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.geometry import Pose
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlannedObject
+from cramera_protocol.robot_profile import RobotSync
 
 # %% regions
 
@@ -250,6 +251,11 @@ class SceneScanOrderKey(StrEnum):
     The objects of the simulated scene the camera is rendered from.
     """
 
+    SYNC = "sync"
+    """
+    How the attached robot syncs the plan's objects with what it sees.
+    """
+
 
 @dataclass(kw_only=True)
 class SceneScanOrder(JsonDocument):
@@ -278,6 +284,14 @@ class SceneScanOrder(JsonDocument):
     or None to ask the robot's own perception.
     """
 
+    sync: Optional[RobotSync] = document_field(SceneScanOrderKey.SYNC, default=None)
+    """
+    How the attached robot syncs the plan's objects, as its profile declares: a robot
+    that sees only what is in view (:attr:`RobotSync.VIEW`) looks live from where it
+    stands, whether or not the region's centre is in view; None, or a robot that sees
+    its workspace, looks live where its camera sees the region, else in the twin.
+    """
+
 
 class SceneScanKey(StrEnum):
     """
@@ -302,6 +316,16 @@ class SceneScanKey(StrEnum):
     IMAGES = "images"
     """
     What perception saw.
+    """
+
+    SEEN = "seen"
+    """
+    The identities of the objects perception reported.
+    """
+
+    IN_VIEW = "inView"
+    """
+    The identities of the plan's objects that lay in the camera's view.
     """
 
 
@@ -332,4 +356,17 @@ class SceneScan(JsonDocument):
     )
     """
     What the robot's perception saw; empty where the objects were assumed.
+    """
+
+    seen: List[str] = document_field(SceneScanKey.SEEN, default_factory=list)
+    """
+    The identities of :attr:`objects` a detection reported, the plan's objects it moved
+    and the new ones; empty where the objects were assumed.
+    """
+
+    in_view: List[str] = document_field(SceneScanKey.IN_VIEW, default_factory=list)
+    """
+    The identities of the plan's objects whose position, as the plan held it before the
+    scan, lay in the field of view of the robot's camera; one of them perception did not
+    report is gone from there.
     """

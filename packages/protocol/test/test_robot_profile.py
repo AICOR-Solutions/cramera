@@ -22,6 +22,7 @@ from cramera_protocol.robot_profile import (
     PerceptionSettingsKey,
     RobotProfile,
     RobotProfileKey,
+    RobotSync,
     RuntimeCheck,
     SafetyLimits,
     SafetyLimitsKey,
@@ -261,3 +262,28 @@ def test_a_profile_says_its_hand_closes_along_an_objects_y_axis():
 
     assert profile.grasp_closing_axis is GraspClosingAxis.Y
     assert RobotProfile.from_json(profile.to_json()) == profile
+
+
+# %% syncing with the real world
+
+
+def test_a_profile_without_a_sync_declares_none(profile_file):
+    assert RobotProfile.from_file(profile_file).sync is None
+
+
+@pytest.mark.parametrize("sync", list(RobotSync))
+def test_a_profile_declares_how_its_robot_syncs_its_objects(sync):
+    profile = RobotProfile.from_json(
+        {
+            RobotProfileKey.ROBOT: "tracy",
+            RobotProfileKey.LABEL: "Tracy",
+            RobotProfileKey.SYNC: sync.value,
+        }
+    )
+
+    assert profile.sync is sync
+    assert RobotProfile.from_json(profile.to_json()) == profile
+
+
+def test_the_browser_reads_how_a_robot_syncs():
+    assert RobotSync in BROWSER_ENUMERATIONS

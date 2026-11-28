@@ -214,7 +214,22 @@ cramera
   where its camera sees it, else the twin's objects are taken as assumed; a robot
   profile's `simulatedScene` names a plan file whose objects a simulated camera sees.
   Found objects move the plan's objects, and one the plan lacks becomes a copy of the
-  library model of its type and the `color` its collection names.
+  library model of its type and the `color` its collection names. The `scan` route
+  refuses a scan while a plan runs (409), like a validation.
+- **Syncing with the real world.** A robot profile may declare how its robot, once
+  attached, syncs the plan's objects with what it sees (`sync`): `workspace` for a
+  stationary robot that sees its whole workspace, `view` for a mobile robot that sees
+  only what is in view. Such a profile has no "Scan scene"; in simulation Add object is
+  the sync. Attached, the objects list offers **Scan the workspace** (`workspace`):
+  one look through the robot's perception, and the plan's objects are replaced by what
+  it saw, or **Look from here** (`view`): the robot looks live from where it stands,
+  and only the objects that lay in the camera's view are updated, the others keep
+  their place and show when they were last seen (`lastSeen` of a plan's object; the
+  3D view draws them a little see-through). The scan says which objects perception
+  reported (`seen`) and which lay in view (`inView`). A look that adds, moves (more
+  than 1 cm or 5°) or removes an object first lists the changes, and applied it is one
+  Undo step. A scan only asks the perception; nothing moves the robot. An object of the
+  twin still counts as seen for validation and runs: `lastSeen` informs the person.
 - **Placing.** A field taking a surface (a place's `target_location`) also takes a
   zone of the robot profile (`zones`: named rectangles on the robot's table, in the
   frame of the robot's pose), on top of another object (one of the plan's or

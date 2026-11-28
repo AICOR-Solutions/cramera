@@ -49,6 +49,7 @@ import {
   ValidationReportKey,
   ViewerEvent,
   RobotProfileKey,
+  RobotSync,
   PerceptionSettingsKey,
   RuntimeCheck,
   ExecutorKind,
@@ -74,6 +75,7 @@ import { HistoryShortcut } from '../../src/cramera_plan_builder/web/builder/plan
 import { SafetyStopBanner } from '../../src/cramera_plan_builder/web/builder/safety-stop.js';
 import { READY, cutOffOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
 import { RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
+import { SyncText, unseenInLatestLook } from '../../src/cramera_plan_builder/web/builder/object-sync.js';
 import { actionPalette } from '../../src/cramera_plan_builder/web/builder/step-card.js';
 import { PANEL_TITLE, register } from '../../src/cramera_plan_builder/web/index.js';
 import { FakeDocument, FakeStorage } from 'cramera-testing/fake-document.mjs';
@@ -3868,4 +3870,182 @@ test('Undo waits while the goal mode is open', async () => {
   await enterGoalMode(root);
   const undo = byAction(root, PlanAction.UNDO)[0];
   assert.equal(undo.disabled, true);
+});
+
+
+// %% syncing with the real world
+
+const syncCube = (identifier, x, y) => ({ [PlannedObjectKey.IDENTIFIER]: identifier, [PlannedObjectKey.MODEL]: `aicor/objects/cubes/${identifier}/model.urdf`, [PlannedObjectKey.POSE]: [x, y, 0.909, 0, 0, 0, 1] });
+const SYNC_PLAN = [syncCube('red_cube', 0.55, 0.1), syncCube('yellow_cube', 0.55, 0.2), syncCube('blue_cube', 0.55, 0.3)];
+
+/**
+ * What a look reports: the red cube 5 cm away, the yellow one where it was, a green one
+ * the plan lacks; the blue one lay in view on a stationary robot's table only.
+ */
+const SYNC_LOOK = {
+  [SceneScanKey.OBJECTS]: [syncCube('red_cube', 0.55, 0.15), syncCube('yellow_cube', 0.55, 0.2), syncCube('blue_cube', 0.55, 0.3), syncCube('green_cube', 0.6, 0.0)],
+  [SceneScanKey.GROUNDING]: DetectionGrounding.PERCEIVED,
+  [SceneScanKey.UNRECOGNIZED]: 0,
+  [SceneScanKey.SEEN]: ['red_cube', 'yellow_cube', 'green_cube'],
+  [SceneScanKey.IN_VIEW]: ['red_cube', 'yellow_cube'],
+};
+
+/**
+ * Open the page for Tracy's profile declaring how it syncs, its robot run mode on the
+ * real robot when attached, holding the three cubes.
+ */
+async function syncingPage(sync, attached = true) {
+  const opened = await openPage('', ({ api }) => {
+    profileRunning(attached ? { [RunMode.ROBOT]: ExecutorKind.REAL } : { [RunMode.SIMULATE]: ExecutorKind.PHYSICS })({ api });
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE][RobotProfileKey.SYNC] = sync;
+    api.scanAnswer = structuredClone(SYNC_LOOK);
+  }, { robot: false });
+  opened.page.edit(() => opened.page.state.replaceObjects(structuredClone(SYNC_PLAN)));
+  opened.clock.now = Date.parse('2026-11-28T14:02:00Z');
+  return opened;
+}
+
+const syncButton = (root) => byAction(root, PlanAction.SYNC_OBJECTS)[0];
+const syncConfirm = (root) => root.findAll((element) => element.className === 'sync-confirm')[0];
+const shownText = (element) => [element, ...element.findAll(() => true)].map((each) => (each.children?.length ? '' : each.textContent ?? '')).join('');
+const objectIds = (page) => page.state.objects().map((item) => item[PlannedObjectKey.IDENTIFIER]);
+
+test('in simulation a profile declaring a sync offers neither a scan nor a look: Add object is the sync', async () => {
+  for (const sync of [RobotSync.WORKSPACE, RobotSync.VIEW]) {
+    const { root } = await syncingPage(sync, false);
+    assert.equal(syncButton(root).hidden, true);
+    assert.equal(scanButton(root).hidden, true);
+    assert.equal(byAction(root, PlanAction.ADD_OBJECT).length, 1);
+  }
+});
+
+test('a profile declaring no sync keeps Scan scene and offers no sync', async () => {
+  const { root } = await openPage('', profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL }), { robot: false });
+  assert.equal(scanButton(root).hidden, false);
+  assert.equal(syncButton(root).hidden, true);
+});
+
+test('attached to a stationary robot the objects offer Scan the workspace beside Add object', async () => {
+  const { root } = await syncingPage(RobotSync.WORKSPACE);
+  const button = syncButton(root);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Scan the workspace');
+  assert.equal(button.parentElement, byAction(root, PlanAction.ADD_OBJECT)[0].parentElement);
+  assert.equal(scanButton(root).hidden, true);
+});
+
+test('a scan of the workspace asks first, listing what is added, moved and gone, and changes nothing yet', async () => {
+  const { root, page, api } = await syncingPage(RobotSync.WORKSPACE);
+  syncButton(root).click();
+  await settled();
+  assert.equal(api.scanned.length, 1);
+  const confirm = syncConfirm(root);
+  assert.equal(confirm.hidden, false);
+  assert.match(shownText(confirm), /Replace the objects with what Tracy sees\?/);
+  assert.match(shownText(confirm), /Added: green_cube/);
+  assert.match(shownText(confirm), /Moved: red_cube \(5 cm\)/);
+  assert.match(shownText(confirm), /Gone: blue_cube/);
+  assert.doesNotMatch(shownText(confirm), /yellow_cube/);
+  assert.deepEqual(objectIds(page), ['red_cube', 'yellow_cube', 'blue_cube']);
+});
+
+test('applying a scan of the workspace replaces the objects in one step that Undo takes back', async () => {
+  const { root, page } = await syncingPage(RobotSync.WORKSPACE);
+  syncButton(root).click();
+  await settled();
+  byAction(root, PlanAction.APPLY_SYNC)[0].click();
+  assert.deepEqual(objectIds(page), ['red_cube', 'yellow_cube', 'green_cube']);
+  assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], [0.55, 0.15, 0.909, 0, 0, 0, 1]);
+  assert.equal(syncConfirm(root).hidden, true);
+  assert.equal(headline(root), 'Objects updated: 1 added, 1 moved, 1 gone.');
+  byAction(root, PlanAction.UNDO)[0].click();
+  assert.deepEqual(page.state.objects(), SYNC_PLAN);
+});
+
+test('keeping the current objects leaves the plan as it was', async () => {
+  const { root, page } = await syncingPage(RobotSync.WORKSPACE);
+  syncButton(root).click();
+  await settled();
+  byAction(root, PlanAction.KEEP_OBJECTS)[0].click();
+  assert.deepEqual(page.state.objects(), SYNC_PLAN);
+  assert.equal(syncConfirm(root).hidden, true);
+  assert.equal(headline(root), SyncText.KEPT_CURRENT);
+});
+
+test('a scan whose camera does not see the workspace changes nothing and says so', async () => {
+  const { root, page, api } = await syncingPage(RobotSync.WORKSPACE);
+  api.scanAnswer[SceneScanKey.GROUNDING] = DetectionGrounding.ASSUMED;
+  syncButton(root).click();
+  await settled();
+  assert.equal(syncConfirm(root).hidden, true);
+  assert.deepEqual(page.state.objects(), SYNC_PLAN);
+  assert.equal(headline(root), SyncText.NOT_IN_VIEW);
+  assert.equal(flow(root).dataset.tone, 'warning');
+});
+
+test('a scan that sees everything where the plan has it asks nothing', async () => {
+  const { root, page, api } = await syncingPage(RobotSync.WORKSPACE);
+  api.scanAnswer = { ...api.scanAnswer, [SceneScanKey.OBJECTS]: structuredClone(SYNC_PLAN), [SceneScanKey.SEEN]: ['red_cube', 'yellow_cube', 'blue_cube'] };
+  syncButton(root).click();
+  await settled();
+  assert.equal(syncConfirm(root).hidden, true);
+  assert.deepEqual(page.state.objects(), SYNC_PLAN);
+  assert.equal(headline(root), SyncText.unchanged(RobotSync.WORKSPACE));
+});
+
+test('objects changed while the changes were shown are not overwritten', async () => {
+  const { root, page } = await syncingPage(RobotSync.WORKSPACE);
+  syncButton(root).click();
+  await settled();
+  page.edit(() => page.state.removeObject('yellow_cube'));
+  byAction(root, PlanAction.APPLY_SYNC)[0].click();
+  assert.deepEqual(objectIds(page), ['red_cube', 'blue_cube']);
+  assert.equal(headline(root), SyncText.CHANGED_MEANWHILE);
+});
+
+test('no scan of the workspace starts while a plan runs, and one refused says why', async () => {
+  const { root, api } = await syncingPage(RobotSync.WORKSPACE);
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.ROBOT };
+  api.scan = async () => {
+    throw new RequestRefused(409, "A 'robot' run is in progress; scan once it ends or is stopped.");
+  };
+  syncButton(root).click();
+  await settled();
+  await settled();
+  assert.equal(headline(root), "A 'robot' run is in progress; scan once it ends or is stopped.");
+  assert.equal(syncConfirm(root).hidden, true);
+});
+
+test('attached to a mobile robot, Look from here updates what is in view and keeps the rest as last seen', async () => {
+  const { root, page, scene } = await syncingPage(RobotSync.VIEW);
+  assert.equal(syncButton(root).textContent, 'Look from here');
+  syncButton(root).click();
+  await settled();
+  const confirm = syncConfirm(root);
+  assert.match(shownText(confirm), /Update the objects Tracy sees from here\?/);
+  assert.match(shownText(confirm), /Out of view, kept: blue_cube/);
+  assert.doesNotMatch(shownText(confirm), /Gone/);
+  byAction(root, PlanAction.APPLY_SYNC)[0].click();
+  assert.deepEqual(objectIds(page), ['red_cube', 'yellow_cube', 'blue_cube', 'green_cube']);
+  const seen = Object.fromEntries(page.state.objects().map((item) => [item[PlannedObjectKey.IDENTIFIER], item[PlannedObjectKey.LAST_SEEN] ?? null]));
+  assert.deepEqual(seen, { red_cube: '2026-11-28T14:02:00.000Z', yellow_cube: '2026-11-28T14:02:00.000Z', blue_cube: null, green_cube: '2026-11-28T14:02:00.000Z' });
+  const notes = root.findAll((element) => element.className === 'last-seen').map((element) => element.parentElement.dataset.object);
+  assert.deepEqual(notes, ['red_cube', 'yellow_cube', 'green_cube']);
+  assert.deepEqual([...scene().shown.live.unseen], []);
+});
+
+test('an object out of view in the next look keeps its last-seen time and is drawn faded', async () => {
+  const { root, page, scene, clock, api } = await syncingPage(RobotSync.VIEW);
+  syncButton(root).click();
+  await settled();
+  byAction(root, PlanAction.APPLY_SYNC)[0].click();
+  clock.now = Date.parse('2026-11-28T14:10:00Z');
+  api.scanAnswer = { ...api.scanAnswer, [SceneScanKey.OBJECTS]: structuredClone(page.state.objects()), [SceneScanKey.SEEN]: ['green_cube'], [SceneScanKey.IN_VIEW]: ['green_cube'] };
+  syncButton(root).click();
+  await settled();
+  assert.equal(syncConfirm(root).hidden, true);
+  const red = page.state.objects()[0];
+  assert.equal(red[PlannedObjectKey.LAST_SEEN], '2026-11-28T14:02:00.000Z');
+  assert.deepEqual([...scene().shown.live.unseen].sort(), ['red_cube', 'yellow_cube']);
+  assert.deepEqual([...unseenInLatestLook(page.state.objects())].sort(), ['red_cube', 'yellow_cube']);
 });

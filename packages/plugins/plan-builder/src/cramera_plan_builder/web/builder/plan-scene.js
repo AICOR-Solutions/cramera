@@ -169,6 +169,12 @@ const TARGET_OPACITY = 0.45;
 const STALE_OPACITY = 0.35;
 
 /**
+ * How opaque an object is drawn that the robot's latest look did not see, kept where it
+ * was last seen: a little see-through, in its own colours.
+ */
+const UNSEEN_OPACITY = 0.55;
+
+/**
  * Segments of the round markers.
  */
 const SEGMENTS = 32;
@@ -760,10 +766,11 @@ export class PlanScene {
    * Show the plan's robots and objects, and the edited robot's targets; poses the live
    * world reports win over the plan's while it runs.
    * @param {import('./plan-state.js').PlanState} state The plan.
-   * @param {{objects: Map<string, Array<number>>, robots: Map<string, Array<number>>, postures: Map<string, Object<string, number>>=, colors: Map<string, string>=, stale: Set<string>=}=} live
+   * @param {{objects: Map<string, Array<number>>, robots: Map<string, Array<number>>, postures: Map<string, Object<string, number>>=, colors: Map<string, string>=, stale: Set<string>=, unseen: Set<string>=}=} live
    *   The live world's poses by the plan's identities, each robot's joint positions by
-   *   prefixed joint name, the colors objects were perceived in, and the robots whose
-   *   posture is not live, which are greyed.
+   *   prefixed joint name, the colors objects were perceived in, the robots whose
+   *   posture is not live, which are greyed, and the objects the robot's latest look
+   *   did not see, which are drawn a little see-through.
    * @param {SceneOverlay=} overlay The zones and whether each free-place marker is
    *   reached.
    */
@@ -771,6 +778,7 @@ export class PlanScene {
     const postures = live.postures ?? new Map();
     const colors = live.colors ?? new Map();
     const stale = live.stale ?? new Set();
+    const unseen = live.unseen ?? new Set();
     this.#fixed = overlay.fixed;
     this.#showZones(overlay.zones);
     this.#showPerception(overlay.perception);
@@ -829,6 +837,10 @@ export class PlanScene {
         marker.userData.stale = stale.has(entry.selection.identifier);
         PlanScene.#bend(marker);
         PlanScene.#grey(marker);
+      }
+      if (entry.selection.kind === MarkerKind.OBJECT) {
+        marker.userData.unseen = unseen.has(entry.selection.identifier);
+        PlanScene.#fade(marker);
       }
     }
     this.select(this.#selection && this.#byKey.has(this.#selection.key) ? this.#selection : null);
@@ -999,6 +1011,26 @@ export class PlanScene {
   }
 
   /**
+   * Draw an object whose marker says the latest look did not see it a little
+   * see-through in its own colours, and opaque again once it is seen.
+   * @param {THREE.Object3D} marker An object's marker.
+   */
+  static #fade(marker) {
+    const unseen = Boolean(marker.userData.unseen);
+    if (Boolean(marker.userData.faded) === unseen) return;
+    marker.userData.faded = unseen;
+    marker.traverse((child) => {
+      if (!child.isMesh) return;
+      for (const material of [child.material].flat()) {
+        material.userData.seenOpacity ??= { transparent: material.transparent, opacity: material.opacity };
+        material.transparent = unseen || material.userData.seenOpacity.transparent;
+        material.opacity = unseen ? material.userData.seenOpacity.opacity * UNSEEN_OPACITY : material.userData.seenOpacity.opacity;
+        material.needsUpdate = true;
+      }
+    });
+  }
+
+  /**
    * @param {string} model A robot model's name.
    * @returns {Promise<THREE.Object3D>} Its links as its URDF describes them at rest,
    *   loaded once.
@@ -1080,6 +1112,9 @@ export class PlanScene {
         paint.paint(copy);
         group.remove(placeholder);
         group.add(copy);
+        // the loaded meshes take the fading the placeholder had
+        group.userData.faded = false;
+        PlanScene.#fade(group);
         this.#view.requestRender();
       })
       .catch((error) => this.#listeners.onError(error));

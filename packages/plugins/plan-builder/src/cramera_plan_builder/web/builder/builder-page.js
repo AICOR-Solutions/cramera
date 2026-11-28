@@ -36,6 +36,7 @@ import {
   ArmReportKey,
   RobotPostureKey,
   RobotProfileKey,
+  RobotSync,
   PerceptionSettingsKey,
   RuntimeCheck,
   PlanTemplateKey,
@@ -67,6 +68,7 @@ import { GoalMode, GoalModeText, stepCount } from './goal-mode.js';
 import { LiveNames } from './live-client.js';
 import { ObjectPictures } from './object-pictures.js';
 import { ObjectsView } from './objects-view.js';
+import { SyncText, syncObjects, unseenInLatestLook } from './object-sync.js';
 import { LEGEND, MarkerKind, PlanSceneListeners, SceneOverlay, Selection } from './plan-scene.js';
 import { HistoryShortcut, HistoryTravel, PlanHistory, describeChange, editsText, historyShortcut } from './plan-history.js';
 import { PlanRefused, PlanState } from './plan-state.js';
@@ -204,6 +206,7 @@ export const PageChange = Object.freeze({
   KEEP_OBJECTS: 'Keep the objects where the run left them',
   CAPTURE: 'Capture the live poses',
   SCAN: 'Fill the objects from the scan',
+  SYNC: 'Take the objects the robot sees',
 });
 
 /**
@@ -514,6 +517,13 @@ export class BuilderPage {
    * @type {string|null}
    */
   #baseline = null;
+
+  /**
+   * The sync whose changes the person is asked to confirm: what it leaves the objects as
+   * and the objects, as JSON text, it was worked out from; null while none is asked.
+   * @type {{result: import('./object-sync.js').SyncResult, before: string}|null}
+   */
+  #pendingSync = null;
 
   /**
    * Replaces the plan once the person confirms losing its unsaved changes, or null while
@@ -1066,6 +1076,16 @@ export class BuilderPage {
   realRobot(robot) {
     const profile = this.state.catalog[PlanBuilderCatalogKey.PROFILE];
     return this.#robotExecutor() === ExecutorKind.REAL && robot[PlannedRobotKey.MODEL] === profile?.[RobotProfileKey.ROBOT];
+  }
+
+  /**
+   * @returns {string|null} How the real robot the builder is attached to syncs the
+   *   plan's objects with what it sees, as its profile declares (a `RobotSync`); null in
+   *   simulation, where adding objects is the sync, or for a profile declaring none.
+   */
+  syncKind() {
+    const profile = this.state.catalog[PlanBuilderCatalogKey.PROFILE];
+    return this.#robotExecutor() === ExecutorKind.REAL ? (profile?.[RobotProfileKey.SYNC] ?? null) : null;
   }
 
   /**
@@ -2038,12 +2058,127 @@ export class BuilderPage {
       this.state.replaceObjects(scan[SceneScanKey.OBJECTS]);
       if (unchanged) this.#baseline = JSON.stringify(this.state.document);
     }, PageChange.SCAN);
-    // what perception saw, opened; hidden after a scan that drew nothing
+    this.#showScanImages(scan);
+    this.#announce(Tone.SUCCESS, scanMessage(scan));
+  }
+
+  /**
+   * Look once through the attached robot's perception and sync the plan's objects with
+   * what it sees, as its profile declares: a robot seeing its whole workspace replaces
+   * them, one seeing only what is in view updates those in view. A look that changes an
+   * object asks first, listing what changes; applied, it is one Undo step. Nothing
+   * moves the robot: the scan only asks its perception, and the plan builder refuses a
+   * scan while a plan runs.
+   * @returns {Promise<void>} Settles once the changes are offered, applied or refused.
+   */
+  async syncObjects() {
+    const sync = this.syncKind();
+    if (sync === null || this.busy()) return;
+    this.#settleSync(null);
+    const before = JSON.stringify(this.state.objects());
+    const scan = await this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
+      this.#announceFailure(SyncText.request(sync), error);
+      return null;
+    });
+    if (!scan) return;
+    this.#showScanImages(scan);
+    if (JSON.stringify(this.state.objects()) !== before) {
+      this.#announce(Tone.WARNING, SyncText.CHANGED_MEANWHILE);
+      return;
+    }
+    if (scan[SceneScanKey.GROUNDING] === DetectionGrounding.ASSUMED) {
+      this.#announce(Tone.WARNING, SyncText.NOT_IN_VIEW);
+      return;
+    }
+    const result = syncObjects(this.state.objects(), scan, sync, new Date(this.#environment.clock()).toISOString());
+    if (!result.changes()) {
+      this.#applySync(result);
+      this.#announce(Tone.SUCCESS, SyncText.unchanged(sync));
+      return;
+    }
+    this.#pendingSync = { result, before, sync, unrecognized: scan[SceneScanKey.UNRECOGNIZED] ?? 0 };
+    this.#showSyncConfirm();
+    this.render();
+  }
+
+  /**
+   * Show what perception saw of a scan, opened; hidden after a scan that drew nothing.
+   * @param {Object} scan A `SceneScan`.
+   */
+  #showScanImages(scan) {
     const images = scan[SceneScanKey.IMAGES] ?? [];
     this.#parts.scanFigures.replaceChildren(...seenImageFigures(this.#elements, images));
     this.#parts.scanImages.hidden = images.length === 0;
     this.#parts.scanImages.open = images.length > 0;
-    this.#announce(Tone.SUCCESS, scanMessage(scan));
+  }
+
+  /**
+   * Take over the objects a sync leaves, as one Undo step. Where a sync finds the
+   * objects is the robot's view, not the person's edit: a plan without unsaved changes
+   * keeps none, as after *Scan scene*.
+   * @param {import('./object-sync.js').SyncResult} result The sync.
+   */
+  #applySync(result) {
+    const unchanged = !this.#unsaved();
+    this.edit(() => {
+      this.state.replaceObjects(result.objects);
+      if (unchanged) this.#baseline = JSON.stringify(this.state.document);
+    }, PageChange.SYNC);
+  }
+
+  /**
+   * List what the pending sync changes in its confirmation, and show it.
+   */
+  #showSyncConfirm() {
+    const { result, sync, unrecognized } = this.#pendingSync;
+    const parts = this.#parts;
+    const elements = this.#elements;
+    const robot = this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.LABEL] ?? 'the robot';
+    const list = elements.create('ul', 'sync-changes');
+    const line = (kind, heading, names) => {
+      if (names.length === 0) return;
+      const item = elements.create('li', `sync-change ${kind}`);
+      item.append(elements.create('strong', null, `${heading}: `), elements.create('span', null, names.join(', ')));
+      list.append(item);
+    };
+    line('added', SyncText.ADDED, result.added);
+    line('moved', SyncText.MOVED, result.moved.map((moved) => `${moved.identifier} (${Math.round(moved.distance * 100)} cm)`));
+    line('gone', SyncText.gone(sync), result.gone);
+    line('kept', SyncText.KEPT, result.kept);
+    const notes = [elements.create('p', 'muted', SyncText.UNDO)];
+    if (unrecognized > 0) notes.unshift(elements.create('p', 'muted', SyncText.unrecognized(unrecognized)));
+    const buttons = elements.create('div', 'button-row');
+    buttons.append(parts.keepObjects, parts.applySync);
+    parts.syncConfirm.replaceChildren(elements.create('p', 'sync-question', SyncText.question(sync, robot)), list, ...notes, buttons);
+    parts.syncConfirm.hidden = false;
+    parts.applySync.focus?.();
+  }
+
+  /**
+   * Answer the pending sync's confirmation.
+   * @param {boolean|null} apply Whether to apply its changes, or null to drop it unsaid,
+   *   as a new look does.
+   */
+  #settleSync(apply) {
+    const pending = this.#pendingSync;
+    this.#pendingSync = null;
+    this.#parts.syncConfirm.hidden = true;
+    this.#parts.syncConfirm.replaceChildren();
+    if (pending === null || apply === null) return;
+    if (!apply) {
+      this.#announce(Tone.IDLE, SyncText.KEPT_CURRENT);
+      return;
+    }
+    if (this.#performing()) {
+      this.#announce(Tone.WARNING, SyncText.RUNNING);
+      return;
+    }
+    if (JSON.stringify(this.state.objects()) !== pending.before) {
+      this.#announce(Tone.WARNING, SyncText.CHANGED_MEANWHILE);
+      return;
+    }
+    this.#applySync(pending.result);
+    this.#announce(Tone.SUCCESS, SyncText.applied(pending.result));
   }
 
   /**
@@ -2079,7 +2214,7 @@ export class BuilderPage {
     parts.stop.disabled = !active || this.#stopping;
     parts.capture.disabled = !this.#world.published;
     const blocked = this.#blocked();
-    for (const button of [parts.stage, parts.perform, parts.simulate, parts.validate, parts.scan]) button.disabled = blocked !== null;
+    for (const button of [parts.stage, parts.perform, parts.simulate, parts.validate, parts.scan, parts.sync]) button.disabled = blocked !== null;
     const passed = this.#validationPassed();
     parts.robot.disabled = blocked !== null || !(passed || this.#mayOverrideValidation());
     this.#showSafetyStop();
@@ -2195,13 +2330,13 @@ export class BuilderPage {
     const request = this.#request;
     const modes = { [RunMode.STAGE]: parts.stage, [RunMode.PERFORM]: parts.perform, [RunMode.SIMULATE]: parts.simulate, [RunMode.ROBOT]: parts.robot };
     const waited = request === null ? null : request.kind === FlowRequest.SCAN ? parts.scan : request.kind === FlowRequest.VALIDATE ? parts.validate : modes[request.mode];
-    for (const button of [parts.scan, parts.validate, parts.stage, parts.perform, parts.simulate, parts.robot, parts.stop]) {
-      const busy = button === waited || (button === parts.stop && this.#stopping);
+    for (const button of [parts.scan, parts.sync, parts.validate, parts.stage, parts.perform, parts.simulate, parts.robot, parts.stop]) {
+      const busy = button === waited || (button === parts.sync && waited === parts.scan) || (button === parts.stop && this.#stopping);
       button.dataset.busy = String(busy);
       button.setAttribute('aria-busy', String(busy));
     }
     parts.validate.classList.toggle('primary', blocked === null && !passed);
-    for (const button of [parts.scan, parts.validate, parts.stage, parts.perform, parts.simulate]) button.title = button.disabled ? blocked ?? '' : (button.dataset.hint ?? '');
+    for (const button of [parts.scan, parts.sync, parts.validate, parts.stage, parts.perform, parts.simulate]) button.title = button.disabled ? blocked ?? '' : (button.dataset.hint ?? '');
     parts.robot.title = parts.robot.disabled ? blocked ?? this.#validationState(passed) : (parts.robot.dataset.hint ?? '');
     const locked = this.#planLocked();
     for (const control of [parts.newPlan, parts.saved, parts.save, parts.templates, parts.replacePlan].filter(Boolean)) {
@@ -2292,7 +2427,7 @@ export class BuilderPage {
     const stale = !this.#world.published && this.#postureStale !== null ? new Set([edited]) : new Set();
     this.#parts.posture.hidden = stale.size === 0;
     showText(this.#parts.posture, stale.size === 0 ? '' : `${this.#postureStale} — the picture may not match the robot.`);
-    this.#scene.show(this.state, { objects: this.#world.objects, robots, postures, colors: this.#perceivedColors(), stale }, this.#overlay());
+    this.#scene.show(this.state, { objects: this.#world.objects, robots, postures, colors: this.#perceivedColors(), stale, unseen: unseenInLatestLook(this.state.objects()) }, this.#overlay());
     const shown = viewMode({ published: this.#world.published, starting: LIVE_STATES.includes(this.#run[RunStatusKey.STATE]), mode: this.#run[RunStatusKey.MODE] ?? null, real: this.#robotExecutor() === ExecutorKind.REAL, mirroring: this.#mirroring });
     showText(this.#parts.viewMode, shown.text);
     this.#parts.viewMode.dataset.mode = shown.mode;
@@ -2518,7 +2653,22 @@ export class BuilderPage {
       snapshot: this.#environment.snapshot,
       keep: (model, picture) => api.keepThumbnail(model, picture),
     });
-    parts.objects = new ObjectsView(document, this, pictures);
+    const sync = this.syncKind();
+    parts.sync = elements.button(SyncText.button(sync ?? RobotSync.WORKSPACE), PlanAction.SYNC_OBJECTS, () => this.syncObjects());
+    parts.sync.dataset.hint = SyncText.hint(sync ?? RobotSync.WORKSPACE);
+    parts.sync.hidden = sync === null;
+    parts.keepObjects = elements.button(SyncText.KEEP, PlanAction.KEEP_OBJECTS, () => this.#settleSync(false));
+    parts.applySync = elements.button(SyncText.APPLY, PlanAction.APPLY_SYNC, () => this.#settleSync(true));
+    parts.applySync.className = 'primary';
+    parts.syncConfirm = elements.create('div', 'sync-confirm');
+    parts.syncConfirm.setAttribute('role', 'alert');
+    parts.syncConfirm.hidden = true;
+    elements.listen(parts.syncConfirm, DomEvent.KEY_DOWN, (event) => {
+      if (event.key !== ConfirmKey.KEEP) return;
+      event.preventDefault();
+      this.#settleSync(false);
+    });
+    parts.objects = new ObjectsView(document, this, pictures, { button: parts.sync, confirm: parts.syncConfirm }, () => this.#environment.clock());
     parts.constraints = new ConstraintsView(document, this, new ConstraintSentences(this.state.catalog[PlanBuilderCatalogKey.CONSTRAINT_RULES], this.#environment.storage));
     const side = elements.create('aside', 'builder-side');
     side.append(
@@ -2549,6 +2699,9 @@ export class BuilderPage {
     parts.validate.dataset.hint = 'Tries every step in simulation; nothing moves.';
     parts.scan = elements.button('Scan scene', PlanAction.SCAN_SCENE, () => this.scanScene());
     parts.scan.dataset.hint = 'Fills the plan\'s objects from the camera.';
+    // a profile declaring how its robot syncs offers the sync in the objects list
+    // instead, attached to the robot only: in simulation it would re-read the twin
+    parts.scan.hidden = Boolean(this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.SYNC]);
     const executors = this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.EXECUTORS] ?? {};
     if (executors[RunMode.STAGE] !== ExecutorKind.REAL) parts.stage.dataset.hint = STAGE_TITLE;
     for (const [mode, button] of [[RunMode.PERFORM, parts.perform], [RunMode.SIMULATE, parts.simulate]]) {
