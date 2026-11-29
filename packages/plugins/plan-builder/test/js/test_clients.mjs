@@ -6,6 +6,7 @@ import {
   ConstraintActivation,
   ConstraintOperation,
   ConstraintRequestKey,
+  DetectedObjectText,
   ErrorKey,
   LivePlanNodeKey,
   LiveRoute,
@@ -206,6 +207,18 @@ test('only constraints with a monitor are attached, to their steps nodes', () =>
   assert.equal(request[ConstraintRequestKey.TEXT], 'above');
   assert.equal(request[ConstraintRequestKey.TARGET_PLAN_NODE][PlanNodeReferenceKey.IDENTIFIER], LiveNames.stepNodes(plan)[1][LivePlanNodeKey.IDENTIFIER]);
   assert.deepEqual(request[ConstraintRequestKey.MONITOR], monitor);
+});
+
+test('a constraint on an object a detection finds is not attached to the live plan', () => {
+  const plan = read('live_plan.json');
+  const found = { [MonitorSpecificationKey.TYPE]: 'InFieldOfView', [MonitorSpecificationKey.PARAMETERS]: { target: `${DetectedObjectText.PREFIX}step_1`, margin: 0.02 } };
+  const named = { [MonitorSpecificationKey.TYPE]: 'InFieldOfView', [MonitorSpecificationKey.PARAMETERS]: { target: 'milk', margin: 0.02 } };
+  const steps = [
+    { [PlanStepKey.CONSTRAINTS]: [{ [StepConstraintKey.TEXT]: 'look', [StepConstraintKey.MONITOR]: found }] },
+    { [PlanStepKey.CONSTRAINTS]: [{ [StepConstraintKey.TEXT]: 'look', [StepConstraintKey.MONITOR]: named }] },
+  ];
+  const requests = LiveNames.constraintRequests(plan, steps);
+  assert.deepEqual(requests.map((request) => request[ConstraintRequestKey.MONITOR]), [named]);
 });
 
 // %% poses

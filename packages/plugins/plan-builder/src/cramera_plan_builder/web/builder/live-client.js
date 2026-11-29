@@ -7,6 +7,7 @@ import {
   ConstraintActivation,
   ConstraintOperation,
   ConstraintRequestKey,
+  DetectedObjectText,
   LiveObjectKey,
   LivePlanKey,
   LiveParameter,
@@ -189,6 +190,18 @@ export class LiveNames {
   }
 
   /**
+   * @param {Object} monitor A constraint's `MonitorSpecification`.
+   * @returns {boolean} Whether it names an object a detection of the plan finds, which
+   *   the live world holds under no name until the run detected it; the run itself
+   *   still judges such a constraint and reports it in its log.
+   */
+  static namesADetectedObject(monitor) {
+    return Object.values(monitor[MonitorSpecificationKey.PARAMETERS] ?? {}).some(
+      (value) => typeof value === 'string' && value.startsWith(DetectedObjectText.PREFIX),
+    );
+  }
+
+  /**
    * @param {Object} plan The live plan.
    * @param {Array<Object>} steps The performing robot's steps.
    * @returns {Array<Object>} A `ConstraintRequest` for every constraint with a monitor,
@@ -202,7 +215,7 @@ export class LiveNames {
       if (!node) return;
       for (const constraint of step[PlanStepKey.CONSTRAINTS] ?? []) {
         const monitor = constraint[StepConstraintKey.MONITOR];
-        if (!monitor) continue;
+        if (!monitor || LiveNames.namesADetectedObject(monitor)) continue;
         requests.push({
           [ConstraintRequestKey.OPERATION]: ConstraintOperation.ATTACH_MONITOR,
           [ConstraintRequestKey.TEXT]: constraint[StepConstraintKey.TEXT],
