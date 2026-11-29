@@ -11,6 +11,7 @@ from cramera_bridge.robots import RobotRoster
 from cramera_bridge.scenes.bundle_world import BundleEnvironment
 from cramera_bridge.scenes.multi_robot import RobotPlacement, RobotScene
 from semantic_digital_twin.robots.pr2 import PR2
+from semantic_digital_twin.robots.tiago import TiagoMujoco
 from semantic_digital_twin.robots.tracy import Tracy
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 
@@ -88,6 +89,26 @@ def test_a_robot_is_listed_where_its_description_is_rooted():
     world = RobotScene(placements=[tracy], selected_namespace="tracy_1").build_world()
     pose = RobotRoster(world).instance(tracy.resolve(world)).pose
     assert [pose.x, pose.y, pose.z] == pytest.approx([0.5, -0.25, 0.0])
+
+
+@pytest.mark.skipif(
+    not TiagoMujoco.is_description_installed(),
+    reason="the MuJoCo model of the Tiago is not installed",
+)
+def test_a_robot_whose_description_names_without_a_prefix_is_placed_under_its_namespace():
+    """
+    A robot read from MJCF, such as the Tiago of MuJoCo's own model, gives its names no
+    prefix; placed, they move under the placement's namespace as a URDF robot's do.
+    """
+    tiago = RobotPlacement(
+        namespace="robot_1",
+        label="Tiago",
+        robot_type=TiagoMujoco,
+        pose=HomogeneousTransformationMatrix.from_xyz_rpy(0.0, 0.0, 0.0),
+    )
+    world = RobotScene(placements=[tiago], selected_namespace="robot_1").build_world()
+    robot = tiago.resolve(world)
+    assert {body.name.prefix for body in robot.bodies} == {"robot_1"}
 
 
 def test_a_moving_base_is_listed_where_it_stands(scene, world):
