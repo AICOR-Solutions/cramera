@@ -1843,6 +1843,68 @@ test('a live object moved away from its pose in the plan invalidates the validat
   assert.match(root.findAll((element) => element.className === 'validation-state')[0].title, /Scene changed since its validation/);
 });
 
+/**
+ * Open a page with the milk, three steps and a validation failing the pick as unreachable.
+ * @returns {Promise<Object>} The opened page, validated.
+ */
+async function failedValidation() {
+  const opened = await openPage('', ({ api }) => {
+    api.validationAnswer = (planned) => planned.map((step, index) => ({
+      [StepValidationKey.STEP]: step[PlanStepKey.IDENTIFIER],
+      [StepValidationKey.VERDICT]: [StepVerdict.VALID, StepVerdict.FAILED, StepVerdict.UNCHECKED][index],
+      ...(index === 1 ? { [StepValidationKey.REASON]: StepFailureReason.UNREACHABLE } : {}),
+    }));
+  });
+  await addMilk(opened.root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(opened.root, action).click();
+  byAction(opened.root, PlanAction.VALIDATE)[0].click();
+  await settled();
+  return opened;
+}
+
+test('the scene twin staged in simulation is not the plan\'s scene, so its objects never invalidate a validation', async () => {
+  const { root, page, api, live, timer } = await openPage();
+  await addMilk(root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
+  byAction(root, PlanAction.VALIDATE)[0].click();
+  await settled();
+  const planned = page.state.objects()[0][PlannedObjectKey.POSE];
+  const twin = structuredClone(live.world);
+  twin.captured.objects['key-milk'] = [planned[0] + 2 * SCENE_TOLERANCE, ...planned.slice(1)];
+  live.world = twin;
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: true };
+  await timer.tick();
+  await timer.tickEvery(PollInterval.STATE);
+  assert.equal(robotRun(root).disabled, false);
+  assert.equal(validationLine(root), 'Validated.');
+});
+
+test('a failed validation keeps saying why it failed once the live scene changes', async () => {
+  const { root, page, api, live, timer } = await failedValidation();
+  const reason = headline(root);
+  assert.match(reason, new RegExp(REASON_TEXTS[StepFailureReason.UNREACHABLE]));
+  const planned = page.state.objects()[0][PlannedObjectKey.POSE];
+  const moved = structuredClone(live.world);
+  moved.captured.objects['key-milk'] = [planned[0] + 2 * SCENE_TOLERANCE, ...planned.slice(1)];
+  live.world = moved;
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: false };
+  await timer.tick();
+  await timer.tickEvery(PollInterval.STATE);
+  assert.equal(headline(root), reason);
+  assert.match(validationLine(root), /^Validation failed/);
+});
+
+test('a simulation of a plan that failed its validation says so while it runs and when it ends', async () => {
+  const opened = await failedValidation();
+  byAction(opened.root, PlanAction.PERFORM)[0].click();
+  await settled();
+  await opened.timer.tick();
+  assert.match(headline(opened.root), /failed its validation/);
+  await endRun(opened, RunState.FINISHED);
+  assert.match(headline(opened.root), /finished, but the plan failed its validation/);
+  assert.match(headline(opened.root), new RegExp(REASON_TEXTS[StepFailureReason.UNREACHABLE]));
+});
+
 test('developer mode runs on the robot without a passed validation', async () => {
   const { root, api } = await openPage('', ({ api: fake }) => {
     fake.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = SKILLED_PROFILE;

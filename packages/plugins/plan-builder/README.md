@@ -209,7 +209,15 @@ cramera
   invalidates it, as does a live object found more than 2 cm from its pose in the
   plan (`SCENE_TOLERANCE`), until the plan is validated again; the `run` route refuses
   a robot run of any other plan unless the request overrides the gate, which developer
-  mode does.
+  mode does. The world staged in simulation for the scene page (`simulatedTwin`)
+  shows the deployment's objects, not the plan's, so it never counts as a scene
+  change. A failed validation keeps its reason on the page when the scene changes;
+  only an edit of the plan takes it away.
+- **Simulating a plan that failed its validation** is allowed: it shows what goes
+  wrong. Its status says while it runs and when it ends that the plan failed its
+  validation, and where ("Simulation finished, but the plan failed its validation at
+  step 2: out of reach."), so a finished simulation never reads as a passed plan. It
+  never counts as a validation; the gate before a run on the robot is unchanged.
 - **Detecting.** A step whose action looks in a region (Detect) starts looking at the
   whole table. A later step of the same robot can name what it finds in an object
   field, as `detected:<step id>`: when the plan is built, that is the one object of the

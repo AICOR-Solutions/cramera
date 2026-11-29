@@ -328,16 +328,36 @@ export function loadedMessage(label, missing) {
 export function validationMessage(report, steps, label) {
   const validations = report[ValidationReportKey.STEPS];
   const seconds = `${report[ValidationReportKey.SECONDS].toFixed(1)} s`;
-  const failed = validations.find((step) => step[StepValidationKey.VERDICT] === StepVerdict.FAILED);
-  if (failed) {
-    const position = steps.findIndex((step) => step[PlanStepKey.IDENTIFIER] === failed[StepValidationKey.STEP]);
-    const detail = (failed[StepValidationKey.DETAIL] ?? '').split('\n').map((line) => line.trim()).filter(Boolean).join(' ');
-    if (detail && position >= 0) return `Validation failed at step ${position + 1} (${label(steps[position])}): ${detail} (${seconds})`;
-    return `Validation failed at step ${position + 1}: ${REASON_TEXTS[failed[StepValidationKey.REASON]] ?? 'it did not succeed'} (${seconds}).`;
-  }
+  const failure = validationFailure(report, steps, label);
+  if (failure !== null) return failure.detailed ? `Validation failed ${failure.text} (${seconds})` : `Validation failed ${failure.text} (${seconds}).`;
   const assumed = validations.filter((step) => step[StepValidationKey.VERDICT] === StepVerdict.ASSUMED).length;
   const note = assumed ? ` ${assumed === 1 ? '1 step' : `${assumed} steps`} not seen by the camera; checked in the run.` : '';
   return `Validated in ${seconds}.${note}`;
+}
+
+/**
+ * @param {Object} report A `ValidationReport`.
+ * @returns {boolean} Whether every step was valid, or assumed and checked in the run.
+ */
+function reportPasses(report) {
+  return report[ValidationReportKey.STEPS].every((step) => [StepVerdict.VALID, StepVerdict.ASSUMED].includes(step[StepValidationKey.VERDICT]));
+}
+
+/**
+ * @param {Object} report A `ValidationReport`.
+ * @param {Array<Object>} steps The steps of the plan validated.
+ * @param {function(Object): string} label The label of a step.
+ * @returns {{text: string, detailed: boolean}|null} Where and why the plan failed its
+ *   validation, as "at step 2: out of reach", and whether that is the planner's own
+ *   detail; null when no step failed.
+ */
+export function validationFailure(report, steps, label) {
+  const failed = report[ValidationReportKey.STEPS].find((step) => step[StepValidationKey.VERDICT] === StepVerdict.FAILED);
+  if (!failed) return null;
+  const position = steps.findIndex((step) => step[PlanStepKey.IDENTIFIER] === failed[StepValidationKey.STEP]);
+  const detail = (failed[StepValidationKey.DETAIL] ?? '').split('\n').map((line) => line.trim()).filter(Boolean).join(' ');
+  if (detail && position >= 0) return { text: `at step ${position + 1} (${label(steps[position])}): ${detail}`, detailed: true };
+  return { text: `at step ${position + 1}: ${REASON_TEXTS[failed[StepValidationKey.REASON]] ?? 'it did not succeed'}`, detailed: false };
 }
 
 /**
@@ -765,6 +785,13 @@ export class BuilderPage {
    * @type {string|null}
    */
   #runPlan = null;
+
+  /**
+   * Where and why the plan of the simulation started last failed its validation, which
+   * its status and outcome say; null when it did not, or for a run on the real robot.
+   * @type {string|null}
+   */
+  #runFailedValidation = null;
 
   /**
    * The poses the live world of the run of the plan last showed its objects at, by
@@ -1635,6 +1662,7 @@ export class BuilderPage {
     this.#runShown = mode !== RunMode.STAGE;
     this.#progressHidden = false;
     this.#runPlan = JSON.stringify(this.state.document);
+    this.#runFailedValidation = mode === RunMode.STAGE || real ? null : this.#validationFailure();
     this.#runObjects = null;
     this.#runResult = null;
     this.#cameraImages = [];
@@ -1716,8 +1744,20 @@ export class BuilderPage {
    *   or its scene changed since its latest validation or none ran.
    */
   validatedReport() {
-    if (this.#validation === null || this.#validation.sceneChanged || this.#validation.plan !== JSON.stringify(this.state.document)) return null;
+    if (this.#validation === null || this.#validation.plan !== JSON.stringify(this.state.document)) return null;
+    // a scene change takes a passed validation away; a failed one keeps its reason
+    if (this.#validation.sceneChanged && reportPasses(this.#validation.report)) return null;
     return this.#validation.report;
+  }
+
+  /**
+   * @returns {string|null} Where and why the plan as it stands failed its validation,
+   *   as "at step 2: out of reach", or null when it did not or none ran.
+   */
+  #validationFailure() {
+    const report = this.validatedReport();
+    if (report === null) return null;
+    return validationFailure(report, this.state.steps(), (step) => this.state.stepLabel(step))?.text ?? null;
   }
 
   /**
@@ -1726,6 +1766,8 @@ export class BuilderPage {
    */
   #noteSceneChange() {
     if (this.#validation === null || this.#validation.sceneChanged) return;
+    // the twin staged in simulation shows the site's objects, not the plan's scene
+    if (this.#run[RunStatusKey.SIMULATED_TWIN] === true) return;
     const moved = this.state.objects().some((object) => {
       const live = this.#world.objects.get(object[PlannedObjectKey.IDENTIFIER]);
       if (live === undefined) return false;
@@ -1765,7 +1807,7 @@ export class BuilderPage {
    */
   #validationPassed() {
     const report = this.validatedReport();
-    return report !== null && report[ValidationReportKey.STEPS].every((step) => [StepVerdict.VALID, StepVerdict.ASSUMED].includes(step[StepValidationKey.VERDICT]));
+    return report !== null && reportPasses(report);
   }
 
   /**
@@ -2377,7 +2419,7 @@ export class BuilderPage {
       this.#validationTaken = null;
     }
     const real = this.#robotExecutor() === ExecutorKind.REAL;
-    const outcome = cutOffOutcome(previous, this.#run, real) ?? runOutcome(this.#run, this.#progress(), real);
+    const outcome = cutOffOutcome(previous, this.#run, real) ?? runOutcome(this.#run, this.#progress(), real, this.#runFailedValidation);
     if (outcome === null) return;
     this.#outcome = outcome;
     if (outcome.tone === Tone.ERROR) this.#parts.logDetails.open = true;
@@ -2411,6 +2453,7 @@ export class BuilderPage {
       revalidate: this.#revalidate(),
       outcome: this.#standingOutcome(),
       missing: this.state.catalog[PlanBuilderCatalogKey.MISSING],
+      failedValidation: this.#runFailedValidation,
     });
     const status = flowStatus(facts);
     const now = this.#environment.clock();

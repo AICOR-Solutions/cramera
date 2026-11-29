@@ -86,7 +86,9 @@ export class FlowFacts {
    *   `unansweredFor` (how long, in milliseconds, it has not answered),
    *   `safety` (a `SafetyBannerState`), `revalidate` (whether an acknowledged stop's
    *   plan needs a new validation before it restarts), `outcome` (`{tone, text}` of the
-   *   latest step, or null) and `missing` (the CRAM packages the workspace lacks).
+   *   latest step, or null), `missing` (the CRAM packages the workspace lacks) and
+   *   `failedValidation` (where and why the plan a simulation runs failed its
+   *   validation, as "at step 2: out of reach", or null).
    */
   constructor(parts) {
     this.run = parts.run;
@@ -101,6 +103,7 @@ export class FlowFacts {
     this.revalidate = parts.revalidate ?? false;
     this.outcome = parts.outcome ?? null;
     this.missing = parts.missing ?? [];
+    this.failedValidation = parts.failedValidation ?? null;
   }
 
   /**
@@ -146,7 +149,8 @@ function lastLine(run) {
 function runningStatus(facts) {
   const real = facts.realRun();
   const prefix = real ? 'Real robot' : SIMULATED;
-  const suffix = real ? ` ${EMERGENCY_STOP}` : '';
+  const failed = facts.failedValidation === null ? '' : ` ${failedValidationSentence(facts.failedValidation)}`;
+  const suffix = real ? ` ${EMERGENCY_STOP}` : failed;
   const steps = facts.progress.steps();
   const done = steps.filter((step) => step.state === StepState.DONE).length;
   const current = facts.progress.underway();
@@ -154,6 +158,16 @@ function runningStatus(facts) {
   if (current) return new FlowStatus(Tone.PROGRESS, `${prefix}: running ${current.name} (${done} of ${steps.length} steps done).${suffix}`, 'run');
   if (steps.length > 0 && done === steps.length) return new FlowStatus(Tone.PROGRESS, `${prefix}: ${done} of ${steps.length} steps done; finishing the run…${suffix}`, 'run');
   return new FlowStatus(Tone.PROGRESS, `${prefix}: preparing the run…${suffix}`, 'run');
+}
+
+/**
+ * @param {string} failure Where and why the plan failed its validation, as "at step 2:
+ *   out of reach".
+ * @returns {string} What a simulation of the plan says of it: simulating a plan that
+ *   failed its validation shows what goes wrong, and never counts as a validation.
+ */
+export function failedValidationSentence(failure) {
+  return `The plan failed its validation ${failure}; this simulation only shows what happens.`;
 }
 
 /**
@@ -206,13 +220,31 @@ export function flowStatus(facts) {
  *   outcome until the next step, followed by the steps that went ahead without the
  *   camera confirming their objects; null for a state that is no end.
  */
-export function runOutcome(run, progress, real) {
-  const outcome = runEnd(run, progress, real);
+export function runOutcome(run, progress, real, failedValidation = null) {
+  const outcome = withFailedValidation(runEnd(run, progress, real), run, real, failedValidation);
   const unseen = unseenSentence(progress.unseenSteps());
   if (outcome === null || !unseen) return outcome;
   // a step that went ahead without the camera confirming its object is a notice, not a success
   const tone = outcome.tone === Tone.SUCCESS ? Tone.WARNING : outcome.tone;
   return { tone, text: `${outcome.text} ${unseen}` };
+}
+
+/**
+ * @param {{tone: string, text: string}|null} outcome How a run ended.
+ * @param {Object} run Its `RunStatus`.
+ * @param {boolean} real Whether a run on the robot moves the real robot.
+ * @param {string|null} failedValidation Where and why its plan failed its validation,
+ *   for a simulation of a plan that did, else null.
+ * @returns {{tone: string, text: string}|null} How it ended, saying that its plan
+ *   failed its validation, so a finished simulation never reads as a passed plan.
+ */
+function withFailedValidation(outcome, run, real, failedValidation) {
+  if (outcome === null || failedValidation === null || run[RunStatusKey.MODE] === RunMode.STAGE || (real && run[RunStatusKey.MODE] === RunMode.ROBOT)) return outcome;
+  if (run[RunStatusKey.STATE] === RunState.FINISHED) {
+    const saved = savedRecord(run) ? '; record saved' : '';
+    return { tone: Tone.WARNING, text: `${runName(run, real)} finished${saved}, but the plan failed its validation ${failedValidation}.` };
+  }
+  return { tone: outcome.tone, text: `${outcome.text} The plan had failed its validation ${failedValidation}.` };
 }
 
 /**
