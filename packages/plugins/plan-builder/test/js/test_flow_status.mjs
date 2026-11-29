@@ -57,6 +57,8 @@ test('a real run names the running step and reminds of the emergency stop; a sim
   const retrying = flowStatus(facts({ run: realRun(RunState.RUNNING, [step('park', StepState.RETRYING, { reason: 'no cube seen' })]), real: true }));
   assert.equal(retrying.tone, Tone.WARNING);
   assert.equal(retrying.text, `Real robot: retrying 1. park (0 of 3 steps done): no cube seen. ${EMERGENCY_STOP}`);
+  const counted = flowStatus(facts({ run: realRun(RunState.RUNNING, [step('park', StepState.RETRYING, { reason: 'no cube seen', attempt: 1, attempts: 3, nextAttempt: 'detects its objects again and grounds the plan anew' })]), real: true }));
+  assert.equal(counted.text, `Real robot: 1. park failed (no cube seen); trying again, attempt 2 of 3, which detects its objects again and grounds the plan anew (0 of 3 steps done). ${EMERGENCY_STOP}`);
   const simulated = flowStatus(facts({ run: { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.SIMULATE } }));
   assert.equal(simulated.text, 'Simulation: preparing the run…');
 });

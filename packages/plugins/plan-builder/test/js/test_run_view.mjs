@@ -14,7 +14,7 @@ import {
   StepState,
 } from 'cramera-viewer/protocol.js';
 import { Elements } from '../../src/cramera_plan_builder/web/builder/elements.js';
-import { MONITOR_TEXTS, NOT_STARTED, NotStartedSummary, RunProgress, RunView, RunViewClass, STEP_STATE_TEXTS, STOPPED_STEP, unseenSentence } from '../../src/cramera_plan_builder/web/builder/run-view.js';
+import { MONITOR_TEXTS, NOT_STARTED, NotStartedSummary, RunProgress, RunView, RunViewClass, STEP_STATE_TEXTS, STOPPED_STEP, stepLine, unseenSentence } from '../../src/cramera_plan_builder/web/builder/run-view.js';
 import { FakeDocument } from 'cramera-testing/fake-document.mjs';
 
 /**
@@ -335,4 +335,9 @@ test('an object perceived at several steps is listed once, in the color it showe
   const view = rendered(progress);
   assert.deepEqual(byClass(view, RunViewClass.OBJECT).map((chip) => chip.innerText), ['yellow cube (yellow)', 'blue cube (blue)']);
   assert.equal(progress.log.filter((line) => line.includes('perceived yellow cube')).length, 2);
+});
+
+test('a retried step\'s reason, said without its closing period, is closed before the next attempt', () => {
+  const line = stepLine('Detect', { [RunEventKey.STATE]: StepState.RETRYING, [RunEventKey.ATTEMPT]: 1, [RunEventKey.ATTEMPTS]: 3, [RunEventKey.REASON]: 'the camera saw no matching object where the step looks', [RunEventKey.NEXT_ATTEMPT]: 'detects its objects again' });
+  assert.equal(line, 'Detect: attempt 1/3 failed, retrying: the camera saw no matching object where the step looks. Next attempt detects its objects again.');
 });

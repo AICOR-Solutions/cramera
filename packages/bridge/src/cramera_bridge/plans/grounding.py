@@ -19,6 +19,7 @@ import numpy as np
 from typing_extensions import Any, Dict, List, Optional
 
 from coraplex.datastructures.enums import DetectionGrounding
+from coraplex.exceptions import NothingPerceived
 from coraplex.perception import PerceptionInterface
 from coraplex.querying.predicates import GripperHolds
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
@@ -72,6 +73,11 @@ STALLED = "stalled before reaching its goal"
 What a person reads for a motion that stopped approaching its goal.
 """
 
+NOT_SEEN = "the camera saw no matching object where the step looks"
+"""
+What a person reads for a detection that saw nothing its query asked for in its region.
+"""
+
 BOUND_PASSED = re.compile(
     r"(?P<distance>[\d.]+) mm past the box's (?P<side>lower|upper) (?P<axis>[xyz]) bound"
 )
@@ -86,11 +92,14 @@ def failure_text(failure: Exception, full: bool = False) -> str:
     :param failure: Why a step failed.
     :param full: Whether it stands on its own, as on a step's card: CRAM's suggestion
         is kept on its own line and a broken safety constraint is named.
-    :return: Its error as a person reads it; a stalled motion or a tool past its
-        workspace box is said shortly, without CRAM's suggestion.
+    :return: Its error as a person reads it, without a closing period; a stalled
+        motion, a detection that saw nothing or a tool past its workspace box is said
+        shortly, without CRAM's suggestion.
     """
     if isinstance(failure, (MotionMadeNoProgress, NoProgressError)):
         return STALLED
+    if isinstance(failure, NothingPerceived):
+        return NOT_SEEN
     if isinstance(failure, MotionWouldBreakSafetyLimit):
         failure = failure.violation
     if isinstance(failure, SafetyConstraintViolated):
@@ -99,7 +108,10 @@ def failure_text(failure: Exception, full: bool = False) -> str:
             return f"breaks {failure.constraint}"
         passed = f"{past['distance']} mm past its {past['side']} {past['axis']} bound"
         return f"{failure.constraint.split(',')[0]}: {passed}" if full else passed
-    return str(failure) if full else str(failure).partition("\nSuggestion: ")[0]
+    if full:
+        return str(failure)
+    # the page ends the sentence the reason stands in
+    return str(failure).partition("\nSuggestion: ")[0].rstrip(". ")
 
 
 @dataclass(frozen=True)

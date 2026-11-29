@@ -132,7 +132,9 @@ class StepAttempt(RunLogEntry):
         if self.reason is not None:
             text = f"{text}: {self.reason}"
         if self.next_attempt is not None:
-            text = f"{text} Next attempt {self.next_attempt}."
+            # a reason says its sentence without the closing period
+            closed = text if text.endswith((".", "!", "?")) else f"{text}."
+            text = f"{closed} Next attempt {self.next_attempt}."
         return text
 
     def event(self) -> RunEvent:

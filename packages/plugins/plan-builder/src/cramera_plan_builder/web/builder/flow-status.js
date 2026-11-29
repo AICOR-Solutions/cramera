@@ -154,6 +154,11 @@ function runningStatus(facts) {
   const steps = facts.progress.steps();
   const done = steps.filter((step) => step.state === StepState.DONE).length;
   const current = facts.progress.underway();
+  if (current?.state === StepState.RETRYING && current.attempt !== null && current.attempts !== null) {
+    // a retry may take a while, as it looks and plans anew: the page says what it does meanwhile
+    const next = current.nextAttempt ? `, which ${current.nextAttempt}` : '';
+    return new FlowStatus(Tone.WARNING, `${prefix}: ${current.name} failed (${current.reason}); trying again, attempt ${current.attempt + 1} of ${current.attempts}${next} (${done} of ${steps.length} steps done).${suffix}`, 'run');
+  }
   if (current?.state === StepState.RETRYING) return new FlowStatus(Tone.WARNING, `${prefix}: retrying ${current.name} (${done} of ${steps.length} steps done): ${current.reason}.${suffix}`, 'run');
   if (current) return new FlowStatus(Tone.PROGRESS, `${prefix}: running ${current.name} (${done} of ${steps.length} steps done).${suffix}`, 'run');
   if (steps.length > 0 && done === steps.length) return new FlowStatus(Tone.PROGRESS, `${prefix}: ${done} of ${steps.length} steps done; finishing the run…${suffix}`, 'run');

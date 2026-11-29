@@ -20,6 +20,16 @@ import {
 import { showChildren, showText } from './elements.js';
 import { PerceptionReportsView, PerceptionViewClass, perceptionSentence, reportLine } from './perception-view.js';
 
+
+/**
+ * @param {string} text A sentence a reason ends, which comes without its closing period.
+ * @param {string} following What follows it; nothing closes the sentence when empty.
+ * @returns {string} The sentence, closed by a period where another one follows.
+ */
+function closed(text, following) {
+  return following && !/[.!?]$/.test(text) ? `${text}.` : text;
+}
+
 /**
  * The state the page shows a step in that was running or retrying when a person stopped
  * the run; the run reports no such state, its process ended.
@@ -493,7 +503,7 @@ export function stepLine(name, event) {
   if (state === StepState.DONE) return `${name}: ${attempt}done${arm}`;
   if (state === StepState.RETRYING) {
     const next = event[RunEventKey.NEXT_ATTEMPT] ? ` Next attempt ${event[RunEventKey.NEXT_ATTEMPT]}.` : '';
-    return `${name}: ${attempt}failed, retrying${reason}${next}`;
+    return `${closed(`${name}: ${attempt}failed, retrying${reason}`, next)}${next}`;
   }
   return `${name}: ${attempt}failed${reason}`;
 }
@@ -617,7 +627,7 @@ export class RunView {
     if (step.parameters.length > 0) item.append(this.#parameters(step.parameters));
     if (step.reason && step.state !== StepState.DONE) {
       const next = step.nextAttempt && step.state === StepState.RETRYING ? ` Next attempt ${step.nextAttempt}.` : '';
-      item.append(elements.create('p', RunViewClass.REASON, `${step.reason}${next}`));
+      item.append(elements.create('p', RunViewClass.REASON, `${closed(step.reason, next)}${next}`));
     }
     if (step.unseen.length > 0) {
       item.dataset.unseen = 'true';
