@@ -124,7 +124,9 @@ cramera
   step is added after it.
 - **Unsaved changes.** While the plan changed since it was last saved, opened or
   started, "New", opening a saved plan and starting from a template ask before they
-  replace it, and the browser asks before the page is closed or left.
+  replace it. The plan is kept in the browser as the profile's draft, which the page
+  opens with again, so leaving the page loses nothing and does not ask; only a browser
+  that cannot keep the draft (storage full or blocked) asks before the page is left.
 - **Undo and Redo.** "Undo" and "Redo" beside "Save", or Ctrl+Z and Ctrl+Shift+Z or
   Ctrl+Y (Cmd on macOS), take back a change of the plan and make it again; in a text
   field the keys undo the typing, as the browser does. Every change of the plan

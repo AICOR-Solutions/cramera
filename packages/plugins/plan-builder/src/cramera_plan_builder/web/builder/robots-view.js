@@ -4,7 +4,7 @@
  * robot's model, name and start pose, and adding and removing robots.
  */
 
-import { IndexEntryKey, PlanBuilderCatalogKey, PlanKey, PlannedRobotKey, RobotModelKey, SceneBuilderName, UrdfFolderKey } from '../../../protocol.js';
+import { IndexEntryKey, PlanBuilderCatalogKey, PlanKey, PlannedRobotKey, RobotModelKey, RobotProfileKey, SceneBuilderName, UrdfFolderKey } from '../../../protocol.js';
 import { Elements, PlanAction, PoseAxis } from './elements.js';
 import { PlanPose } from './poses.js';
 
@@ -44,6 +44,8 @@ export const EnvironmentNote = Object.freeze({
   NONE_OFFERED: 'No environment yet: make one in the Scene Builder or load a URDF below.',
   /** Where the product's top bar does not link the Scene Builder. */
   NONE_OFFERED_HERE: 'No environment yet: load a URDF below.',
+  /** Where the robot profile names no environment: its robot's model brings what it works at. */
+  ROBOT_SURROUNDINGS: 'This robot needs no environment of its own: what it works at is part of its model. A URDF below adds one.',
   /**
    * @param {string} label The environment's name for people.
    * @returns {string} What the section says about a chosen environment.
@@ -219,6 +221,8 @@ export class EnvironmentView {
    */
   note(chosen) {
     if (this.#choices.length === 1) {
+      const profile = this.#editor.state.catalog[PlanBuilderCatalogKey.PROFILE];
+      if (profile && !profile[RobotProfileKey.ENVIRONMENT]) return EnvironmentNote.ROBOT_SURROUNDINGS;
       return this.#editor.pageShown(SceneBuilderName.PLUGIN) ? EnvironmentNote.NONE_OFFERED : EnvironmentNote.NONE_OFFERED_HERE;
     }
     const choice = this.#choices.find((candidate) => candidate.value === chosen);

@@ -520,6 +520,30 @@ test('the scene\'s twin staged in simulation is read once and not followed, as n
   assert.deepEqual(pollIntervals(timer), [IDLE_POLL_INTERVAL]);
 });
 
+test('while only the scene\'s twin runs, nothing of the plan runs: Stop and Start live scene are disabled', async () => {
+  const { root, api, timer } = await openPage();
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  assert.equal(byAction(root, PlanAction.STOP)[0].disabled, true);
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: true, [RunStatusKey.PATH]: 'twin.py' };
+  await timer.tick();
+  assert.equal(byAction(root, PlanAction.STOP)[0].disabled, true);
+  assert.equal(byAction(root, PlanAction.STAGE)[0].disabled, true);
+  assert.match(byAction(root, PlanAction.STAGE)[0].title, /live scene runs/);
+  assert.equal(byAction(root, PlanAction.PERFORM)[0].disabled, false);
+});
+
+test('a live scene the page started can be stopped and is not started twice', async () => {
+  const { root, timer } = await openPage();
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.STAGE)[0].click();
+  await settled();
+  await timer.tick();
+  assert.equal(byAction(root, PlanAction.STOP)[0].disabled, false);
+  assert.equal(byAction(root, PlanAction.STAGE)[0].disabled, true);
+});
+
 test('moving a plan\'s object leaves the scene\'s twin staged in simulation as it is', async () => {
   const { root, page, api, live, timer } = await openPage();
   await addMilk(root);
@@ -868,6 +892,15 @@ test('without an environment on offer the section says where environments come f
   });
   assert.equal(page.state.field(PlanKey.ENVIRONMENT), '');
   assert.equal(environmentNote(root), EnvironmentNote.NONE_OFFERED);
+});
+
+test('a robot profile naming no environment says the robot brings its own surroundings, not that one is missing', async () => {
+  const { root } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.ENVIRONMENTS] = [];
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = SKILLED_PROFILE;
+  }, { pageShown: () => false });
+  assert.equal(environmentNote(root), EnvironmentNote.ROBOT_SURROUNDINGS);
+  assert.doesNotMatch(EnvironmentNote.ROBOT_SURROUNDINGS, /No environment yet/);
 });
 
 test('where the top bar hides the scene builder, the section points at the URDF field only', async () => {
@@ -1590,6 +1623,24 @@ test('a template of the profile starts a new plan as its copy', async () => {
   picker.value = 'park';
   picker.dispatch(DomEvent.CHANGE);
   assert.equal(page.state.field(PlanKey.NAME), 'Park both arms');
+});
+
+test('a template is offered by a name for people, and the plan shows which template it started from', async () => {
+  const template = { [PlanKey.NAME]: 'park_both_arms', [PlanKey.ROBOTS]: [] };
+  const { root, page } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = SKILLED_PROFILE;
+    api.catalogAnswer[PlanBuilderCatalogKey.TEMPLATES] = [{ [PlanTemplateKey.IDENTIFIER]: 'park', [PlanTemplateKey.PLAN]: template }];
+  }, { robot: false });
+  const picker = byAction(root, PlanAction.NEW_FROM_TEMPLATE)[0];
+  assert.deepEqual(picker.children.map((option) => option.textContent), ['Start from a template…', 'Park both arms']);
+  picker.value = 'park';
+  picker.dispatch(DomEvent.CHANGE);
+  assert.equal(page.state.field(PlanKey.NAME), 'park_both_arms');
+  assert.equal(picker.children.find((option) => option.value === picker.value).textContent, 'From the template Park both arms');
+  byAction(root, PlanAction.NEW)[0].click();
+  byAction(root, PlanAction.REPLACE_PLAN)[0]?.click();
+  await settled();
+  assert.equal(picker.children.find((option) => option.value === picker.value).textContent, 'Start from a template…');
 });
 
 // %% validation
@@ -2672,10 +2723,11 @@ test('a new plan or another template leaves no step count of the run before', as
   assert.equal(summary(), '');
 });
 
-test('a profile with the lenient runtime check says so beside the run controls, and a strict one does not', async () => {
-  const { root } = await openPage('', ({ api }) => {
+test('a profile with the lenient runtime check says so beside the run controls in developer mode, and a strict one does not', async () => {
+  const { root } = await openPage('', ({ api, storage }) => {
     profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL })({ api });
     api.catalogAnswer[PlanBuilderCatalogKey.PROFILE][RobotProfileKey.PERCEPTION] = { [PerceptionSettingsKey.RUNTIME_CHECK]: RuntimeCheck.LENIENT };
+    storage.setItem(DEVELOPER_MODE_KEY, String(true));
   });
   const label = runtimeCheckLabel(root);
   assert.equal(label.hidden, false);
@@ -2685,8 +2737,16 @@ test('a profile with the lenient runtime check says so beside the run controls, 
   assert.equal(runtimeCheckLabel(strict.root).hidden, true);
 });
 
-test('the lenient camera check says a step goes ahead where the plan expects the object, which a step planned again moves', () => {
-  assert.equal(LENIENT_CHECK.LABEL, 'Lenient camera check');
+test('outside developer mode the camera check is not shown, as it says nothing a person acts on', async () => {
+  const { root } = await openPage('', ({ api }) => {
+    profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL })({ api });
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE][RobotProfileKey.PERCEPTION] = { [PerceptionSettingsKey.RUNTIME_CHECK]: RuntimeCheck.LENIENT };
+  });
+  assert.equal(runtimeCheckLabel(root).hidden, true);
+});
+
+test('the camera check is said in plain words: a step goes ahead where the plan expects the object, which a step planned again moves', () => {
+  assert.equal(LENIENT_CHECK.LABEL, 'Goes ahead if the camera misses an object');
   assert.match(LENIENT_CHECK.TITLE, /goes ahead where the plan expects it/);
   assert.doesNotMatch(LENIENT_CHECK.TITLE, /validated/);
 });
@@ -3024,17 +3084,42 @@ test('a plan cannot be changed, opened or saved while a validation waits for its
  * @param {Object} window The page's fake window.
  * @returns {boolean} Whether leaving the page now asks the person first.
  */
+/**
+ * Let the page's storage keep no draft, as a full or blocked one does, so leaving the
+ * page with unsaved changes asks first; the console's warning is kept out of the output.
+ * @param {Object} storage The page's fake storage.
+ */
+const keepNoDraft = (storage) => {
+  const set = storage.setItem.bind(storage);
+  storage.setItem = (key, value) => {
+    if (key.startsWith(DRAFT_KEY)) throw new Error('The quota has been exceeded.');
+    set(key, value);
+  };
+};
+
 const leavingAsks = (window) => {
   let asked = false;
   window.dispatch(DomEvent.BEFORE_UNLOAD, { preventDefault: () => (asked = true) });
   return asked;
 };
 
-test('leaving the page asks first while the plan has unsaved changes', async () => {
+test('leaving the page does not ask while its unsaved plan is kept as the draft the page opens with again', async () => {
   const { root, window } = await openPage('', () => {}, { robot: false });
   assert.equal(leavingAsks(window), false);
   byAction(root, PlanAction.ADD_ROBOT)[0].click();
+  assert.equal(leavingAsks(window), false);
+});
+
+test('leaving the page asks first while the unsaved plan could not be kept as a draft, and says so on the console', async () => {
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...parts) => warned.push(parts.join(' '));
+  const { root, window, storage } = await openPage('', () => {}, { robot: false });
+  keepNoDraft(storage);
+  byAction(root, PlanAction.ADD_ROBOT)[0].click();
+  console.warn = warn;
   assert.equal(leavingAsks(window), true);
+  assert.ok(warned.some((line) => /draft could not be kept/.test(line)));
   byAction(root, PlanAction.SAVE)[0].click();
   await settled();
   await settled();
@@ -3461,13 +3546,17 @@ test('the same plan runs again from its own objects after a simulated run', asyn
 
 test('continuing from where the simulated run left the objects is a labelled change, undone in one step', async () => {
   const opened = await runningWithMilk();
-  const { root, page, window } = opened;
+  const { root, page, window, storage } = opened;
   const started = structuredClone(milkPose(page));
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.FINISHED);
   assert.equal(continueButton(root).textContent, CONTINUE_FROM_RUN);
+  keepNoDraft(storage);
+  const warn = console.warn;
+  console.warn = () => {};
   continueButton(root).click();
   await settled();
+  console.warn = warn;
   assert.deepEqual(milkPose(page), STACKED);
   assert.equal(leavingAsks(window), true);
   assert.equal(continueButton(root).hidden, true);
@@ -3813,12 +3902,16 @@ test('undo and redo are refused while a run starts or goes', async () => {
 });
 
 test('an undo is an edit: it counts as unsaved and needs a new validation, never an older one', async () => {
-  const { root, page, window } = await pickAndPlace();
+  const { root, page, window, storage } = await pickAndPlace();
+  keepNoDraft(storage);
+  const warn = console.warn;
+  console.warn = () => {};
   byAction(root, PlanAction.SAVE)[0].click();
   await settled();
   await settled();
   block(root, 'park_arms').click();
   undoButton(root).click();
+  console.warn = warn;
   assert.equal(leavingAsks(window), false);
   undoButton(root).click();
   assert.equal(leavingAsks(window), true);

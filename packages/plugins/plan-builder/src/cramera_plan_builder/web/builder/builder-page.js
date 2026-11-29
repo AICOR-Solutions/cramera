@@ -152,6 +152,16 @@ const OPEN_PROMPT = Object.freeze({ value: '', label: 'Open a saved plan…' });
 const TEMPLATE_PROMPT = Object.freeze({ value: '', label: 'Start from a template…' });
 
 /**
+ * @param {string} name A plan's name, as a template's plan names it: an identifier such
+ *   as `red_yellow_blue_tower`.
+ * @returns {string} The name as people read it: `Red yellow blue tower`.
+ */
+export function templateLabel(name) {
+  const words = name.replace(/[_-]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
  * The keys that move through a select's choices without opening it, which in some
  * browsers change its value at once, as typing a choice's first letter does; a choice
  * browsed to with them is taken only once the person presses Enter.
@@ -255,9 +265,14 @@ const CONFLICT_STATUS = 409;
  * again where the object was found, there.
  */
 export const LENIENT_CHECK = Object.freeze({
-  LABEL: 'Lenient camera check',
+  LABEL: 'Goes ahead if the camera misses an object',
   TITLE: 'A step whose object the camera does not confirm goes ahead where the plan expects it.',
 });
+
+/**
+ * Why "Start live scene" is not offered while a live scene runs.
+ */
+export const LIVE_SCENE_RUNS = 'The live scene runs already; Simulate runs the plan in it.';
 
 /**
  * The labels of the buttons starting a simulated run, by their `RunMode` value: what
@@ -813,6 +828,24 @@ export class BuilderPage {
   #runFailedValidation = null;
 
   /**
+   * The template the plan shown started from, by its identity, or null.
+   * @type {string|null}
+   */
+  #startedFrom = null;
+
+  /**
+   * The template choices shown, as JSON, or null before they were.
+   * @type {string|null}
+   */
+  #templateChoicesShown = null;
+
+  /**
+   * The plan document kept as the draft last, as JSON, or null before one was.
+   * @type {string|null}
+   */
+  #draftKept = null;
+
+  /**
    * The poses the live world of the run of the plan last showed its objects at, by
    * identity, which the plan takes once the run ended; null while no run of the plan
    * published its world, as for a staged scene, which runs no plan.
@@ -984,6 +1017,14 @@ export class BuilderPage {
   }
 
   /**
+   * @returns {boolean} Whether a live scene runs: a world staged by this page or the
+   *   scene page's twin.
+   */
+  #liveSceneRuns() {
+    return this.#run[RunStatusKey.STATE] === RunState.RUNNING && this.#run[RunStatusKey.MODE] === RunMode.STAGE;
+  }
+
+  /**
    * @returns {boolean} Whether the demo running is the twin staged in simulation by
    *   another page, the scene page: nothing moves in it, so its world is read once and
    *   not followed.
@@ -1003,13 +1044,14 @@ export class BuilderPage {
     parts.task.value = state.field(PlanKey.TASK);
     parts.environment.render();
     this.#elements.options(parts.saved, this.#planChoices(), OPEN_PROMPT.value);
+    this.#showTemplateChoices();
     parts.robots.render();
     parts.steps.render(this.#world.statuses, this.#world.observations, this.#stepValidations());
     parts.objects.render(this.#selection()?.kind === MarkerKind.OBJECT ? this.#selection().identifier : null);
     parts.constraints.render();
     const robot = state.activeRobot();
     if (robot) this.#environment.storage.setItem(ROBOT_MODEL_KEY, robot[PlannedRobotKey.MODEL]);
-    this.#environment.storage.setItem(draftKey(state.catalog[PlanBuilderCatalogKey.PROFILE]), JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
+    this.#keepDraft();
     parts.replaceConfirm.hidden = this.#pendingReplace === null;
     parts.describeGoal.hidden = this.#goalEditors.length === 0;
     parts.describeGoal.disabled = this.lockedByRun() !== null;
@@ -1411,7 +1453,8 @@ export class BuilderPage {
     this.#forgetRun();
     this.#planIdentifier = null;
     this.#adopt(new PlanState(this.state.catalog, structuredClone(template[PlanTemplateKey.PLAN])));
-    this.report(`New plan from the template ${template[PlanTemplateKey.PLAN][PlanKey.NAME]}.`);
+    this.#startedFrom = identifier;
+    this.report(`New plan from the template ${templateLabel(template[PlanTemplateKey.PLAN][PlanKey.NAME])}.`);
     this.render();
   }
 
@@ -1420,6 +1463,7 @@ export class BuilderPage {
    * @param {PlanState} state The plan to show.
    */
   #adopt(state) {
+    this.#startedFrom = null;
     state.setDeveloperMode(this.#environment.storage.getItem(DEVELOPER_MODE_KEY) === String(true));
     state.setMarkerSnap((pose) => this.freePlace().snapped(pose));
     this.state = state;
@@ -1444,10 +1488,26 @@ export class BuilderPage {
    * @param {BeforeUnloadEvent} event The page about to be left.
    */
   #beforeLeaving(event) {
-    if (!this.#unsaved()) return;
+    // a plan kept as the draft opens again with the page: leaving loses nothing
+    if (!this.#unsaved() || this.#draftKept === JSON.stringify(this.state.document)) return;
     event.preventDefault();
     // older browsers ask only for a return value
     event.returnValue = '';
+  }
+
+  /**
+   * Keep the plan as the profile's draft in the browser, which the page opens with
+   * again; a browser that keeps none, as when its storage is full or blocked, is said
+   * on the console, and leaving the page then asks first.
+   */
+  #keepDraft() {
+    const state = this.state;
+    try {
+      this.#environment.storage.setItem(draftKey(state.catalog[PlanBuilderCatalogKey.PROFILE]), JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
+      this.#draftKept = JSON.stringify(state.document);
+    } catch (error) {
+      console.warn('The plan\'s draft could not be kept in this browser; leaving the page asks first:', error);
+    }
   }
 
   /**
@@ -1614,7 +1674,25 @@ export class BuilderPage {
    */
   #templateChoices() {
     const templates = this.state.catalog[PlanBuilderCatalogKey.TEMPLATES] ?? [];
-    return [TEMPLATE_PROMPT, ...templates.map((template) => ({ value: template[PlanTemplateKey.IDENTIFIER], label: template[PlanTemplateKey.PLAN][PlanKey.NAME] }))];
+    const label = (template) => templateLabel(template[PlanTemplateKey.PLAN][PlanKey.NAME]);
+    const started = templates.find((template) => template[PlanTemplateKey.IDENTIFIER] === this.#startedFrom);
+    // the prompt says which template the plan started from, and choosing it again starts anew
+    const prompt = started ? { value: TEMPLATE_PROMPT.value, label: `From the template ${label(started)}` } : TEMPLATE_PROMPT;
+    return [prompt, ...templates.map((template) => ({ value: template[PlanTemplateKey.IDENTIFIER], label: label(template) }))];
+  }
+
+  /**
+   * Show the template choices once they changed, so a choice being browsed with the
+   * keys is not reset by a render meanwhile.
+   */
+  #showTemplateChoices() {
+    const templates = this.#parts.templates;
+    if (!templates) return;
+    const choices = this.#templateChoices();
+    const shown = JSON.stringify(choices);
+    if (shown === this.#templateChoicesShown) return;
+    this.#templateChoicesShown = shown;
+    this.#elements.options(templates, choices, TEMPLATE_PROMPT.value);
   }
 
   /**
@@ -2430,12 +2508,17 @@ export class BuilderPage {
     parts.runState.dataset.state = state;
     const log = this.#run[RunStatusKey.LOG] ?? '';
     showText(parts.log, this.#failureOutput ?? (this.#progressHidden ? '' : state === RunState.STOPPED ? withoutStopTraceback(log) : log));
-    parts.stop.disabled = !active || this.#stopping;
+    // the scene page's twin is no run of this page: there is nothing here to stop
+    parts.stop.disabled = !active || this.#stopping || this.#quietTwin();
+    // what a person acts on only in developer mode, where the checks are chosen
+    parts.runtimeCheck.hidden = !this.state.developerMode() || this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.PERCEPTION]?.[PerceptionSettingsKey.RUNTIME_CHECK] !== RuntimeCheck.LENIENT;
     parts.capture.disabled = !this.#world.published;
     parts.continueRun.hidden = !this.#runResultShown();
     parts.continueRun.disabled = this.lockedByRun() !== null;
     const blocked = this.#blocked();
     for (const button of [parts.stage, parts.perform, parts.simulate, parts.validate, parts.scan, parts.sync]) button.disabled = blocked !== null;
+    // a live scene, the scene page's twin too, runs already: it is not started again
+    if (this.#liveSceneRuns()) parts.stage.disabled = true;
     const passed = this.#validationPassed();
     parts.robot.disabled = blocked !== null || !(passed || this.#mayOverrideValidation());
     this.#showSafetyStop();
@@ -2559,6 +2642,7 @@ export class BuilderPage {
     }
     parts.validate.classList.toggle('primary', blocked === null && !passed);
     for (const button of [parts.scan, parts.sync, parts.validate, parts.stage, parts.perform, parts.simulate]) button.title = button.disabled ? blocked ?? '' : (button.dataset.hint ?? '');
+    if (blocked === null && this.#liveSceneRuns()) parts.stage.title = LIVE_SCENE_RUNS;
     parts.robot.title = parts.robot.disabled ? blocked ?? this.#validationState(passed) : (parts.robot.dataset.hint ?? '');
     const locked = this.#planLocked();
     for (const control of [parts.newPlan, parts.saved, parts.save, parts.templates, parts.replacePlan].filter(Boolean)) {
@@ -2956,10 +3040,9 @@ export class BuilderPage {
     parts.safety.append(parts.safetyMessage, parts.acknowledgeStop, parts.restartPlan, parts.abortPlan);
     // the flow in its order first, then the simulated runs, the tools, and apart from them all the run on the robot
     const flowRow = elements.create('div', 'button-row flow-actions');
-    const runtimeCheck = elements.create('span', 'runtime-check', LENIENT_CHECK.LABEL);
-    runtimeCheck.title = LENIENT_CHECK.TITLE;
-    runtimeCheck.hidden = this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.PERCEPTION]?.[PerceptionSettingsKey.RUNTIME_CHECK] !== RuntimeCheck.LENIENT;
-    flowRow.append(parts.scan, parts.validate, parts.stop, runtimeCheck);
+    parts.runtimeCheck = elements.create('span', 'runtime-check', LENIENT_CHECK.LABEL);
+    parts.runtimeCheck.title = LENIENT_CHECK.TITLE;
+    flowRow.append(parts.scan, parts.validate, parts.stop, parts.runtimeCheck);
     const simulatedRow = elements.create('div', 'button-row');
     simulatedRow.append(parts.stage, parts.perform, parts.simulate);
     const toolRow = elements.create('div', 'button-row tool-actions');
