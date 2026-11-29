@@ -850,7 +850,8 @@ test('a profile offering no sentence says so instead of showing an empty palette
   }, { robot: false });
   const notes = root.findAll((element) => element.className === 'no-sentences').map((element) => element.textContent);
   assert.deepEqual(notes, [NO_SENTENCES]);
-  assert.equal(byAction(root, PlanAction.CONSTRAINT_TEXT)[0].parentElement.hidden, true);
+  // a profile naming its sentences, none among them, leaves out the field to write one
+  assert.equal(byAction(root, PlanAction.CONSTRAINT_TEXT).length, 0);
 });
 
 test('robots are added, edited and removed', async () => {
