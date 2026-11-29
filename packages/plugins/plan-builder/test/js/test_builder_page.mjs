@@ -62,7 +62,7 @@ import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, POLL_INTERVAL, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
 import { LEGEND, MarkerKind, Selection } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
@@ -2036,6 +2036,7 @@ test('the 3D view is labelled with what it shows', () => {
   assert.deepEqual(viewMode({ published: true, mode: RunMode.ROBOT, real: false, mirroring: false }), { mode: ViewMode.SIMULATION, text: 'Simulation (live)' });
   assert.deepEqual(viewMode({ published: true, mode: RunMode.ROBOT, real: true, mirroring: true }), { mode: ViewMode.REAL, text: 'Real robot (live)' });
   assert.deepEqual(viewMode({ published: true, mode: RunMode.SIMULATE, real: true, mirroring: true }), { mode: ViewMode.SIMULATION, text: 'Simulation (live)' });
+  assert.deepEqual(viewMode({ published: false, result: true, mode: RunMode.SIMULATE, real: false, mirroring: false }), { mode: ViewMode.RESULT, text: RUN_RESULT_VIEW });
 });
 
 const viewLabel = (root) => root.findAll((element) => element.className === 'scene-mode')[0];
@@ -3265,69 +3266,113 @@ async function endRun(opened, state) {
 const STACKED = [1.5, 0.25, 1.1, 0, 0, 0, 1];
 const milkPose = (page) => page.state.objects()[0][PlannedObjectKey.POSE];
 
-test('after a run the plan\'s objects stay where the run left them, as an unsaved change', async () => {
+const continueButton = (root) => byAction(root, PlanAction.CONTINUE_FROM_RUN)[0];
+const shownMilk = (opened) => [...opened.scene().shown.live.objects.values()][0];
+
+test('after a simulated run the plan keeps its objects and the 3D view shows where the run left them', async () => {
   const opened = await runningWithMilk();
-  const { root, page, api, window, scene } = opened;
+  const { root, page, api, window } = opened;
   const started = structuredClone(milkPose(page));
   byAction(root, PlanAction.SAVE)[0].click();
   await settled();
   await settled();
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.FINISHED);
-  assert.deepEqual(milkPose(page), STACKED);
-  assert.deepEqual(scene().shown.document[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], STACKED);
-  assert.equal(leavingAsks(window), true);
+  assert.deepEqual(milkPose(page), started);
+  assert.deepEqual(shownMilk(opened), STACKED);
+  assert.equal(viewLabel(root).textContent, RUN_RESULT_VIEW);
+  assert.equal(viewLabel(root).dataset.mode, ViewMode.RESULT);
+  assert.equal(leavingAsks(window), false);
+  assert.equal(continueButton(root).hidden, false);
+  assert.equal(message(root), RunResultText.SIMULATED);
   assert.deepEqual(api.runs[0].plan[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
 });
 
-test('the objects stay where the run left them though its world closed before the run ended', async () => {
+test('the same plan runs again from its own objects after a simulated run', async () => {
   const opened = await runningWithMilk(PlanAction.SIMULATE);
+  const started = structuredClone(milkPose(opened.page));
+  await moveLiveMilk(opened, STACKED);
+  await endRun(opened, RunState.FINISHED);
+  byAction(opened.root, PlanAction.SIMULATE)[0].click();
+  await settled();
+  assert.equal(opened.api.runs.length, 2);
+  assert.deepEqual(opened.api.runs[1].plan[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
+});
+
+test('continuing from where the simulated run left the objects is a labelled change, undone in one step', async () => {
+  const opened = await runningWithMilk();
+  const { root, page, window } = opened;
+  const started = structuredClone(milkPose(page));
+  await moveLiveMilk(opened, STACKED);
+  await endRun(opened, RunState.FINISHED);
+  assert.equal(continueButton(root).textContent, CONTINUE_FROM_RUN);
+  continueButton(root).click();
+  await settled();
+  assert.deepEqual(milkPose(page), STACKED);
+  assert.equal(leavingAsks(window), true);
+  assert.equal(continueButton(root).hidden, true);
+  assert.equal(undoButton(root).title, `Undo: ${PageChange.CONTINUE_FROM_RUN} (Ctrl+Z)`);
+  undoButton(root).click();
+  assert.deepEqual(milkPose(page), started);
+  redoButton(root).click();
+  assert.deepEqual(milkPose(page), STACKED);
+});
+
+test('the run\'s end stays shown though its world closed before the run ended', async () => {
+  const opened = await runningWithMilk(PlanAction.SIMULATE);
+  const started = structuredClone(milkPose(opened.page));
   await moveLiveMilk(opened, STACKED);
   const closed = structuredClone(opened.live.world);
   closed.info = { ...closed.info, running: false };
   opened.live.world = closed;
   await opened.timer.tick();
   await endRun(opened, RunState.FAILED);
-  assert.deepEqual(milkPose(opened.page), STACKED);
+  assert.deepEqual(milkPose(opened.page), started);
+  assert.deepEqual(shownMilk(opened), STACKED);
 });
 
-test('a stopped run keeps the objects', async () => {
+test('a stopped simulated run keeps the plan\'s objects', async () => {
   const opened = await runningWithMilk();
   const started = structuredClone(milkPose(opened.page));
   await moveLiveMilk(opened, STACKED);
   byAction(opened.root, PlanAction.STOP)[0].click();
   await settled();
-  assert.deepEqual(milkPose(opened.page), STACKED);
+  assert.deepEqual(milkPose(opened.page), started);
+  assert.deepEqual(shownMilk(opened), STACKED);
   assert.deepEqual(opened.api.runs[0].plan[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
 });
 
-test('the objects stay where the run left them while its record is saved', async () => {
+test('the run\'s end is shown while its record is saved', async () => {
   const opened = await runningWithMilk();
+  const started = structuredClone(milkPose(opened.page));
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.SAVING);
-  assert.deepEqual(opened.scene().shown.document[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], STACKED);
+  assert.deepEqual(shownMilk(opened), STACKED);
   await endRun(opened, RunState.FINISHED);
-  assert.deepEqual(milkPose(opened.page), STACKED);
+  assert.deepEqual(milkPose(opened.page), started);
 });
 
-test('a safety stop keeps the objects where the run left them', async () => {
+test('a safety stop in simulation keeps the plan\'s objects', async () => {
   const opened = await runningWithMilk(PlanAction.SIMULATE);
+  const started = structuredClone(milkPose(opened.page));
   await moveLiveMilk(opened, STACKED);
   opened.api.status = { ...opened.api.status, [RunStatusKey.STATE]: RunState.SAFETY_STOPPED, [RunStatusKey.SAFETY_STOP]: { [SafetyStopKey.CONSTRAINT]: 'Left arm workspace', [SafetyStopKey.ACKNOWLEDGED]: false } };
   await opened.timer.tick();
-  assert.deepEqual(milkPose(opened.page), STACKED);
+  assert.deepEqual(milkPose(opened.page), started);
 });
 
-test('an object the live world shows no pose of keeps its pose in the plan', async () => {
+test('continuing leaves an object the live world shows no pose of where it was', async () => {
   const opened = await runningWithMilk(PlanAction.PERFORM, ({ root }) => byAction(root, PlanAction.ADD_OBJECT)[0].click());
   const other = structuredClone(opened.page.state.objects()[1]);
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
   assert.deepEqual(milkPose(opened.page), STACKED);
   assert.deepEqual(opened.page.state.objects()[1], other);
 });
 
-test('a run that leaves the objects where they were changes nothing', async () => {
+test('a run that leaves the objects where they were offers no continuing', async () => {
   const opened = await runningWithMilk();
   const { root, page, window } = opened;
   byAction(root, PlanAction.SAVE)[0].click();
@@ -3338,6 +3383,19 @@ test('a run that leaves the objects where they were changes nothing', async () =
   await endRun(opened, RunState.FINISHED);
   assert.equal(leavingAsks(window), false);
   assert.equal(message(root), '');
+  assert.equal(continueButton(root).hidden, true);
+});
+
+test('an edit after a simulated run shows the plan\'s objects again', async () => {
+  const opened = await runningWithMilk();
+  const started = structuredClone(milkPose(opened.page));
+  await moveLiveMilk(opened, STACKED);
+  await endRun(opened, RunState.FINISHED);
+  block(opened.root, 'park_arms').click();
+  await settled();
+  assert.equal(opened.scene().shown.live.objects.size, 0);
+  assert.equal(continueButton(opened.root).hidden, true);
+  assert.deepEqual(milkPose(opened.page), started);
 });
 
 test('a staged live scene that ends leaves the plan\'s objects alone', async () => {
@@ -3347,9 +3405,29 @@ test('a staged live scene that ends leaves the plan\'s objects alone', async () 
   byAction(opened.root, PlanAction.STOP)[0].click();
   await settled();
   assert.deepEqual(milkPose(opened.page), started);
+  assert.equal(continueButton(opened.root).hidden, true);
 });
 
-test('objects a run moved invalidate the validation, so the robot run waits for a new one', async () => {
+test('a simulated run that moved objects still asks for a new validation before the robot run, which validates the unchanged plan', async () => {
+  const opened = await runningWithMilk(PlanAction.SIMULATE, async ({ root, page, live }) => {
+    const standing = structuredClone(live.world);
+    standing.captured.objects['key-milk'] = structuredClone(page.state.objects()[0][PlannedObjectKey.POSE]);
+    live.world = standing;
+    validateButton(root).click();
+    await settled();
+  });
+  const started = structuredClone(milkPose(opened.page));
+  await moveLiveMilk(opened, STACKED);
+  await endRun(opened, RunState.FINISHED);
+  // the page's check of the scene stays as strict as before
+  assert.equal(robotRun(opened.root).disabled, true);
+  assert.equal(validationLine(opened.root), 'Scene changed since its validation.');
+  validateButton(opened.root).click();
+  await settled();
+  assert.deepEqual(opened.api.validated.at(-1)[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
+});
+
+test('objects a simulated run moved invalidate the validation once the user continues from them', async () => {
   const opened = await runningWithMilk(PlanAction.SIMULATE, async ({ root, page, live }) => {
     const standing = structuredClone(live.world);
     standing.captured.objects['key-milk'] = structuredClone(page.state.objects()[0][PlannedObjectKey.POSE]);
@@ -3361,11 +3439,13 @@ test('objects a run moved invalidate the validation, so the robot run waits for 
   // nearer than the scene tolerance, so only the kept pose invalidates the validation
   await moveLiveMilk(opened, [planned[0] + SCENE_TOLERANCE / 2, ...planned.slice(1)]);
   await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
   assert.equal(robotRun(opened.root).disabled, true);
   assert.equal(validationLine(opened.root), 'Plan changed since its validation.');
 });
 
-test('after a run on the real robot that moved the objects the page still says the run used the validation', async () => {
+test('after a run on the real robot the plan\'s objects stand where the run left them, and the page says so', async () => {
   const opened = await openPage('', profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL }));
   const { root, page, api, timer } = opened;
   await addMilk(root);
@@ -3380,11 +3460,14 @@ test('after a run on the real robot that moved the objects the page still says t
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.FINISHED);
   assert.deepEqual(milkPose(page), STACKED);
+  assert.equal(message(root), RunResultText.REAL);
+  assert.equal(undoButton(root).title, `Undo: ${PageChange.KEEP_OBJECTS} (Ctrl+Z)`);
+  assert.equal(continueButton(root).hidden, true);
   assert.equal(validationLine(root), VALIDATION_USED);
   assert.equal(robotRun(root).disabled, true);
 });
 
-test('the run view stays after the run kept its objects, counting the run against the plan', async () => {
+test('the run view stays after a simulated run, counting the run against the plan', async () => {
   const opened = await runningWithMilk(PlanAction.SIMULATE);
   const steps = opened.api.runs[0].plan[PlanKey.ROBOTS][0][PlannedRobotKey.STEPS];
   opened.api.status = {
@@ -3393,7 +3476,10 @@ test('the run view stays after the run kept its objects, counting the run agains
   };
   await moveLiveMilk(opened, STACKED);
   await endRun(opened, RunState.FINISHED);
-  assert.deepEqual(milkPose(opened.page), STACKED);
+  assert.equal(runView(opened.root).hidden, false);
+  assert.match(opened.root.innerText, /1 of 1 steps? done/);
+  continueButton(opened.root).click();
+  await settled();
   assert.equal(runView(opened.root).hidden, false);
   assert.match(opened.root.innerText, /1 of 1 steps? done/);
 });
@@ -3544,20 +3630,6 @@ test('a marker dragged in the 3D view is undone in one step, in the live world t
   assert.deepEqual(page.state.object(milk)[PlannedObjectKey.POSE], started);
   assert.deepEqual(live.moves.at(-1), { key: 'key-milk', pose: started, final: true });
   assert.match(undoButton(root).title, /^Undo: Add /);
-});
-
-test('the objects a run left where it ended are taken back in one undo', async () => {
-  const opened = await runningWithMilk();
-  const { root, page } = opened;
-  const started = structuredClone(milkPose(page));
-  await moveLiveMilk(opened, STACKED);
-  await endRun(opened, RunState.FINISHED);
-  assert.equal(undoButton(root).disabled, false);
-  assert.equal(undoButton(root).title, 'Undo: Keep the objects where the run left them (Ctrl+Z)');
-  undoButton(root).click();
-  assert.deepEqual(milkPose(page), started);
-  redoButton(root).click();
-  assert.deepEqual(milkPose(page), STACKED);
 });
 
 test('undo and redo are refused while a run starts or goes', async () => {

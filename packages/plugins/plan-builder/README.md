@@ -175,16 +175,21 @@ cramera
   the viewer holds open. Demos publish on the live publisher's port, or on
   `CRAMERA_PLAN_BUILDER_PORT`.
   While a run goes, the 3D view shows its live world. Once a run of the plan ends,
-  however it ends (finished, failed, stopped, safety-stopped, in simulation or on the
-  real robot), the plan's objects take the poses its live world last showed them at,
-  so the scene keeps the objects where the run left them, and the status says so. An
-  object the live world showed no pose of keeps its pose. The live world does not say
-  which object a gripper holds, so an object still held at the end keeps the pose it
-  had in the gripper; the status reminds of that. The kept poses are a change of the
-  plan like an edit: the plan has unsaved changes and is no longer validated for a run
-  on the robot, while the run view still counts the run against it. A staged live
-  scene runs no plan and leaves the plan's objects alone ("Capture live poses" takes
-  its poses), and a replay in the viewer never changes the plan.
+  however it ends (finished, failed, stopped, safety-stopped), the page notes the
+  poses its live world last showed the objects at. A simulated run leaves the plan's
+  objects where they started, so the same plan runs again: the 3D view shows where the
+  run left them as the run's result ("Where the run left the objects") while the plan
+  stays as the run ran it, and "Continue from here" writes those poses into the plan,
+  a change Undo takes back. A run on the real robot moved the real objects, so the
+  plan's objects take the poses, and the status says so. An object the live world
+  showed no pose of keeps its pose. The live world does not say which object a gripper
+  holds, so an object still held at the end keeps the pose it had in the gripper.
+  Poses taken into the plan are a change of the plan like an edit: the plan has
+  unsaved changes and is no longer validated for a run on the robot, while the run
+  view still counts the run against it. A live object farther from its planned pose
+  than the scene tolerance still marks the scene as changed since the validation. A
+  staged live scene runs no plan and leaves the plan's objects alone ("Capture live
+  poses" takes its poses), and a replay in the viewer never changes the plan.
 - **Validation.** "Validate" posts the plan to the `validate` route, which runs
   `cramera_bridge.plans.validating` as a child process: every step of the selected
   robot is tried one after another in a copy of the twin, kinematically, so nothing

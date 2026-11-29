@@ -217,6 +217,7 @@ export const VALIDATION_USED = 'The last run used this validation; validate agai
  */
 export const PageChange = Object.freeze({
   KEEP_OBJECTS: 'Keep the objects where the run left them',
+  CONTINUE_FROM_RUN: 'Continue from where the run left the objects',
   CAPTURE: 'Capture the live poses',
   SCAN: 'Fill the objects from the scan',
   SYNC: 'Take the objects the robot sees',
@@ -298,6 +299,7 @@ export const TASK_HINT = Object.freeze({
  * `PlanAction` value.
  */
 export const TOOL_TITLES = Object.freeze({
+  [PlanAction.CONTINUE_FROM_RUN]: 'Move the plan\'s objects to where the run left them (Undo takes them back).',
   [PlanAction.CAPTURE]: 'Write the live scene\'s poses into the plan.',
   [PlanAction.FRAME]: 'Fit the plan into the 3D view.',
   [PlanAction.WRITE_DEMO]: 'Save the plan\'s Python script to the demos folder.',
@@ -367,13 +369,35 @@ export function failureMessage(request, error) {
 /**
  * What the 3D view shows, kept in its label's `data-mode`.
  */
-export const ViewMode = Object.freeze({ PLAN: 'plan', SIMULATION: 'simulation', REAL: 'real' });
+export const ViewMode = Object.freeze({ PLAN: 'plan', SIMULATION: 'simulation', REAL: 'real', RESULT: 'result' });
+
+/**
+ * What the 3D view's label says while it shows where a simulated run left the objects.
+ */
+export const RUN_RESULT_VIEW = 'Where the run left the objects';
+
+/**
+ * The button that moves the plan's objects to where a simulated run left them.
+ */
+export const CONTINUE_FROM_RUN = 'Continue from here';
+
+/**
+ * What the page says once a run that moved objects ended: a simulated run leaves the
+ * plan's objects where they started, so the plan runs again as it was; a run on the
+ * real robot moved the real objects, so the plan's objects follow them.
+ */
+export const RunResultText = Object.freeze({
+  SIMULATED: `The plan's objects stay where they started, so the plan can run again; the 3D view shows where the run left them. "${CONTINUE_FROM_RUN}" moves them there.`,
+  REAL: 'The robot moved the objects: the plan\'s objects now stand where the run left them. Undo takes them back.',
+});
 
 /**
  * @param {Object} facts What decides the view:
  * @param {boolean} facts.published Whether a run publishes its world.
  * @param {boolean} [facts.starting] Whether a run goes whose world is not published yet,
  *   as while it builds its world and grounds its plan.
+ * @param {boolean} [facts.result] Whether the view shows where a simulated run that
+ *   ended left the objects.
  * @param {string|null} facts.mode The `RunMode` of the run.
  * @param {boolean} facts.real Whether the robot run mode moves the real robot.
  * @param {boolean} facts.mirroring Whether the robot stands in the posture the real
@@ -382,6 +406,7 @@ export const ViewMode = Object.freeze({ PLAN: 'plan', SIMULATION: 'simulation', 
  *   as its label says.
  */
 export function viewMode(facts) {
+  if (!facts.published && facts.result) return { mode: ViewMode.RESULT, text: RUN_RESULT_VIEW };
   if (!facts.published) {
     if (facts.starting) return { mode: ViewMode.PLAN, text: 'Starting the run…' };
     return { mode: ViewMode.PLAN, text: facts.mirroring ? 'Not running (real)' : 'Not running' };
@@ -748,6 +773,15 @@ export class BuilderPage {
    * @type {Map<string, Array<number>>|null}
    */
   #runObjects = null;
+
+  /**
+   * The poses a simulated run of the plan that ended left its objects at, by identity,
+   * which the 3D view shows as the run's result while the plan stays as the run ran
+   * it, and which "Continue from here" writes into the plan; null when none differs
+   * from the plan's or no such run ended.
+   * @type {Map<string, Array<number>>|null}
+   */
+  #runResult = null;
 
   /**
    * The validation, scan or run start waiting for its answer, or null.
@@ -1602,6 +1636,7 @@ export class BuilderPage {
     this.#progressHidden = false;
     this.#runPlan = JSON.stringify(this.state.document);
     this.#runObjects = null;
+    this.#runResult = null;
     this.#cameraImages = [];
     this.#world = PageWorld.empty();
     this.#attached.clear();
@@ -1899,28 +1934,83 @@ export class BuilderPage {
   }
 
   /**
-   * Once a run of the plan ended, put the plan's objects where its live world last
-   * showed them and say so; an object it showed no pose of keeps its pose. This is a
-   * change of the plan like any other, unsaved and no longer validated, but the run
-   * still counts against it and its validation stays used by the run.
+   * Once a run of the plan ended, however it ended, take where its live world last
+   * showed the objects. A run on the real robot moved the real objects, so the plan's
+   * objects follow them and the page says so; a simulated run leaves the plan as it
+   * ran, so the same plan runs again, and the 3D view shows where the run left them
+   * as its result, from which "Continue from here" continues. An object it showed no
+   * pose of keeps its pose.
    */
   #keepRunObjects() {
     const left = this.#runObjects;
     this.#runObjects = null;
     if (left === null) return;
-    const ran = JSON.stringify(this.state.document);
+    const moved = this.#movedByRun(left);
+    if (moved.size === 0) return;
+    const real = this.#run[RunStatusKey.MODE] === RunMode.ROBOT && this.#robotExecutor() === ExecutorKind.REAL;
+    if (real) {
+      this.#takeRunObjects(moved, PageChange.KEEP_OBJECTS);
+      this.report(RunResultText.REAL);
+      return;
+    }
+    this.#runResult = moved;
+    this.report(RunResultText.SIMULATED);
+    this.render();
+  }
+
+  /**
+   * @param {Map<string, Array<number>>} left Where a run's live world last showed the
+   *   objects, by identity.
+   * @returns {Map<string, Array<number>>} The rounded poses of the plan's objects that
+   *   differ from the plan's, by identity.
+   */
+  #movedByRun(left) {
+    const moved = new Map();
     for (const object of this.state.objects()) {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
       const pose = left.get(identifier)?.map(PlanPose.rounded);
-      if (pose !== undefined && JSON.stringify(pose) !== JSON.stringify(object[PlannedObjectKey.POSE])) this.state.setObjectPose(identifier, pose);
+      if (pose !== undefined && JSON.stringify(pose) !== JSON.stringify(object[PlannedObjectKey.POSE])) moved.set(identifier, pose);
     }
+    return moved;
+  }
+
+  /**
+   * Put the plan's objects where a run left them, as a change of the plan like any
+   * other: unsaved and no longer validated, but the run still counts against it and
+   * its validation stays used by the run.
+   * @param {Map<string, Array<number>>} moved The poses, by identity.
+   * @param {string} label What Undo names the change.
+   */
+  #takeRunObjects(moved, label) {
+    const ran = JSON.stringify(this.state.document);
+    for (const [identifier, pose] of moved) this.state.setObjectPose(identifier, pose);
     const kept = JSON.stringify(this.state.document);
+    this.#runResult = null;
     if (kept === ran) return;
-    this.#remember(ran, PageChange.KEEP_OBJECTS);
+    this.#remember(ran, label);
     // the poses are what the run did, not an edit of the person after it
     if (this.#runPlan === ran) this.#runPlan = kept;
     if (this.#validationUsedBy === ran) this.#validationUsedBy = kept;
     this.render();
+  }
+
+  /**
+   * Continue from where the simulated run that ended last left the objects: the
+   * plan's objects take those poses, which Undo takes back.
+   */
+  #continueFromRun() {
+    if (!this.#runResultShown() || this.lockedByRun() !== null) return;
+    this.#takeRunObjects(this.#runResult, PageChange.CONTINUE_FROM_RUN);
+    this.report('');
+  }
+
+  /**
+   * @returns {boolean} Whether the 3D view shows where the simulated run that ended
+   *   last left the objects: while no world is published and the plan stays as the run
+   *   ran it.
+   */
+  #runResultShown() {
+    return this.#runResult !== null && !this.#world.published && !this.#progressHidden && this.#runPlan === JSON.stringify(this.state.document);
   }
 
   /**
@@ -2226,6 +2316,8 @@ export class BuilderPage {
     showText(parts.log, this.#failureOutput ?? (this.#progressHidden ? '' : state === RunState.STOPPED ? withoutStopTraceback(log) : log));
     parts.stop.disabled = !active || this.#stopping;
     parts.capture.disabled = !this.#world.published;
+    parts.continueRun.hidden = !this.#runResultShown();
+    parts.continueRun.disabled = this.lockedByRun() !== null;
     const blocked = this.#blocked();
     for (const button of [parts.stage, parts.perform, parts.simulate, parts.validate, parts.scan, parts.sync]) button.disabled = blocked !== null;
     const passed = this.#validationPassed();
@@ -2440,8 +2532,10 @@ export class BuilderPage {
     const stale = !this.#world.published && this.#postureStale !== null ? new Set([edited]) : new Set();
     this.#parts.posture.hidden = stale.size === 0;
     showText(this.#parts.posture, stale.size === 0 ? '' : `${this.#postureStale} — the picture may not match the robot.`);
-    this.#scene.show(this.state, { objects: this.#world.objects, robots, postures, colors: this.#perceivedColors(), stale, unseen: unseenInLatestLook(this.state.objects()) }, this.#overlay());
-    const shown = viewMode({ published: this.#world.published, starting: LIVE_STATES.includes(this.#run[RunStatusKey.STATE]), mode: this.#run[RunStatusKey.MODE] ?? null, real: this.#robotExecutor() === ExecutorKind.REAL, mirroring: this.#mirroring });
+    const result = this.#runResultShown();
+    const objects = result ? this.#runResult : this.#world.objects;
+    this.#scene.show(this.state, { objects, robots, postures, colors: this.#perceivedColors(), stale, unseen: unseenInLatestLook(this.state.objects()) }, this.#overlay());
+    const shown = viewMode({ published: this.#world.published, result, starting: LIVE_STATES.includes(this.#run[RunStatusKey.STATE]), mode: this.#run[RunStatusKey.MODE] ?? null, real: this.#robotExecutor() === ExecutorKind.REAL, mirroring: this.#mirroring });
     showText(this.#parts.viewMode, shown.text);
     this.#parts.viewMode.dataset.mode = shown.mode;
   }
@@ -2731,6 +2825,8 @@ export class BuilderPage {
     }
     parts.stop = elements.button('Stop', PlanAction.STOP, () => this.#stop());
     parts.capture = elements.button('Capture live poses', PlanAction.CAPTURE, () => this.#capture());
+    parts.continueRun = elements.button(CONTINUE_FROM_RUN, PlanAction.CONTINUE_FROM_RUN, () => this.#continueFromRun());
+    parts.continueRun.hidden = true;
     // the live scene to capture from is a simulated one, whose poses do not belong in a plan for the real robot
     parts.capture.hidden = onRealRobot;
     parts.safetyMessage = elements.create('strong', 'safety-message');
@@ -2751,6 +2847,7 @@ export class BuilderPage {
     simulatedRow.append(parts.stage, parts.perform, parts.simulate);
     const toolRow = elements.create('div', 'button-row tool-actions');
     toolRow.append(
+      parts.continueRun,
       parts.capture,
       elements.button('Look at the plan', PlanAction.FRAME, () => this.#scene?.frameMarkers()),
       elements.button('Write demo', PlanAction.WRITE_DEMO, () => this.#writeDemo()),

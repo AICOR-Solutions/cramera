@@ -62,6 +62,7 @@ body.builder-page { display: flex; flex-direction: column; height: 100vh; overfl
 .scene-mode { left: 8px; padding: 3px 8px; font-weight: 600; max-width: calc(50% - 16px); }
 .scene-mode[data-mode="simulation"] { color: var(--accent); }
 .scene-mode[data-mode="real"] { color: var(--danger); border-color: var(--danger); }
+.scene-mode[data-mode="result"] { color: var(--accent); border-style: dashed; }
 .scene-legend { right: 8px; max-width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; }
 .scene-legend summary { cursor: pointer; padding: 3px 8px; }
 .scene-legend ul { list-style: none; margin: 0; padding: 0 8px 6px; display: grid; gap: 3px; }

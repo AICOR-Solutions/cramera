@@ -67,6 +67,7 @@ export const PlanAction = Object.freeze({
   DETACH_CONSTRAINT: 'detach-constraint',
   FRAME: 'frame',
   TOGGLE_RUN: 'toggle-run',
+  CONTINUE_FROM_RUN: 'continue-from-run',
   REPLACE_PLAN: 'replace-plan',
   KEEP_PLAN: 'keep-plan',
   SKIP_TO_FLOW: 'skip-to-flow',
