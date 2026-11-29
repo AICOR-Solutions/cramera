@@ -506,6 +506,13 @@ class RunLog:
         for listener in self.listeners:
             listener(entry)
 
+    def note(self, text: str) -> None:
+        """
+        :param text: What the run says beside its events, such as how it grounds its
+            plan; a line of the run log in the run's output, with no event.
+        """
+        print(f"{self.line_prefix} {text}", file=self.stream, flush=True)
+
     def events(self) -> List[RunEvent]:
         """
         :return: The entries written so far as the run view follows them, in order.

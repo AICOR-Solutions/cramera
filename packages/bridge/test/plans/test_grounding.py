@@ -8,6 +8,7 @@ runs with the arm its grounding chose.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import subprocess
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cramera_bridge.plans.run_log import RunLog
 
 from coraplex.exceptions import NothingPerceived, PerceptionSourceDidNotAnswer
 from coraplex.perception import ROBOKUDO_QUERY_ACTION_NAME, WorldPerception
@@ -996,6 +998,34 @@ def test_a_run_says_why_it_grounds_its_plan_afresh(pick_and_place):
     assert "no validation" in unhanded.grounding_not_reused(unhanded.steps())
     assert "real robot" in real.grounding_not_reused(real.steps())
     assert real.validated_steps(real.steps()) is None
+
+
+def test_a_run_says_in_its_output_whether_it_performs_its_validations_grounding(
+    pick_and_place,
+):
+    document = DemoDocument(plan=with_red_cube_at(pick_and_place, *RIGHT_ARM_ONLY))
+    grounding = PlanValidator(ValidationOrder(demo=document)).validate().grounding
+    reusing = PlannedTaskDemo.of_document(document, port=0)
+    reusing.validated_grounding = grounding
+    reusing.run_log = RunLog(stream=io.StringIO())
+    moved = PlannedTaskDemo.of_document(
+        DemoDocument(plan=with_red_cube_at(pick_and_place, 0.56, -1.2)), port=0
+    )
+    moved.validated_grounding = grounding
+    moved.run_log = RunLog(stream=io.StringIO())
+
+    planned_pick_arm(reusing)
+    planned_pick_arm(moved)
+
+    assert "Performing the grounding the plan's validation made." in (
+        reusing.run_log.stream.getvalue()
+    )
+    output = moved.run_log.stream.getvalue()
+    assert (
+        "Grounding the plan afresh: the plan or its environment changed since its "
+        "validation." in output
+    )
+    assert "Grounded the plan in" in output
 
 
 def test_both_simulations_perform_a_validations_grounding():

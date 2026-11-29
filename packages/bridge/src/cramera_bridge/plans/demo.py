@@ -7,7 +7,6 @@ its grounding chose, and the placements measured afterwards.
 from __future__ import annotations
 
 import json
-import logging
 import math
 import time
 from copy import deepcopy
@@ -98,12 +97,6 @@ the step's identity.
 MEASUREMENT_SEPARATOR = "."
 """
 Joins a measurement's name and the step it measures.
-"""
-
-
-logger = logging.getLogger(__name__)
-"""
-Says on the run's output whether the run performs its validation's grounding.
 """
 
 # %% placements
@@ -577,10 +570,10 @@ class PlannedTaskDemo(RobotTaskDemo):
             return [ScheduledStep(step=step, resolved=step) for step in steps]
         validated = self.validated_steps(steps)
         if validated is not None:
-            logger.info("Performing the grounding the plan's validation made.")
+            self.run_log.note("Performing the grounding the plan's validation made.")
             return validated
-        logger.info(
-            "Grounding the plan afresh: %s.", self.grounding_not_reused(steps)
+        self.run_log.note(
+            f"Grounding the plan afresh: {self.grounding_not_reused(steps)}."
         )
         started = time.monotonic()
         grounding = PlanGrounding(
@@ -594,7 +587,7 @@ class PlannedTaskDemo(RobotTaskDemo):
         if self.execution.reported_world() is not None:
             ReportedPosture().apply(grounding.copied_context.world)
         grounded = grounding.ground(steps)
-        logger.info("Grounded the plan in %.1f s.", time.monotonic() - started)
+        self.run_log.note(f"Grounded the plan in {time.monotonic() - started:.1f} s.")
         for grounded_step in grounded:
             if not grounded_step.succeeded:
                 validation = grounded_step.to_step_validation()
