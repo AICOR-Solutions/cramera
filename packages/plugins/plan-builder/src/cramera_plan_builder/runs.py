@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from typing_extensions import IO, List, Optional
+from typing_extensions import IO, List, Optional, Sequence
 
 from cramera.process_sessions import ProcessSession
 from cramera_plan_builder.bridge_processes import SUGGESTION_PREFIX
@@ -915,19 +915,19 @@ class DemoRunner:
         ]
 
     @staticmethod
-    def prepared_program_command(interpreter: str) -> List[str]:
+    def prepared_program_command(
+        interpreter: str, preparations: Sequence[str] = (DEMO_PREPARATION,)
+    ) -> List[str]:
         """
         :param interpreter: The Python interpreter the demos run with.
-        :return: The command of an interpreter prepared ahead with cramera-bridge's
-            preparation of every demo.
+        :param preparations: What the interpreter does ahead of its demo, each as
+            ``module:function``; cramera-bridge's preparation of every demo by default.
+        :return: The command of an interpreter prepared ahead with the preparations.
         """
-        return [
-            interpreter,
-            "-m",
-            PREPARED_DEMO_MODULE,
-            PreparedDemoOption.PREPARE,
-            DEMO_PREPARATION,
-        ]
+        command = [interpreter, "-m", PREPARED_DEMO_MODULE]
+        for preparation in preparations:
+            command.extend((PreparedDemoOption.PREPARE, preparation))
+        return command
 
     def stop(self) -> RunStatus:
         """
@@ -971,6 +971,14 @@ class DemoRunner:
             self.directory.directory,
             OutputLog(self.log_limit),
         )
+
+    def prepare_ahead(self) -> None:
+        """
+        Start an interpreter for the next demo now, as a status poll would, so it is
+        prepared before the plan builder's page first asks.
+        """
+        with self.lock:
+            self.prepare_next_demo()
 
     def end_prepared(self) -> None:
         """

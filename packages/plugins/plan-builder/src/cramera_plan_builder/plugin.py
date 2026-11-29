@@ -12,7 +12,7 @@ from enum import StrEnum
 from importlib.metadata import version
 from pathlib import Path
 
-from typing_extensions import List, Mapping, Optional
+from typing_extensions import List, Mapping, Optional, Tuple
 
 from cramera.plugins import (
     NavigationEntry,
@@ -29,7 +29,7 @@ from cramera_plan_builder.environments import EnvironmentAnnotationCache
 from cramera_plan_builder.goal_editors import GoalEditorLoader, GoalEditorRoutes
 from cramera_plan_builder.mirroring import PostureMirror
 from cramera_plan_builder.routes import PlanBuilderRoutes
-from cramera_plan_builder.runs import DemoRunner
+from cramera_plan_builder.runs import DEMO_PREPARATION, DemoRunner
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.scans import SceneScans
 from cramera_plan_builder.services import PlanBuilderServices
@@ -137,6 +137,12 @@ class PlanBuilderPlugin(ViewerPlugin):
     profile's twin is shown, a request needs one, or :attr:`warm_up_deadline` passed.
     """
 
+    demo_preparations: Tuple[str, ...] = (DEMO_PREPARATION,)
+    """
+    What the demo's interpreter prepared ahead does before its demo comes, each as
+    ``module:function``.
+    """
+
     warm_up_deadline: float = 120.0
     """
     How long, in seconds after the start, the warm-ups wait for the twin at most.
@@ -181,9 +187,12 @@ class PlanBuilderPlugin(ViewerPlugin):
             port=port,
             log_limit=self.limits.maximum_log_bytes,
             template=self.template,
-            prepared_program=DemoRunner.prepared_program_command(demos.interpreter),
+            prepared_program=DemoRunner.prepared_program_command(
+                demos.interpreter, self.demo_preparations
+            ),
             warm_ups=self.warm_ups,
         )
+        self.warm_ups.when_released(runner.prepare_ahead)
         self.routes_built = PlanBuilderRoutes(
             scenes=context.catalog,
             local_scenes=context.locations.local_scenes,
@@ -232,10 +241,12 @@ class PlanBuilderPlugin(ViewerPlugin):
 
     def close(self) -> None:
         """
-        End the posture mirror and the validator started ahead.
+        End the posture mirror, the validator and the demo's interpreter started ahead.
         """
         self.mirror.close()
         self.validations.close()
+        if self.routes_built is not None:
+            self.routes_built.runner.end_prepared()
 
     def web_directory(self) -> Optional[Path]:
         return WEB_DIRECTORY

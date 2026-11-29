@@ -474,6 +474,7 @@ def twin_plugin(
         environment=environment,
         workspace=workspace_loader,
         template=DemoTemplate(DATASET / "templates" / "waiting_demo.py"),
+        demo_preparations=(),
     )
 
 
@@ -823,6 +824,7 @@ def validating_plugin(
         environment=environment,
         workspace=workspace_loader,
         template=DemoTemplate(DATASET / "templates" / "waiting_demo.py"),
+        demo_preparations=(),
         validations=PlanValidations(
             interpreter=str(DATASET / "validating_interpreter.py"),
             modules=CramModules(
@@ -966,6 +968,25 @@ def test_the_warm_ups_start_once_the_scene_s_twin_is_shown(
     publisher.server_close()
 
     assert not released_before_shown
+
+
+def test_the_demo_interpreter_is_prepared_as_the_warm_ups_are_released_and_closed_with_the_viewer(
+    output, workspace_loader, scenes, locations
+):
+    plugin = twin_plugin(output, workspace_loader)
+    application = ViewerApplication(
+        catalog=scenes, locations=locations, plugins=[plugin]
+    )
+    application.router()
+    runner = plugin.routes_built.runner
+    assert runner.prepared is None
+
+    plugin.warm_ups.release()
+    prepared = runner.prepared.process
+    application.close()
+
+    assert prepared.wait(timeout=10) is not None
+    assert runner.prepared is None
 
 
 def test_a_plan_builder_without_a_twin_releases_its_warm_ups_at_once(
