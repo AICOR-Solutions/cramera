@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from importlib.machinery import ModuleSpec
 
@@ -24,6 +26,7 @@ from cramera.locations import DataLocations
 from cramera.plugins import PluginContext
 from cramera.scenes import SceneCatalog, SceneDirectory, SceneSource
 from cramera_plan_builder.bridge_processes import ProcessFile
+from cramera_protocol.live import LiveRoute
 from cramera_plan_builder.constraints import ConstraintCompiler
 from cramera_plan_builder.demos import DEMO_SUFFIX, DemoTemplate
 from cramera_plan_builder.exceptions import (
@@ -872,13 +875,107 @@ def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_first_templa
 ):
     profile_file = DATASET / "profile" / "tracy.json"
     plugin = validating_plugin(output, workspace_loader, profile_file)
-
     serve(plugin)
+
+    plugin.warm_ups.release()
 
     [template] = ConfiguredProfile.of_file(profile_file).templates
     expected = plugin.validations.next_process.waiting.file(ProcessFile.EXPECTED)
     order = ValidationOrder.from_json(json.loads(expected.read_text("utf-8")))
     assert order.demo.plan == template.plan
+
+
+def test_the_validator_started_ahead_waits_while_the_twin_starts(
+    serve, output, workspace_loader
+):
+    plugin = validating_plugin(
+        output, workspace_loader, DATASET / "profile" / "tracy.json"
+    )
+
+    serve(plugin)
+
+    assert not plugin.warm_ups.is_released()
+    assert plugin.validations.next_process.waiting is None
+
+
+def test_the_warm_ups_start_at_the_latest_at_their_deadline(
+    serve, output, workspace_loader
+):
+    plugin = validating_plugin(
+        output, workspace_loader, DATASET / "profile" / "tracy.json"
+    )
+    plugin.warm_up_deadline = 0.1
+
+    serve(plugin)
+    deadline = time.monotonic() + 10
+    while plugin.validations.next_process.waiting is None:
+        assert time.monotonic() < deadline, "the validator was never started ahead"
+        time.sleep(0.05)
+
+    assert plugin.warm_ups.is_released()
+
+
+def test_a_validation_releases_the_warm_ups(serve, output, workspace_loader, plan):
+    plugin = validating_plugin(
+        output, workspace_loader, DATASET / "profile" / "tracy.json"
+    )
+    answer = serve(plugin)
+
+    validate(answer, plan)
+
+    assert plugin.warm_ups.is_released()
+    assert plugin.validations.next_process.waiting is not None
+
+
+class LivePublisherStandIn(BaseHTTPRequestHandler):
+    """
+    Answers the live publisher's information, as a twin's demo does once its world is
+    shown.
+    """
+
+    def do_GET(self) -> None:
+        self.send_response(HTTPStatus.OK if self.path == LiveRoute.INFO else HTTPStatus.NOT_FOUND)
+        self.end_headers()
+
+    def log_message(self, *arguments) -> None:
+        pass
+
+
+def test_the_warm_ups_start_once_the_scene_s_twin_is_shown(
+    serve, output, workspace_loader
+):
+    plugin = twin_plugin(output, workspace_loader)
+    publisher = ThreadingHTTPServer(("127.0.0.1", 0), LivePublisherStandIn)
+    plugin.environment = {
+        **plugin.environment,
+        PlanBuilderVariable.PORT: str(publisher.server_address[1]),
+    }
+    answerer = serve(plugin)
+    assert not plugin.warm_ups.is_released()
+
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    time.sleep(0.5)
+    released_before_shown = plugin.warm_ups.is_released()
+    threading.Thread(target=publisher.serve_forever, daemon=True).start()
+    deadline = time.monotonic() + 10
+    while not plugin.warm_ups.is_released():
+        assert time.monotonic() < deadline, "the warm-ups were never released"
+        time.sleep(0.05)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+    publisher.shutdown()
+    publisher.server_close()
+
+    assert not released_before_shown
+
+
+def test_a_plan_builder_without_a_twin_releases_its_warm_ups_at_once(
+    serve, output, workspace_loader
+):
+    plugin = twin_plugin(output, workspace_loader, profile=False)
+
+    serve(plugin)
+
+    assert plugin.warm_ups.is_released()
 
 
 def test_a_plan_builder_without_a_profile_prepares_no_validator(serve, plugin):
@@ -897,6 +994,7 @@ def test_closing_the_plan_builder_ends_the_validator_it_prepared(
         catalog=scenes, locations=locations, plugins=[plugin]
     )
     application.router()
+    plugin.warm_ups.release()
     waiting = plugin.validations.next_process.waiting.process
 
     application.close()

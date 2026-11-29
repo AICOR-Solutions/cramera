@@ -21,6 +21,7 @@ from cramera_plan_builder.exceptions import (
     SafetyStopNotAcknowledged,
 )
 from cramera_plan_builder.runs import DemoRunner, OutputLog, RunEventLines
+from cramera_plan_builder.warm_ups import WarmUps
 from cramera.process_sessions import ProcessSession
 from cramera_protocol.plan_builder import (
     ArmHaltLine,
@@ -679,6 +680,24 @@ def test_an_idle_runner_prepares_an_interpreter_ahead(prepared_runner):
     prepared_runner.status()
 
     assert prepared_runner.prepared.process.poll() is None
+
+
+def test_no_interpreter_is_prepared_before_the_warm_ups_are_released(tmp_path):
+    warm_ups = WarmUps()
+    runner = runner_of(
+        tmp_path,
+        "finishing_demo.py",
+        prepared_program=[sys.executable, "-m", "cramera_plan_builder.prepared_demo"],
+        warm_ups=warm_ups,
+    )
+
+    runner.status()
+    assert runner.prepared is None
+
+    warm_ups.release()
+    runner.status()
+    assert runner.prepared.process.poll() is None
+    runner.end_prepared()
 
 
 def test_a_demo_runs_in_the_interpreter_prepared_ahead(prepared_runner, demo):

@@ -23,6 +23,7 @@ from cramera.process_sessions import ProcessSession
 from cramera_plan_builder.bridge_processes import SUGGESTION_PREFIX
 from cramera_plan_builder.demos import DemoDirectory, DemoTemplate
 from cramera_plan_builder.prepared_demo import DemoOrder, PreparedDemoOption
+from cramera_plan_builder.warm_ups import WarmUps
 from cramera_plan_builder.exceptions import (
     DemoNotStarted,
     PlanRunning,
@@ -762,6 +763,12 @@ class DemoRunner:
     when the demo starts.
     """
 
+    warm_ups: WarmUps = field(default_factory=WarmUps.released_now)
+    """
+    Holds back the interpreter prepared ahead until the twin is shown or a request
+    needs one; released at once by default.
+    """
+
     prepared: Optional[PreparedProcess] = field(default=None, init=False)
     """
     The interpreter prepared for the next demo, None while there is none.
@@ -945,10 +952,13 @@ class DemoRunner:
     def prepare_next_demo(self) -> None:
         """
         Start an interpreter for the next demo while none is prepared and no demo runs
-        but a staged scene, so its preparation takes nothing from a run; the caller
+        but a staged scene, so its preparation takes nothing from a run, and once the
+        warm-ups are released, so it takes nothing from showing the twin; the caller
         holds :attr:`lock`.
         """
         if self.prepared_program is None or self.prepared is not None:
+            return
+        if not self.warm_ups.is_released():
             return
         if (
             self.current is not None

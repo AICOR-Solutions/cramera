@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -41,6 +43,7 @@ from cramera_plan_builder.scans import SceneScans
 from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
+from cramera_plan_builder.warm_ups import WarmUps
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
 from cramera_protocol.detection import ScanRequest
 from cramera_protocol.grounding import PlanDiagnostics
@@ -65,6 +68,7 @@ from cramera_protocol.plan_builder import (
     UrdfFolderParameter,
     EnvironmentAnnotationsParameter,
 )
+from cramera_protocol.live import LiveRoute
 from cramera_protocol.reach import ReachRequest, ReachRequestKey
 from cramera_protocol.robot_profile import (
     ExecutorKind,
@@ -83,6 +87,12 @@ from cramera_protocol.validation import (
 )
 
 logger = logging.getLogger(__name__)
+
+TWIN_PROBE_TIMEOUT = 1.0
+"""
+How long, in seconds, the plan builder waits for the staged twin's publisher to answer
+whether it is up.
+"""
 
 # %% request bodies
 
@@ -222,6 +232,12 @@ class PlanBuilderRoutes:
     reaches: RobotReaches = field(default_factory=RobotReaches)
     """
     Measures what robot models reach.
+    """
+
+    warm_ups: WarmUps = field(default_factory=WarmUps.released_now)
+    """
+    Holds back the processes started ahead while the twin starts; a request that needs
+    one releases them.
     """
 
     mirror: PostureMirror = field(default_factory=PostureMirror)
@@ -571,6 +587,7 @@ class PlanBuilderRoutes:
             needs a new validation, unless the robot's check refused the run before
             anything moved.
         """
+        self.warm_ups.release()
         run = RunRequest.from_json(self.body(request))
         demo = self.runnable(run.plan)
         if run.mode.needs_validation and not self.gate.admits(demo.plan):
@@ -662,6 +679,29 @@ class PlanBuilderRoutes:
             SceneStaging(live_url=self.live_url, run=self.with_validation_held(status))
         )
 
+    def twin_shown(self) -> bool:
+        """
+        :return: Whether a staged world runs and its live publisher answers, as it does
+            once the world is built and shown.
+        """
+        current = self.runner.current
+        if (
+            current is None
+            or current.mode is not RunMode.STAGE
+            or current.process.poll() is not None
+        ):
+            return False
+        # A publisher that does not answer yet is still building its world; the
+        # warm-ups wait, and say on the console when and why they start.
+        try:
+            with urllib.request.urlopen(
+                f"{self.live_url}{LiveRoute.INFO}", timeout=TWIN_PROBE_TIMEOUT
+            ):
+                return True
+        except (urllib.error.URLError, OSError) as error:
+            logger.debug("the staged twin's publisher does not answer yet: %s", error)
+            return False
+
     # %% scans
 
     def answer_scan(self, request: Request) -> Response:
@@ -678,6 +718,7 @@ class PlanBuilderRoutes:
             the demo started last.
         :raises RunRecordSaving: While the demo started last saves its run's record.
         """
+        self.warm_ups.release()
         before = self.runner.refuse_to_validate(RefusedRequest.SCAN)
         scan = ScanRequest.from_json(self.body(request))
         plan = self.translated(scan.plan)
@@ -708,6 +749,7 @@ class PlanBuilderRoutes:
         :raises ValidationCancelled: When the validation was cancelled before it ended;
             the gate stays as it was.
         """
+        self.warm_ups.release()
         before = self.runner.refuse_to_validate()
         demo = self.runnable(ValidationRequest.from_json(self.body(request)).plan)
         report = self.report_unoffered_skills(demo.plan) or self.validations.validate(
@@ -796,6 +838,7 @@ class PlanBuilderRoutes:
         :return: The :class:`RobotReach` of the robot model.
         :raises UnsupportedByCatalog: When the catalog offers no such robot model.
         """
+        self.warm_ups.release()
         reach = ReachRequest.from_json(self.body(request))
         offered = [robot.name for robot in self.workspace.workspace().robots()]
         if reach.robot not in offered:

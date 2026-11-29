@@ -36,6 +36,7 @@ from cramera_plan_builder.services import PlanBuilderServices
 from cramera_plan_builder.storage import PlanBuilderStorage
 from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.validations import PlanValidations
+from cramera_plan_builder.warm_ups import WarmUps
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
 from cramera_protocol.live import LIVE_HOST, LIVE_PORT
 from cramera_protocol.plan_builder import (
@@ -130,6 +131,22 @@ class PlanBuilderPlugin(ViewerPlugin):
     Finds the installed goal editors.
     """
 
+    warm_ups: WarmUps = field(default_factory=WarmUps)
+    """
+    Holds back the validator and the demo's interpreter started ahead until the
+    profile's twin is shown, a request needs one, or :attr:`warm_up_deadline` passed.
+    """
+
+    warm_up_deadline: float = 120.0
+    """
+    How long, in seconds after the start, the warm-ups wait for the twin at most.
+    """
+
+    routes_built: Optional[PlanBuilderRoutes] = field(default=None, init=False)
+    """
+    The routes built last, whose staged twin the warm-ups wait for.
+    """
+
     def name(self) -> str:
         return PlanBuilderName.PLUGIN
 
@@ -165,8 +182,9 @@ class PlanBuilderPlugin(ViewerPlugin):
             log_limit=self.limits.maximum_log_bytes,
             template=self.template,
             prepared_program=DemoRunner.prepared_program_command(demos.interpreter),
+            warm_ups=self.warm_ups,
         )
-        return PlanBuilderRoutes(
+        self.routes_built = PlanBuilderRoutes(
             scenes=context.catalog,
             local_scenes=context.locations.local_scenes,
             workspace=self.workspace,
@@ -187,7 +205,9 @@ class PlanBuilderPlugin(ViewerPlugin):
             validations=self.validations,
             reaches=self.reaches,
             mirror=self.mirror,
-        ).declarations() + GoalEditorRoutes(
+            warm_ups=self.warm_ups,
+        )
+        return self.routes_built.declarations() + GoalEditorRoutes(
             editors=self.goal_editors.load(),
             services=PlanBuilderServices.of(context, self.environment),
         ).declarations()
@@ -196,12 +216,19 @@ class PlanBuilderPlugin(ViewerPlugin):
         """
         Read the CRAM workspace in the background, so the first catalog request does not
         wait for CRAM's import; with a robot profile, start the validator of the first
-        validation ahead, expecting the profile's first template.
+        validation ahead, expecting the profile's first template, once the warm-ups are
+        released: once the profile's twin is shown, a request needs one, or at the
+        deadline. Without a twin to show they are released at once.
         """
         self.workspace.preload()
         profile = ConfiguredProfile.of_environment(self.environment)
         if profile.profile is not None:
-            self.validations.prepare(profile.expected_validation_order())
+            expected = profile.expected_validation_order()
+            self.warm_ups.when_released(lambda: self.validations.prepare(expected))
+        if profile.twin() is None or self.routes_built is None:
+            self.warm_ups.release()
+            return
+        self.warm_ups.release_when(self.routes_built.twin_shown, self.warm_up_deadline)
 
     def close(self) -> None:
         """
