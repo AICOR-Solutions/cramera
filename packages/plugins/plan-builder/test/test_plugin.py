@@ -449,12 +449,20 @@ def test_a_run_is_started_and_stopped(serve, output, workspace_loader, plan):
     assert RunStatus.from_json(json.loads(get(PlanBuilderRoute.RUN).body)) == stopped
 
 
-def twin_plugin(output, workspace_loader, profile: bool = True) -> PlanBuilderPlugin:
+def twin_plugin(
+    output,
+    workspace_loader,
+    profile: bool = True,
+    connection: RobotConnection = RobotConnection.SIMULATED,
+) -> PlanBuilderPlugin:
     """
-    :return: A plan builder of Tracy's test profile, or of none, whose demos wait
-        until they are stopped.
+    :return: A plan builder of Tracy's test profile, or of none, attached to the robot
+        as `connection` says, whose demos wait until they are stopped.
     """
-    environment = {PlanBuilderVariable.OUTPUT: str(output)}
+    environment = {
+        PlanBuilderVariable.OUTPUT: str(output),
+        RobotProfileVariable.CONNECTION: connection,
+    }
     if profile:
         environment[RobotProfileVariable.PROFILE] = str(
             DATASET / "profile" / "tracy.json"
@@ -505,6 +513,60 @@ def test_showing_the_scene_leaves_a_running_demo_running(
     staging = SceneStaging.from_json(json.loads(answer.body))
     assert staging.run.path == started.path
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+
+def test_the_scene_s_twin_in_a_simulation_is_said_to_be_a_simulated_twin(
+    serve, output, workspace_loader
+):
+    answerer = serve(twin_plugin(output, workspace_loader))
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    staging = SceneStaging.from_json(json.loads(answer.body))
+    polled = run_status(answerer)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+    assert staging.run.simulated_twin is True
+    assert polled.state is RunState.RUNNING and polled.simulated_twin is True
+
+
+def test_a_staged_scene_on_the_real_robot_is_no_simulated_twin(
+    serve, output, workspace_loader
+):
+    answerer = serve(
+        twin_plugin(output, workspace_loader, connection=RobotConnection.REAL)
+    )
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    staging = SceneStaging.from_json(json.loads(answer.body))
+    polled = run_status(answerer)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+    assert staging.run.mode is RunMode.STAGE
+    assert staging.run.simulated_twin is False
+    assert polled.simulated_twin is False
+
+
+def test_a_simulated_plan_run_is_no_simulated_twin(
+    serve, output, workspace_loader, plan
+):
+    answerer = serve(twin_plugin(output, workspace_loader))
+    started = RunStatus.from_json(
+        json.loads(
+            send(
+                answerer,
+                HttpMethod.POST,
+                PlanBuilderRoute.RUN,
+                json.dumps(
+                    RunRequest(
+                        plan=plan, mode=RunMode.PERFORM, override_validation=True
+                    ).to_json()
+                ).encode(),
+            ).body
+        )
+    )
+    polled = run_status(answerer)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+
+    assert started.state is RunState.RUNNING and started.mode is RunMode.PERFORM
+    assert started.simulated_twin is False and polled.simulated_twin is False
 
 
 def test_without_a_profile_there_is_no_scene_to_show(serve, output, workspace_loader):

@@ -3924,6 +3924,11 @@ class RunStatusKey(StrEnum):
     Whether the plan builder holds a passed validation a run may start with.
     """
 
+    SIMULATED_TWIN = "simulatedTwin"
+    """
+    Whether the demo only stages the deployment's twin in a simulation.
+    """
+
 
 @dataclass(kw_only=True)
 class RunStatus(JsonDocument):
@@ -3984,6 +3989,18 @@ class RunStatus(JsonDocument):
     Whether the plan builder holds a passed validation a run needing one may start
     with, which it keeps in memory only, so a restart loses it; None where the status
     does not say, as the demo process's own does not.
+    """
+
+    simulated_twin: Optional[bool] = document_field(
+        RunStatusKey.SIMULATED_TWIN, default=None
+    )
+    """
+    Whether the demo only stages a world, in a deployment that is not attached to the
+    real robot: it moves nothing, simulated or real, and was not started as a run of a
+    plan, so leaving the site or closing the application may end it. False for every
+    run of a plan, and for a staged world while attached to the real robot, where a
+    staged world may be what drives it; None where the status does not say, as the demo
+    process's own does not.
     """
 
 

@@ -57,6 +57,7 @@ from cramera_protocol.plan_builder import (
     PlanList,
     PlanRecord,
     RobotModel,
+    RunMode,
     RunRequest,
     RunStatus,
     SavedNames,
@@ -69,6 +70,7 @@ from cramera_protocol.robot_profile import (
     ExecutorKind,
     GraspClosingAxis,
     PerceptionSettings,
+    RobotConnection,
     RobotProfileVariable,
 )
 from cramera_protocol.validation import (
@@ -605,9 +607,15 @@ class PlanBuilderRoutes:
         :param status: The state of the demo started last.
         :return: The state, saying whether the gate holds a passed validation, which
             the page compares with its own, as a restart of the plan builder empties
-            the gate.
+            the gate, and whether the demo only stages the twin in a simulation, which
+            an application around the plan builder may let end with leaving the site.
         """
-        return replace(status, validation_held=self.gate.holds_validation())
+        return replace(
+            status,
+            validation_held=self.gate.holds_validation(),
+            simulated_twin=status.mode is RunMode.STAGE
+            and self.profile.connection is not RobotConnection.REAL,
+        )
 
     def answer_posture(self, request: Request) -> Response:
         """
