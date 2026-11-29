@@ -90,25 +90,23 @@ The name of the node a perceiving execution's plans reach RoboKudo through.
 @dataclass(frozen=True)
 class StartingPosture:
     """
-    The posture the arms and necks of every robot of a world start a run in.
+    The posture the arms of every robot of a world start a run in; necks keep their
+    default pose, so a head turns only when the plan turns it.
     """
 
     posture: StaticJointState = StaticJointState.PARK
     """
-    The posture, applied to every arm and neck that has one, so a robot starts with its
-    head where parking its arms puts it and its camera sees what a Detect step after
-    the park sees.
+    The posture, applied to every arm that has one.
     """
 
     def apply(self, world: World) -> None:
         """
-        :param world: The world before the run starts, its arms and necks put in
-            :attr:`posture`.
+        :param world: The world before the run starts, its arms put in :attr:`posture`.
         """
         for robot in world.get_semantic_annotations_by_type(AbstractRobot):
-            for part in [*robot.all_arms, *robot.all_necks]:
-                if part.has_joint_state_of_type(self.posture):
-                    part.get_joint_state_by_type(self.posture).apply_to(world)
+            for arm in robot.all_arms:
+                if arm.has_joint_state_of_type(self.posture):
+                    arm.get_joint_state_by_type(self.posture).apply_to(world)
         world.notify_state_change()
 
 

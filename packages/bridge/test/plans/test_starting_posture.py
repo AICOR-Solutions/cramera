@@ -1,7 +1,7 @@
 """
-The posture a plan's robot starts in: its arms and its neck parked, so its camera sees
-what it sees after a park, in every world built for the plan, the world a validation
-renders its camera from included.
+The posture a plan's robot starts in: its arms parked, its neck in its default pose,
+whatever park the neck declares, so the head turns only when the plan turns it (a
+LookAt step, or a step that looks where it operates).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ Where the neck parks the PR2's head pan joint in this test, away from its zero.
 """
 
 
-def test_a_robot_starts_with_its_neck_parked(monkeypatch):
+def test_a_robot_starts_with_its_neck_in_its_default_pose(monkeypatch):
     original = PR2Neck.setup_joint_states
 
     def declaring_a_parked_state(neck: PR2Neck) -> list[JointState]:
@@ -56,4 +56,4 @@ def test_a_robot_starts_with_its_neck_parked(monkeypatch):
         for robot in world.get_semantic_annotations_by_type(AbstractRobot)
         for neck in robot.all_necks
     ]
-    assert heads == pytest.approx([PARKED_HEAD_PAN, PARKED_HEAD_PAN])
+    assert heads == pytest.approx([0.0, 0.0])
