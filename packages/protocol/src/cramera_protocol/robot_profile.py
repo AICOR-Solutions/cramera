@@ -213,6 +213,11 @@ class SkillKey(StrEnum):
     What the skill does, in a sentence.
     """
 
+    NOT_CHECKED_IN_SIMULATION = "notCheckedInSimulation"
+    """
+    What a simulated run of the skill does not check, in a sentence.
+    """
+
 
 @dataclass(kw_only=True)
 class Skill(JsonDocument):
@@ -256,6 +261,15 @@ class Skill(JsonDocument):
     documentation: str = document_field(SkillKey.DOCUMENTATION, default="")
     """
     What the skill does, shown with its palette entry.
+    """
+
+    not_checked_in_simulation: str = document_field(
+        SkillKey.NOT_CHECKED_IN_SIMULATION, default=""
+    )
+    """
+    What neither a validation nor a simulated run of the skill checks, such as a contact
+    force no simulation measures, shown on each of its steps; empty when they check
+    everything the skill relies on.
     """
 
 

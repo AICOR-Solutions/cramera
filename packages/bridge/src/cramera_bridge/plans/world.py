@@ -1,6 +1,7 @@
 """
 The world a plan runs in: its environment, an empty floor when it names none, and the
-free objects it places, each a mesh or a library model's URDF.
+free objects it places, each a mesh or a library model's URDF, annotated by how it is
+grasped or by the annotation its library's collection names.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing_extensions import Dict, List, Type
 
 from cramera_bridge.scenes.bundle_world import ColorText, PoseText
 from cramera_bridge.scenes.environment import SceneEnvironment
+from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.plans.objects import ObjectGrasp, ObjectLibraries
 from cramera_bridge.plans.workspace import cram_object_directory
@@ -29,7 +31,7 @@ from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import NoGraspGeometry
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
 from semantic_digital_twin.specifications.connections import (
     Connection6DoFSpecification,
 )
@@ -204,10 +206,16 @@ class PlannedObjects:
     The axis of an object taken from above the robot profile's hand closes along.
     """
 
+    annotations: ContributedAnnotations = field(default_factory=ContributedAnnotations)
+    """
+    The object annotations a library's collection may name for its models.
+    """
+
     def spawn(self, world: World) -> Dict[str, Body]:
         """
         :param world: The world receiving the objects at their start poses, below its
-            root, each annotated as graspable as its model is taken hold of.
+            root, each annotated as its library's collection names, else as graspable as
+            its model is taken hold of.
         :return: Each object's body, a library model's root link, by its identity.
         """
         bodies = {
@@ -216,12 +224,39 @@ class PlannedObjects:
         }
         with world.modify_world():
             for planned in self.objects:
-                graspable_type = GRASPABLE_TYPES[self.libraries.grasp_of(planned.model)]
-                graspable = graspable_type(root=bodies[planned.identifier])
-                if isinstance(graspable, PlannedGraspableFromAbove):
-                    graspable.closing_axis = self.grasp_closing_axis
-                world.add_semantic_annotation(graspable)
+                world.add_semantic_annotation(
+                    self.annotation(planned=planned, body=bodies[planned.identifier])
+                )
         return bodies
+
+    def annotation(self, *, planned: PlannedObject, body: Body) -> HasRootBody:
+        """
+        :param planned: An object of the plan.
+        :param body: Its body.
+        :return: A new annotation of the body: the one its library's collection names,
+            else the graspable one of how its model is taken hold of.
+        """
+        contributed = self.libraries.contributed_annotation(model=planned.model)
+        if contributed is not None:
+            return self.annotations.named(contributed)(root=body)
+        graspable = GRASPABLE_TYPES[self.libraries.grasp_of(planned.model)](root=body)
+        if isinstance(graspable, PlannedGraspableFromAbove):
+            graspable.closing_axis = self.grasp_closing_axis
+        return graspable
+
+    @staticmethod
+    def object_annotation(*, body: Body) -> HasRootBody:
+        """
+        :param body: The body of an object a plan placed or a detection found.
+        :return: The one annotation of the object, which :meth:`spawn` or the detection
+            gave it.
+        """
+        (annotation,) = [
+            annotation
+            for annotation in body._world.get_semantic_annotations_by_type(HasRootBody)
+            if annotation.root is body
+        ]
+        return annotation
 
     def spawn_one(self, world: World, planned: PlannedObject) -> Body:
         """

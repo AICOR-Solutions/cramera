@@ -80,6 +80,12 @@ def cram_and_example() -> Registry:
                 "walker_s2",
                 "example_robots.walker_s2:WalkerS2",
             ),
+            declared(
+                "example-robots",
+                RegistryGroup.ANNOTATIONS,
+                "canister",
+                "example_robots.objects:Canister",
+            ),
         ]
     )
 
@@ -115,6 +121,16 @@ def test_robots_and_actions_resolve_by_their_namespaced_identifiers():
     assert walker.distribution == "example-robots"
     pick_up = registry.resolve(IdKind.ACTION, "cram.pick_up")
     assert pick_up.identifier == RegistryId("cram", "pick_up")
+
+
+def test_an_annotation_a_package_contributes_resolves_by_its_identifier():
+    registry = cram_and_example()
+    canister = registry.resolve(IdKind.ANNOTATION, "example.canister")
+    assert canister.kind is IdKind.ANNOTATION
+    assert canister.path == "example_robots.objects.Canister"
+    assert [str(entry.identifier) for entry in registry.entries(IdKind.ANNOTATION)] == [
+        "example.canister"
+    ]
 
 
 def test_the_identifiers_saved_today_keep_resolving():

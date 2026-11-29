@@ -33,10 +33,11 @@ from cramera_bridge.plans.placing import PlacingTargets
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.surfaces import SurfaceTargets
-from cramera_bridge.plans.world import OBJECT_TYPE_ANNOTATIONS, PlannedGraspable
+from cramera_bridge.plans.world import OBJECT_TYPE_ANNOTATIONS, PlannedObjects
 from cramera_bridge.exceptions import (
     AnnotationNotInWorld,
     ObjectNotGraspable,
+    ObjectOfAnotherKind,
     PlaceTaken,
     PlacementNotFound,
 )
@@ -52,7 +53,7 @@ from cramera_protocol.plan_builder import (
 )
 from krrood.entity_query_language.factories import a
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
 from krrood_spatial_math.spatial_types import Pose, Pose2D
 from semantic_digital_twin.world_description.world_entity import (
@@ -248,20 +249,31 @@ class StepArguments:
 
     def body(
         self, offered: ActionField, value: str
-    ) -> Body | IsGraspable | GraspCandidate:
+    ) -> Body | HasRootBody | GraspCandidate:
         """
         :param offered: A field taking an object of the plan.
         :param value: An object's identity.
         :return: The object as the field's type takes it: its body, its annotation, or
             the grasp of it closest to the robot.
+        :raises ObjectNotGraspable: When the field takes a graspable object or its
+            grasp, and the object is not graspable.
+        :raises ObjectOfAnotherKind: When the field takes an annotation the object does
+            not carry.
         """
         body = self.bodies[value]
         field_type = self.action.field_types[offered.name]
+        if issubclass(field_type, Body):
+            return body
+        annotation = PlannedObjects.object_annotation(body=body)
         if field_type is GraspCandidate:
-            return self.grasp(value, PlannedGraspable.of(body))
-        if field_type is IsGraspable:
-            return PlannedGraspable.of(body)
-        return body
+            if not isinstance(annotation, IsGraspable):
+                raise ObjectNotGraspable(value)
+            return self.grasp(value, annotation)
+        if field_type is IsGraspable and not isinstance(annotation, IsGraspable):
+            raise ObjectNotGraspable(value)
+        if not isinstance(annotation, field_type):
+            raise ObjectOfAnotherKind(identifier=value, expected=field_type.__name__)
+        return annotation
 
     def annotation(self, offered: ActionField, value: str) -> SemanticAnnotation:
         """

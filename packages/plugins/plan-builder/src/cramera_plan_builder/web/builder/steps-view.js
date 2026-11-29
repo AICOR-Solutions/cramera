@@ -242,6 +242,7 @@ const ViewClass = Object.freeze({
   PROBLEM: 'step-problem',
   VALIDATION: 'step-validation',
   VALIDATION_DETAIL: 'step-validation-detail',
+  SIMULATION_NOTE: 'step-simulation-note',
   IMAGES: 'step-images',
   DERIVED: 'derived',
   CHIPS: 'chips',
@@ -467,6 +468,9 @@ export class StepsView {
     );
     view.head.append(controls);
     for (const problem of this.#editor.state.problems(step)) card.append(elements.create('p', ViewClass.PROBLEM, problem));
+    // what no simulation can check is said on the step itself, not left to a tooltip
+    const unchecked = this.#editor.state.curatedSkill(step)?.[SkillKey.NOT_CHECKED_IN_SIMULATION];
+    if (unchecked) card.append(elements.create('p', ViewClass.SIMULATION_NOTE, `Not checked in simulation: ${unchecked}`));
     if (validation) {
       card.dataset.validation = validation[StepValidationKey.VERDICT];
       const line = elements.create('p', ViewClass.VALIDATION, validationText(validation));

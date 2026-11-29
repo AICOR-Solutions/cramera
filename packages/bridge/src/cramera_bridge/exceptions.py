@@ -1431,3 +1431,26 @@ class RealRunTerminated(DemoError):
 
     def message(self) -> str:
         return "The real run was stopped; the robot is halted."
+
+
+@dataclass(kw_only=True)
+class ObjectOfAnotherKind(PlanError):
+    """
+    A step naming an object of the plan for a field that takes another kind of object.
+    """
+
+    identifier: str
+    """
+    The object's identity.
+    """
+
+    expected: str
+    """
+    The name of the annotation class the field takes.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.UNPROCESSABLE_ENTITY
+
+    def message(self) -> str:
+        return f"{self.identifier!r} is no {self.expected}."

@@ -9,6 +9,7 @@ import io
 import json
 import math
 import signal
+from dataclasses import replace
 
 import pytest
 
@@ -31,13 +32,22 @@ from cramera_bridge.plans.demo import (
     PLACEMENT_TOLERANCE,
     PlannedTaskDemo,
 )
-from cramera_bridge.plans.steps import StepActions
+from cramera_bridge.plans.actions import (
+    ActionDiscovery,
+    ActionModules,
+    DiscoveredAction,
+)
+from cramera_bridge.plans.steps import StepActions, StepArguments
 from cramera_bridge.plans.run_log import RunLog
 from cramera_bridge.robot_task import TaskCommand
 from cramera_bridge.plans.surfaces import SurfaceTargets
 from cramera_bridge.plans.world import PlannedGraspable
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
-from cramera_bridge.exceptions import AnnotationNotInWorld, SurfaceNotInWorld
+from cramera_bridge.exceptions import (
+    AnnotationNotInWorld,
+    ObjectOfAnotherKind,
+    SurfaceNotInWorld,
+)
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.plan_builder import (
@@ -64,7 +74,10 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 )
 from semantic_digital_twin.world_description.geometry import Scale
 
+from ..dataset import mimic_actions
 from ..dataset.bundles import DATASET
+from ..dataset.registered_parts import Tray
+from .test_actions import registry_contributing_a_tray
 
 PLANS = DATASET / "plans"
 """
@@ -402,3 +415,47 @@ def test_preparing_a_run_ahead_indexes_the_workspace_classes_it_is_published_wit
     PlanDemoCommand.prepare()
 
     assert WorkspaceClassIndex.installed.cache_info().currsize == 1
+
+
+# %% objects carrying an annotation a package contributes
+
+
+@pytest.fixture
+def fill_tray() -> DiscoveredAction:
+    """
+    :return: The action of the package ``acme`` filling its tray.
+    """
+    discovered = ActionDiscovery(
+        modules=ActionModules(
+            package=mimic_actions, registry=registry_contributing_a_tray()
+        )
+    ).discover()
+    return next(
+        action
+        for action in discovered.actions
+        if action.action_class.__name__ == "FillTrayAction"
+    )
+
+
+def test_a_field_taking_a_contributed_annotation_gets_the_objects_annotation(
+    demo, built, fill_tray
+):
+    world, context = built
+    tray_body = BodySpecification.box(
+        "tray", Scale(0.2, 0.3, 0.05), connection_specification=None
+    ).spawn(world, parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(3, 0, 0))
+    with world.modify_world():
+        tray = Tray(root=tray_body)
+        world.add_semantic_annotation(tray)
+    bodies = {**demo.bodies, "tray": tray_body}
+    filling = PlanStep(identifier="step_9", action="FillTrayAction", values={})
+    arguments = StepArguments(
+        context=context,
+        bodies=bodies,
+        action=fill_tray,
+        step=replace(filling, values={"tray": "tray"}),
+    )
+    assert arguments.arguments()["tray"] is tray
+    wrong = replace(arguments, step=replace(filling, values={"tray": "milk"}))
+    with pytest.raises(ObjectOfAnotherKind):
+        wrong.arguments()

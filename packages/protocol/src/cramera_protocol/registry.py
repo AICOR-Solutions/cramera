@@ -1,14 +1,15 @@
 """
-The registry of namespaced identifiers: the robots, actions and action fields installed
-packages contribute through entry points.
+The registry of namespaced identifiers: the robots, actions, action fields and object
+annotations installed packages contribute through entry points.
 
 A package declares its namespace once, in the entry-point group
-:attr:`RegistryGroup.NAMESPACES`, and its robots and actions in
-:attr:`RegistryGroup.ROBOTS` and :attr:`RegistryGroup.ACTIONS`: the entry point's name
-is the identifier's name inside the namespace, its value the class (``module:Class``). The
-registry is read from the packages' metadata alone; it never loads an entry point, so
-building it imports no module of the declaring packages. Loading the class behind an
-identifier is the job of the package that runs it, such as the bridge.
+:attr:`RegistryGroup.NAMESPACES`, and its robots, actions and object annotations in
+:attr:`RegistryGroup.ROBOTS`, :attr:`RegistryGroup.ACTIONS` and
+:attr:`RegistryGroup.ANNOTATIONS`: the entry point's name is the identifier's name
+inside the namespace, its value the class (``module:Class``). The registry is read from
+the packages' metadata alone; it never loads an entry point, so building it imports no
+module of the declaring packages. Loading the class behind an identifier is the job of
+the package that runs it, such as the bridge.
 
 Identifiers are ``<namespace>.<name>``, such as ``example.walker_s2``. Those of the
 default namespace :attr:`RegistryNamespace.DEFAULT` may be written without it, so the
@@ -61,6 +62,13 @@ class RegistryGroup(StrEnum):
     value its action class, ``module:Class``.
     """
 
+    ANNOTATIONS = "cramera.annotations"
+    """
+    The package's object annotations, which a library model's objects carry: the name is
+    the annotation's name in the namespace, the value its semantic annotation class,
+    ``module:Class``.
+    """
+
     ACTION_FIELDS = "cramera.action_fields"
     """
     The fields of the package's actions whose identifier differs from the class's
@@ -100,6 +108,11 @@ class IdKind(StrEnum):
     ACTION = "action"
     """
     An action, the skill a plan step performs.
+    """
+
+    ANNOTATION = "annotation"
+    """
+    An object annotation, the kind of object a library model is.
     """
 
 
@@ -306,15 +319,16 @@ class Registry:
         for declaration in declarations:
             if declaration.group == RegistryGroup.NAMESPACES:
                 registry.claim(declaration.name, declaration.distribution, owned)
+        kinds = {
+            RegistryGroup.ROBOTS.value: IdKind.ROBOT,
+            RegistryGroup.ACTIONS.value: IdKind.ACTION,
+            RegistryGroup.ANNOTATIONS.value: IdKind.ANNOTATION,
+        }
         for declaration in declarations:
-            if declaration.group not in (RegistryGroup.ROBOTS, RegistryGroup.ACTIONS):
+            kind = kinds.get(declaration.group)
+            if kind is None:
                 continue
             namespace = registry.namespace_of(declaration.distribution, owned)
-            kind = (
-                IdKind.ROBOT
-                if declaration.group == RegistryGroup.ROBOTS
-                else IdKind.ACTION
-            )
             identifier = RegistryId(namespace, declaration.name)
             if (kind, identifier) in registry.declared:
                 raise DuplicateRegistryId(kind, str(identifier))

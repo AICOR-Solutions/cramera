@@ -345,6 +345,14 @@ class ObjectLibraries:
         grasp = self.entry_value(identifier, CollectionKey.GRASP)
         return ObjectGrasp.ANY_SIDE if grasp is None else ObjectGrasp(grasp)
 
+    def contributed_annotation(self, *, model: str) -> str | None:
+        """
+        :param model: An object model's identifier.
+        :return: The registry identifier of the annotation the model's objects carry,
+            as its library's collection names it, or None when it names none.
+        """
+        return self.entry_value(model, CollectionKey.ANNOTATION)
+
     def color_of(self, identifier: str) -> Optional[str]:
         """
         :param identifier: An object model's identifier.

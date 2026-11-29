@@ -5,10 +5,15 @@ as free, graspable objects, and offered in the workspace's catalog.
 
 from __future__ import annotations
 
+import json
+import shutil
+
 import pytest
 
 from cramera_bridge.geometry import NumericPose
+from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.objects import ObjectLibraries, ObjectLibrary
+from cramera_bridge.plans.step_run import StepRun
 from cramera_bridge.plans.workspace import PlanWorkspace
 from cramera_bridge.plans.world import (
     PlannedGraspable,
@@ -16,6 +21,7 @@ from cramera_bridge.plans.world import (
     PlannedObjects,
 )
 from cramera_protocol.geometry import Pose
+from cramera_protocol.object_library import CollectionKey
 from cramera_protocol.plan_builder import PlannedObject
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
@@ -31,6 +37,8 @@ from semantic_digital_twin.world_description.geometry import Scale
 from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.world_entity import Body
 
+from ..dataset.registered_parts import Tray
+from .test_actions import registry_contributing_a_tray
 from .test_objects import BOX, CUP, LIBRARY
 
 LIBRARIES = ObjectLibraries([ObjectLibrary(LIBRARY)])
@@ -115,3 +123,67 @@ def test_the_catalog_offers_the_library_models_after_the_meshes(tmp_path):
     workspace = PlanWorkspace(directory=tmp_path, libraries=LIBRARIES)
     assert [model.identifier for model in workspace.objects()][:2] == ["milk.stl", CUP]
     assert workspace.object_roots() == {LIBRARY.name: LIBRARY}
+
+
+def test_a_model_whose_collection_names_a_contributed_annotation_carries_it(
+    world, tmp_path
+):
+    library = tmp_path / "acme_lab"
+    model = library / "objects" / "lab" / "tray" / "model.urdf"
+    model.parent.mkdir(parents=True)
+    shutil.copy(LIBRARY / BOX.partition("/")[2], model)
+    (model.parent.parent / "collection.json").write_text(
+        json.dumps(
+            {
+                "objects": [
+                    {
+                        "slug": "tray",
+                        "name": "Tray",
+                        CollectionKey.ANNOTATION: "acme.tray",
+                    }
+                ]
+            }
+        ),
+        "utf-8",
+    )
+    planned = PlannedObject(
+        identifier="tray",
+        model="acme_lab/objects/lab/tray/model.urdf",
+        pose=Pose.from_json([0] * 6 + [1]),
+    )
+    bodies = PlannedObjects(
+        [planned],
+        libraries=ObjectLibraries([ObjectLibrary(library)]),
+        annotations=ContributedAnnotations(registry_contributing_a_tray()),
+    ).spawn(world)
+    annotation = PlannedObjects.object_annotation(body=bodies["tray"])
+    assert type(annotation) is Tray
+    assert annotation.root is bodies["tray"]
+
+
+def test_a_detection_keeps_the_orientation_of_an_object_of_a_contributed_annotation(
+    world, tmp_path
+):
+    """
+    A contributed annotation's orientation carries meaning, such as where a tray's holes
+    lie, which a perception reporting where an object is does not know; a cube's does
+    not, and the cube perception's orientation is taken.
+    """
+    tray = BodySpecification.box(
+        "tray",
+        Scale(0.2, 0.3, 0.05),
+        connection_specification=Connection6DoFSpecification(),
+    ).spawn(world, parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(1, 0, 0))
+    cube = BodySpecification.box(
+        "cube",
+        Scale(0.05, 0.05, 0.05),
+        connection_specification=Connection6DoFSpecification(),
+    ).spawn(world, parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(0, 1, 0))
+    with world.modify_world():
+        world.add_semantic_annotation(Tray(root=tray))
+        world.add_semantic_annotation(PlannedGraspableFromAbove(root=cube))
+    region = tray.collision.as_bounding_box_collection_in_frame(
+        world.root
+    ).bounding_box()
+    assert not StepRun.detection(tray, region).trust_detected_orientation
+    assert StepRun.detection(cube, region).trust_detected_orientation

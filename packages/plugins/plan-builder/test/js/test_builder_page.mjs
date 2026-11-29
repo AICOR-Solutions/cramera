@@ -1700,6 +1700,24 @@ test('a step of a skill is described as its skill in the palette, while skills a
   assert.equal(root.findAll((element) => element.className === 'step-skill-note').length, 0);
 });
 
+test('a step of a skill says plainly what simulation does not check about it', async () => {
+  const unchecked = 'the contact between the canister and the tray; no force is measured.';
+  const profile = {
+    ...CURATED_PROFILE,
+    [RobotProfileKey.SKILLS]: [
+      ...CURATED_PROFILE[RobotProfileKey.SKILLS],
+      { [SkillKey.IDENTIFIER]: 'insert', [SkillKey.LABEL]: 'Insert', [SkillKey.ACTION]: 'park_arms', [SkillKey.FIELDS]: [], [SkillKey.NOT_CHECKED_IN_SIMULATION]: unchecked },
+    ],
+  };
+  const { root } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = profile;
+  }, { robot: false });
+  skillBlock(root, 'park').click();
+  skillBlock(root, 'insert').click();
+  const notes = root.findAll((element) => element.className === 'step-simulation-note');
+  assert.deepEqual(notes.map((note) => note.textContent), [`Not checked in simulation: ${unchecked}`]);
+});
+
 test('a template of the profile starts a new plan as its copy', async () => {
   const template = { [PlanKey.NAME]: 'Park both arms', [PlanKey.ROBOTS]: [] };
   const { root, page } = await openPage('', ({ api }) => {

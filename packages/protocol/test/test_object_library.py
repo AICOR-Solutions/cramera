@@ -107,3 +107,20 @@ def test_a_collection_names_its_models_descriptions_and_categories(tmp_path):
     assert collection.category_title("laboratory") == "Laboratory"
     assert collection.category_title("kitchen") is None
     assert collection.to_json() == LABORATORY
+
+
+def test_a_collection_entry_names_the_annotation_its_models_objects_carry(tmp_path):
+    data = {
+        CollectionKey.FORMAT_VERSION: COLLECTION_FORMAT.to_json(),
+        "objects": [
+            {
+                "slug": "canister",
+                "name": "Canister",
+                CollectionKey.ANNOTATION: "example.canister",
+            }
+        ],
+    }
+    collection = ObjectCollection.from_file(write_collection(tmp_path, data))
+    assert collection.entries[0].annotation == "example.canister"
+    assert collection.entries[0].unknown == {}
+    assert collection.to_json() == data

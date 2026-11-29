@@ -28,6 +28,7 @@ from types import ModuleType, SimpleNamespace
 from typing_extensions import (
     Any,
     Dict,
+    FrozenSet,
     List,
     Optional,
     Set,
@@ -43,6 +44,7 @@ import coraplex.robot_plans.actions
 from coraplex.robot_plans.actions.base import Action
 from cramera.cram_imports import CramImports
 from cramera_bridge.plans.arms import ArmField, Arms
+from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.exceptions import UnknownAction
 from cramera_bridge.names import (
@@ -368,11 +370,20 @@ class ArmRule(FieldKindRule):
 @dataclass(frozen=True)
 class PlanObjectRule(FieldKindRule):
     """
-    An object the plan places, which a step names by its identity.
+    An object the plan places, which a step names by its identity: taken as itself, its
+    grasp, or the annotation its library's collection names.
+    """
+
+    contributed: FrozenSet[str] = frozenset()
+    """
+    The dotted paths of the annotation classes packages contribute for the objects of
+    their library models.
     """
 
     def kind_of(self, annotation: Any) -> Optional[ActionFieldKind]:
         if annotation in PLAN_OBJECT_TYPES:
+            return ActionFieldKind.BODY
+        if isinstance(annotation, type) and class_path(annotation) in self.contributed:
             return ActionFieldKind.BODY
         return None
 
@@ -475,6 +486,23 @@ class FieldKinds:
     """
     The rules, in the order they are tried.
     """
+
+    def admit_contributed_annotations(self, *, class_paths: FrozenSet[str]) -> FieldKinds:
+        """
+        :param class_paths: The dotted paths of the annotation classes packages
+            contribute for the objects of their library models.
+        :return: These rules, the objects of the plan also taken as those annotations.
+        """
+        return FieldKinds(
+            rules=tuple(
+                (
+                    PlanObjectRule(contributed=class_paths)
+                    if isinstance(rule, PlanObjectRule)
+                    else rule
+                )
+                for rule in self.rules
+            )
+        )
 
     def classify(self, annotation: Any) -> Optional[ClassifiedType]:
         """
@@ -1092,11 +1120,16 @@ class ActionDiscovery:
             and ABC not in candidate.__bases__
         }
         sources: Dict[type, ClassSource] = {}
+        kinds = self.kinds.admit_contributed_annotations(
+            class_paths=ContributedAnnotations(
+                registry=self.modules.registry
+            ).class_paths()
+        )
         discovered = [
             ActionSchemaBuilder(
                 action_class=candidate,
                 group=self.modules.group_of(candidate),
-                kinds=self.kinds,
+                kinds=kinds,
                 sources=sources,
             ).build()
             for candidate in classes

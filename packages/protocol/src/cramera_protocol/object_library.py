@@ -1,7 +1,7 @@
 """
 Object libraries: directories of ready-made object models whose ``collection.json``
 files name each model's folder, its name for people, a short description, its category,
-how it is grasped and its color.
+how it is grasped, its color and the annotation its objects carry.
 
 A collection file declares its format version under ``formatVersion``; a file without
 one is of the format written before files declared it. A reader reads every minor
@@ -119,6 +119,15 @@ class CollectionKey(StrEnum):
     The key of the category a model belongs to.
     """
 
+    ANNOTATION = "annotation"
+    """
+    The registry identifier of the object annotation a model's objects carry, which a
+    package contributes, such as ``example.canister``; left out for a model whose
+    objects are annotated by how they are grasped.
+
+    Since format 1.2.
+    """
+
 
 class CategoryKey(StrEnum):
     """
@@ -136,7 +145,7 @@ class CategoryKey(StrEnum):
     """
 
 
-COLLECTION_FORMAT = ProtocolVersion(major=1, minor=1)
+COLLECTION_FORMAT = ProtocolVersion(major=1, minor=2)
 """
 The collection format version this package reads and writes.
 """
@@ -180,6 +189,11 @@ class CollectionEntry:
     The key of its category, or None.
     """
 
+    annotation: str | None = None
+    """
+    The registry identifier of the annotation its objects carry, or None.
+    """
+
     unknown: Dict[str, Any] = field(default_factory=dict)
     """
     The keys this reader does not know, kept as written.
@@ -199,6 +213,7 @@ class CollectionEntry:
             color=data.get(CollectionKey.COLOR),
             description=data.get(CollectionKey.DESCRIPTION),
             category=data.get(CollectionKey.CATEGORY),
+            annotation=data.get(CollectionKey.ANNOTATION),
             unknown={key: value for key, value in data.items() if key not in known},
         )
 
@@ -218,6 +233,8 @@ class CollectionEntry:
             data[CollectionKey.DESCRIPTION.value] = self.description
         if self.category is not None:
             data[CollectionKey.CATEGORY.value] = self.category
+        if self.annotation is not None:
+            data[CollectionKey.ANNOTATION.value] = self.annotation
         return {**data, **self.unknown}
 
 

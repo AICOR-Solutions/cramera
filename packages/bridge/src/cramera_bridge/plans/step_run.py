@@ -63,7 +63,7 @@ from cramera_bridge.plans.run_log import (
 from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.steps import StepActions, StepArguments
-from cramera_bridge.plans.world import PlannedGraspable
+from cramera_bridge.plans.world import PlannedGraspable, PlannedObjects
 from cramera_protocol.detection import DetectedObjectReference, DetectionRegion
 from cramera_protocol.plan_builder import PlanStep
 from cramera_protocol.robot_profile import RuntimeCheck, SafetyLimits
@@ -908,15 +908,19 @@ class StepRun:
         :param body: An object of the plan.
         :param region: Where it is looked for.
         :return: The detection of an object of its kind showing its color in the
-            region, which moves the body to where it is found.
+            region, which moves the body to where it is found; an object of an
+            annotation a package contributes keeps its orientation, whose meaning, such
+            as where its holes lie, a perception reporting where it is does not know.
         """
         colors = body.visual.color_names()
+        annotation = PlannedObjects.object_annotation(body=body)
         return DetectAction(
             technique=DetectionTechnique.TYPES,
-            object_sem_annotation=type(PlannedGraspable.of(body)),
+            object_sem_annotation=type(annotation),
             detection_box=region,
             color=next(iter(colors)) if len(colors) == 1 else None,
             accept_first_if_multiple=True,
+            trust_detected_orientation=isinstance(annotation, PlannedGraspable),
         )
 
     # %% reporting

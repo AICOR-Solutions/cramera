@@ -307,3 +307,41 @@ def test_an_action_of_a_package_not_installed_is_reported_unavailable(native):
         native.named("acme.dig")
     assert raised.value.missing_namespace == "acme"
     assert "not installed" in str(raised.value)
+
+
+def registry_contributing_a_tray() -> Registry:
+    """
+    :return: The registry in which the package ``acme`` declares the tray annotation
+        and the action filling it.
+    """
+    return Registry.from_declarations(
+        [
+            DeclaredEntryPoint("acme-skills", RegistryGroup.NAMESPACES, "acme", "acme"),
+            DeclaredEntryPoint(
+                "acme-skills",
+                RegistryGroup.ACTIONS,
+                "fill_tray",
+                f"{REGISTERED_MODULE}:FillTrayAction",
+            ),
+            DeclaredEntryPoint(
+                "acme-skills",
+                RegistryGroup.ANNOTATIONS,
+                "tray",
+                f"{REGISTERED_MODULE}:Tray",
+            ),
+        ]
+    )
+
+
+def test_a_field_taking_a_contributed_annotation_names_an_object_of_the_plan():
+    discovered = ActionDiscovery(
+        modules=ActionModules(
+            package=mimic_actions, registry=registry_contributing_a_tray()
+        )
+    ).discover()
+    fill = next(
+        action
+        for action in discovered.actions
+        if action.action_class.__name__ == "FillTrayAction"
+    )
+    assert fill.schema.field_named("tray").kind is ActionFieldKind.BODY
