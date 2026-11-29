@@ -64,7 +64,7 @@ import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
 import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
-import { SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
+import { CONSTRAINT_PLACEHOLDER, NO_SENTENCES, SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
 import { LEGEND, MarkerKind, Selection } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
 import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
@@ -834,6 +834,23 @@ test('a profile naming the sentences it offers shows only those, and no field to
   const sentences = root.findAll((element) => element.className === 'sentence-text').map((element) => element.textContent);
   assert.deepEqual(sentences, ['Look where it operates']);
   assert.deepEqual([byAction(root, PlanAction.CONSTRAINT_TEXT).length, byAction(root, PlanAction.ADD_CONSTRAINT).length], [0, 0]);
+});
+
+test('the field to write a sentence suggests one for no particular object', async () => {
+  const { root } = await openPage();
+  const input = byAction(root, PlanAction.CONSTRAINT_TEXT)[0];
+  assert.equal(input.placeholder, CONSTRAINT_PLACEHOLDER);
+  assert.doesNotMatch(input.placeholder, /milk|bowl|cup/i);
+});
+
+test('a profile offering no sentence says so instead of showing an empty palette', async () => {
+  const { root } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = { [RobotProfileKey.ROBOT]: 'tracy', [RobotProfileKey.LABEL]: 'Tracy', [RobotProfileKey.CONSTRAINTS]: [] };
+    api.catalogAnswer[PlanBuilderCatalogKey.CONSTRAINT_RULES] = [];
+  }, { robot: false });
+  const notes = root.findAll((element) => element.className === 'no-sentences').map((element) => element.textContent);
+  assert.deepEqual(notes, [NO_SENTENCES]);
+  assert.equal(byAction(root, PlanAction.CONSTRAINT_TEXT)[0].parentElement.hidden, true);
 });
 
 test('robots are added, edited and removed', async () => {
@@ -2215,6 +2232,12 @@ test('a simulated run button follows the executor the robot profile names for it
   const { root } = await pickAndPlace(profileRunning({ [RunMode.SIMULATE]: ExecutorKind.PERCEIVED_PHYSICS, [RunMode.ROBOT]: ExecutorKind.REAL }));
   assert.equal(byAction(root, PlanAction.SIMULATE)[0].title, EXECUTOR_TITLES[ExecutorKind.PERCEIVED_PHYSICS]);
   assert.match(EXECUTOR_TITLES[ExecutorKind.PERCEIVED_PHYSICS], /camera/);
+});
+
+test('a profile whose simulation runs without physics offers no run that says it has physics', async () => {
+  const { root } = await pickAndPlace(profileRunning({ [RunMode.SIMULATE]: ExecutorKind.KINEMATIC }));
+  assert.equal(byAction(root, PlanAction.SIMULATE)[0].hidden, true);
+  assert.equal(byAction(root, PlanAction.PERFORM)[0].hidden, false);
 });
 
 // %% safety stops

@@ -309,6 +309,11 @@ export const RUN_LABELS = Object.freeze({
 const DEFAULT_EXECUTORS = Object.freeze({ [RunMode.PERFORM]: ExecutorKind.KINEMATIC, [RunMode.SIMULATE]: ExecutorKind.PHYSICS });
 
 /**
+ * The executors that run a plan in a physical simulation.
+ */
+const PHYSICAL_EXECUTORS = new Set([ExecutorKind.PHYSICS, ExecutorKind.PERCEIVED_PHYSICS]);
+
+/**
  * What a run button says when pointed at, by the `ExecutorKind` its run executes with:
  * what runs, and whether the robot moves.
  */
@@ -3041,6 +3046,9 @@ export class BuilderPage {
       const hint = EXECUTOR_TITLES[executors[mode] ?? DEFAULT_EXECUTORS[mode]];
       if (hint) button.dataset.hint = hint;
     }
+    // "Simulate with physics" is offered only where it runs physics; a profile that
+    // simulates without, as "Simulate (no physics)" does, is offered that run once
+    parts.simulate.hidden = !PHYSICAL_EXECUTORS.has(executors[RunMode.SIMULATE] ?? DEFAULT_EXECUTORS[RunMode.SIMULATE]);
     const robotExecutor = this.#robotExecutor();
     const onRealRobot = robotExecutor === ExecutorKind.REAL;
     parts.robot = elements.button(onRealRobot ? 'Run on the real robot' : 'Run on robot', PlanAction.RUN_ON_ROBOT, () => this.#runOnRobot());

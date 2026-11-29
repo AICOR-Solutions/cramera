@@ -7,6 +7,17 @@ import { ConstraintRuleKey, PlanBuilderCatalogKey, StepConstraintKey } from '../
 import { DragKind, DragText, DomEvent, Elements, PlanAction } from './elements.js';
 
 /**
+ * What the field to write a sentence suggests: a sentence for no particular object.
+ */
+export const CONSTRAINT_PLACEHOLDER = 'e.g. Keep it upright';
+
+/**
+ * What the palette says when the robot's profile offers no sentence and lets the person
+ * write none.
+ */
+export const NO_SENTENCES = 'This robot offers no constraints.';
+
+/**
  * The storage key of the sentences a person wrote.
  */
 export const SENTENCES_KEY = 'cramera.plan-builder.constraints';
@@ -158,7 +169,7 @@ export class ConstraintsView {
     this.element = elements.create('div', 'constraints');
     this.#cards = elements.create('ul', 'sentences');
     const input = elements.input('text', PlanAction.CONSTRAINT_TEXT, () => {});
-    input.placeholder = 'Keep the milk upright';
+    input.placeholder = CONSTRAINT_PLACEHOLDER;
     const add = () => this.#add(input);
     elements.listen(input, DomEvent.KEY_DOWN, (event) => {
       if (event.key === ENTER) add();
@@ -176,6 +187,10 @@ export class ConstraintsView {
     this.#shown.dispose();
     this.#shown = new Elements(this.#frame.document);
     const elements = this.#shown;
+    if (this.#sentences.all().length === 0 && !this.#sentences.writable) {
+      this.#cards.replaceChildren(elements.create('li', 'no-sentences', NO_SENTENCES));
+      return;
+    }
     this.#cards.replaceChildren(
       ...this.#sentences.all().map((sentence) => {
         const text = sentence[StepConstraintKey.TEXT];

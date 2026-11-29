@@ -1,7 +1,7 @@
 """
 Whether a run's grasps turn the camera to their object and detect it before the final
 approach: a robot whose camera turns does, as the robot profile's camera mount says or,
-without one, as a robot with a torso does.
+without one, as a robot with a torso does; a robot without a camera never does.
 """
 
 from __future__ import annotations
@@ -14,6 +14,10 @@ from coraplex.robot_plans.plan_transformations import DetectBeforeGrasp
 from cramera_bridge.plans.demo import PlannedTaskDemo
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument
 from cramera_protocol.robot_profile import CameraMount, PerceptionSettings, RuntimeCheck
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.robots.minimal_robot import MinimalRobot
+from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.world_entity import Body
 
 from ..dataset.bundles import DATASET
 
@@ -58,9 +62,7 @@ def test_a_robot_with_a_torso_turns_its_camera_when_its_profile_names_no_mount(
 
 def test_a_robot_whose_profile_says_its_camera_is_fixed_does_not_turn_it(pr2_plan):
     assert not detects_before_grasp(
-        DemoDocument(
-            plan=pr2_plan, perception=LENIENT, camera_mount=CameraMount.FIXED
-        )
+        DemoDocument(plan=pr2_plan, perception=LENIENT, camera_mount=CameraMount.FIXED)
     )
 
 
@@ -68,3 +70,20 @@ def test_a_strict_runtime_check_detects_before_every_grasp(pr2_plan):
     assert detects_before_grasp(
         DemoDocument(plan=pr2_plan, camera_mount=CameraMount.FIXED)
     )
+
+
+@pytest.mark.parametrize("runtime_check", list(RuntimeCheck))
+def test_a_robot_without_a_camera_never_detects_before_a_grasp(pr2_plan, runtime_check):
+    world = World()
+    with world.modify_world():
+        world.add_body(Body(name=PrefixedName("robot")))
+    camera_less = MinimalRobot.from_world(world)
+    demo = PlannedTaskDemo.of_document(
+        DemoDocument(
+            plan=pr2_plan,
+            perception=PerceptionSettings(runtime_check=runtime_check),
+        ),
+        port=0,
+    )
+
+    assert not demo.detects_before_grasp(robot=camera_less)
