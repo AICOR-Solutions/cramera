@@ -7,7 +7,9 @@ its grounding chose, and the placements measured afterwards.
 from __future__ import annotations
 
 import json
+import logging
 import math
+import time
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -96,6 +98,12 @@ the step's identity.
 MEASUREMENT_SEPARATOR = "."
 """
 Joins a measurement's name and the step it measures.
+"""
+
+
+logger = logging.getLogger(__name__)
+"""
+Says on the run's output whether the run performs its validation's grounding.
 """
 
 # %% placements
@@ -569,7 +577,12 @@ class PlannedTaskDemo(RobotTaskDemo):
             return [ScheduledStep(step=step, resolved=step) for step in steps]
         validated = self.validated_steps(steps)
         if validated is not None:
+            logger.info("Performing the grounding the plan's validation made.")
             return validated
+        logger.info(
+            "Grounding the plan afresh: %s.", self.grounding_not_reused(steps)
+        )
+        started = time.monotonic()
         grounding = PlanGrounding(
             context=context,
             bodies=dict(self.bodies),
@@ -581,6 +594,7 @@ class PlannedTaskDemo(RobotTaskDemo):
         if self.execution.reported_world() is not None:
             ReportedPosture().apply(grounding.copied_context.world)
         grounded = grounding.ground(steps)
+        logger.info("Grounded the plan in %.1f s.", time.monotonic() - started)
         for grounded_step in grounded:
             if not grounded_step.succeeded:
                 validation = grounded_step.to_step_validation()
@@ -599,13 +613,7 @@ class PlannedTaskDemo(RobotTaskDemo):
             afresh, always on the real robot.
         """
         grounding = self.validated_grounding
-        if (
-            grounding is None
-            or not self.execution.performs_validated_grounding()
-            or not grounding.describes(self.document)
-            or [grounded.resolved.identifier for grounded in grounding.steps]
-            != [step.identifier for step in steps]
-        ):
+        if self.grounding_not_reused(steps) is not None:
             return None
         return [
             ScheduledStep(
@@ -615,6 +623,26 @@ class PlannedTaskDemo(RobotTaskDemo):
             )
             for step, grounded in zip(steps, grounding.steps)
         ]
+
+    def grounding_not_reused(self, steps: List[PlanStep]) -> Optional[str]:
+        """
+        :param steps: The performing robot's steps.
+        :return: Why the run grounds its plan afresh rather than performing
+            :attr:`validated_grounding`, or None when it performs it: only a simulation
+            of exactly the validated plan in the same twin and environment does.
+        """
+        grounding = self.validated_grounding
+        if grounding is None:
+            return "no validation's grounding was handed over"
+        if not self.execution.performs_validated_grounding():
+            return "the real robot grounds its plan where it stands"
+        if not grounding.describes(self.document):
+            return "the plan or its environment changed since its validation"
+        if [grounded.resolved.identifier for grounded in grounding.steps] != [
+            step.identifier for step in steps
+        ]:
+            return "its steps are not the validated ones"
+        return None
 
     def is_left_open(self, context: TaskContext, step: PlanStep) -> bool:
         """

@@ -967,6 +967,37 @@ def test_a_run_of_a_changed_plan_grounds_it_afresh(pick_and_place):
     assert arm is context.robot.get_right_arm_if_specified()
 
 
+def test_a_run_of_the_unchanged_plan_says_it_performs_its_validations_grounding(
+    pick_and_place,
+):
+    document = DemoDocument(plan=with_red_cube_at(pick_and_place, *RIGHT_ARM_ONLY))
+    grounding = PlanValidator(ValidationOrder(demo=document)).validate().grounding
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    demo.validated_grounding = grounding
+
+    assert demo.grounding_not_reused(demo.steps()) is None
+    assert demo.validated_steps(demo.steps()) is not None
+
+
+def test_a_run_says_why_it_grounds_its_plan_afresh(pick_and_place):
+    document = DemoDocument(plan=with_red_cube_at(pick_and_place, *RIGHT_ARM_ONLY))
+    grounding = PlanValidator(ValidationOrder(demo=document)).validate().grounding
+    moved = PlannedTaskDemo.of_document(
+        DemoDocument(plan=with_red_cube_at(pick_and_place, *OUT_OF_REACH)), port=0
+    )
+    moved.validated_grounding = grounding
+    unhanded = PlannedTaskDemo.of_document(document, port=0)
+    real = PlannedTaskDemo.of_document(document, port=0)
+    real.execution = RealExecutionOfTheTwin()
+    real.validated_grounding = grounding
+
+    assert "changed" in moved.grounding_not_reused(moved.steps())
+    assert moved.validated_steps(moved.steps()) is None
+    assert "no validation" in unhanded.grounding_not_reused(unhanded.steps())
+    assert "real robot" in real.grounding_not_reused(real.steps())
+    assert real.validated_steps(real.steps()) is None
+
+
 def test_both_simulations_perform_a_validations_grounding():
     assert KinematicExecution().performs_validated_grounding()
     assert PhysicalExecution().performs_validated_grounding()

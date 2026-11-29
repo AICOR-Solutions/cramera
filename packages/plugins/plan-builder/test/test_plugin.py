@@ -1054,6 +1054,47 @@ def test_a_simulated_run_of_a_changed_plan_is_handed_no_grounding(validating, pl
     )
 
 
+def test_a_simulated_run_of_a_plan_with_a_moved_object_or_step_is_handed_no_grounding(
+    validating, plan
+):
+    validate(validating, plan)
+    [first, *others] = plan.objects
+    moved = replace(
+        plan,
+        objects=[replace(first, pose=replace(first.pose, x=first.pose.x + 0.01)), *others],
+    )
+    [robot, *robots] = plan.robots
+    [step, *steps] = robot.steps
+    restepped = replace(
+        plan,
+        robots=[
+            replace(robot, steps=[replace(step, identifier="other_step"), *steps]),
+            *robots,
+        ],
+    )
+
+    assert DemoOption.GROUNDING not in started_with(validating, moved, RunMode.PERFORM)
+    assert DemoOption.GROUNDING not in started_with(
+        validating, restepped, RunMode.SIMULATE
+    )
+    assert DemoOption.GROUNDING in started_with(validating, plan, RunMode.SIMULATE)
+
+
+def test_the_plan_builder_of_another_site_hands_a_run_no_grounding(
+    validating, serve, output, workspace_loader, plan
+):
+    """
+    Each site runs its own viewer, so its plan builder holds no validation of another
+    site's, even of the same plan.
+    """
+    validate(validating, plan)
+    other = serve(
+        validating_plugin(output, workspace_loader, DATASET / "profile" / "tracy.json")
+    )
+
+    assert DemoOption.GROUNDING not in started_with(other, plan, RunMode.PERFORM)
+
+
 def test_a_robot_run_of_a_plan_never_validated_is_refused(validating, plan):
     assert (
         run_on_the_robot(validating, plan) == PlanNotValidated(RunMode.ROBOT).status()
