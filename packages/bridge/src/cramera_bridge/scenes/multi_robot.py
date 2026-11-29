@@ -100,7 +100,8 @@ class RobotPlacement:
         :return: The placed robot.
         """
         robot = self.specification().spawn(world)
-        described = robot.root.name.prefix
+        # a description read from MJCF gives its names no prefix
+        described = robot.root.name.prefix or ""
         connections = [body.parent_connection for body in robot.bodies]
         dofs = [dof for connection in connections for dof in connection.dofs]
         with world.modify_world():
@@ -115,11 +116,12 @@ class RobotPlacement:
     def namespaced(self, name: PrefixedName, described: str) -> PrefixedName:
         """
         :param name: A name of the robot.
-        :param described: The prefix the robot's description gives its names.
+        :param described: The prefix the robot's description gives its names, empty
+            for none.
         :return: The name under the robot's namespace in place of that prefix; a name
             with another prefix as it is.
         """
-        prefix = name.prefix
+        prefix = name.prefix or ""
         if prefix != described and not prefix.startswith(
             f"{described}{NAME_SEPARATOR}"
         ):
