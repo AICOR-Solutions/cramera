@@ -64,7 +64,7 @@ from cramera_protocol.plan_builder import (
 )
 from cramera_protocol.robot_profile import CameraMount, RuntimeCheck
 from cramera_protocol.validation import ValidatedGrounding
-from semantic_digital_twin.robots.robot_parts import RobotCamera
+from semantic_digital_twin.robots.robot_parts import AbstractRobot, RobotCamera
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -418,23 +418,16 @@ class PlannedTaskDemo(RobotTaskDemo):
         :meth:`StepRun.step_node`, and acts where they were found, or where the plan
         was grounded with them when they were not. The robot profile's camera mount
         says whether the camera turns; without one, a robot with a torso turns it. A
-        robot without a camera never detects before a grasp.
+        robot without a camera never detects before a grasp, see
+        :meth:`detects_before_grasp`.
         """
         performance = super().performance(context)
-        has_a_camera = any(
-            isinstance(sensor, RobotCamera) for sensor in context.robot.all_sensors
-        )
-        camera_turns = (
-            context.robot.get_torso_if_specified() is not None
-            if self.document.camera_mount is None
-            else self.document.camera_mount is CameraMount.HEAD
-        )
-        detects_before_grasp = has_a_camera and (
-            self.document.perception.runtime_check is RuntimeCheck.STRICT
-            or camera_turns
-        )
         performance.plan_transformations = [
-            *([DetectBeforeGrasp()] if detects_before_grasp else []),
+            *(
+                [DetectBeforeGrasp()]
+                if self.detects_before_grasp(robot=context.robot)
+                else []
+            ),
             LimitHowLongDetectionsWait(
                 answer_timeout=timedelta(
                     seconds=self.document.perception.answer_timeout
@@ -445,6 +438,26 @@ class PlannedTaskDemo(RobotTaskDemo):
             return performance
         performance.safety = self.robot_safety().envelope(context)
         return performance
+
+    def detects_before_grasp(self, *, robot: AbstractRobot) -> bool:
+        """
+        :param robot: The robot performing the plan.
+        :return: Whether each grasp of `robot` turns its camera to the object and
+            detects it before the final approach: under a strict runtime check, or where
+            its camera turns, as the robot profile's camera mount says or, without one,
+            as a robot with a torso does; never for a robot without a camera.
+        """
+        if not any(isinstance(sensor, RobotCamera) for sensor in robot.all_sensors):
+            return False
+        camera_turns = (
+            robot.get_torso_if_specified() is not None
+            if self.document.camera_mount is None
+            else self.document.camera_mount is CameraMount.HEAD
+        )
+        return (
+            self.document.perception.runtime_check is RuntimeCheck.STRICT
+            or camera_turns
+        )
 
     def robot_safety(self) -> RobotSafety:
         """

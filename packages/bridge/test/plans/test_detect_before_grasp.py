@@ -7,7 +7,6 @@ without one, as a robot with a torso does; a robot without a camera never does.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -15,18 +14,16 @@ from coraplex.robot_plans.plan_transformations import DetectBeforeGrasp
 from cramera_bridge.plans.demo import PlannedTaskDemo
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument
 from cramera_protocol.robot_profile import CameraMount, PerceptionSettings, RuntimeCheck
-from semantic_digital_twin.robots.franka_mobile_fr3_duo import FrankaMobileFR3Duo
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.robots.minimal_robot import MinimalRobot
+from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.world_entity import Body
 
 from ..dataset.bundles import DATASET
 
 PR2_PLAN = DATASET / "plans" / "pick_and_place.json"
 """
 A PR2, which has a torso, picking and placing an object.
-"""
-
-CAMERA_LESS_ROBOT = "franka_mobile_fr3_duo"
-"""
-A robot with a torso, its spine, and no camera.
 """
 
 
@@ -51,19 +48,6 @@ def detects_before_grasp(document: DemoDocument) -> bool:
     )
 
 
-@pytest.fixture(scope="module")
-def camera_less_plan(pr2_plan) -> PlanDocument:
-    """
-    :return: The PR2's plan, performed by a robot without a camera.
-    """
-    if not FrankaMobileFR3Duo.is_description_installed():
-        pytest.skip("franka_description is not installed")
-    return replace(
-        pr2_plan,
-        robots=[replace(robot, model=CAMERA_LESS_ROBOT) for robot in pr2_plan.robots],
-    )
-
-
 LENIENT = PerceptionSettings(runtime_check=RuntimeCheck.LENIENT)
 """
 A perception that lets a run act where it last knew an object.
@@ -78,9 +62,7 @@ def test_a_robot_with_a_torso_turns_its_camera_when_its_profile_names_no_mount(
 
 def test_a_robot_whose_profile_says_its_camera_is_fixed_does_not_turn_it(pr2_plan):
     assert not detects_before_grasp(
-        DemoDocument(
-            plan=pr2_plan, perception=LENIENT, camera_mount=CameraMount.FIXED
-        )
+        DemoDocument(plan=pr2_plan, perception=LENIENT, camera_mount=CameraMount.FIXED)
     )
 
 
@@ -91,12 +73,17 @@ def test_a_strict_runtime_check_detects_before_every_grasp(pr2_plan):
 
 
 @pytest.mark.parametrize("runtime_check", list(RuntimeCheck))
-def test_a_robot_without_a_camera_never_detects_before_a_grasp(
-    camera_less_plan, runtime_check
-):
-    assert not detects_before_grasp(
+def test_a_robot_without_a_camera_never_detects_before_a_grasp(pr2_plan, runtime_check):
+    world = World()
+    with world.modify_world():
+        world.add_body(Body(name=PrefixedName("robot")))
+    camera_less = MinimalRobot.from_world(world)
+    demo = PlannedTaskDemo.of_document(
         DemoDocument(
-            plan=camera_less_plan,
+            plan=pr2_plan,
             perception=PerceptionSettings(runtime_check=runtime_check),
-        )
+        ),
+        port=0,
     )
+
+    assert not demo.detects_before_grasp(robot=camera_less)
