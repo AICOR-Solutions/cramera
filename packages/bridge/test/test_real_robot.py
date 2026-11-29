@@ -55,6 +55,7 @@ from cramera_protocol.plan_builder import (
     DemoDocument,
     DemoOption,
     PlanDocument,
+    RequiredTopic,
     RobotPosture,
     SafetyStop,
 )
@@ -73,6 +74,7 @@ from semantic_digital_twin.robots.tracy import (
 )
 from rclpy.action.graph import get_action_names_and_types
 from semantic_digital_twin.world import World
+from geometry_msgs.msg import WrenchStamped
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64MultiArray
 
@@ -154,6 +156,47 @@ def test_a_preflight_finding_everything_is_ready(node):
 
     assert report.ready
     assert report.missing == []
+
+
+def test_a_topic_a_step_needs_on_the_real_robot_is_reported_missing(node):
+    """
+    Named with the skill whose steps need it, in the refusal a person reads.
+    """
+    required = RequiredTopic(topic="left_arm/wrist_wrench", required_by="Insert")
+    with tracy_gripper_drivers(node):
+        report = RealRobotPreflight(
+            giskard_script=GiskardScript.STANDALONE,
+            wait_seconds=1.0,
+            required_topics=[required],
+        ).check(node)
+
+    assert missing_requirements(report) == {
+        (RequirementKind.STEP_TOPIC, required.topic)
+    }
+    assert required.topic in report.refusal()
+    assert required.required_by in report.refusal()
+
+
+def test_a_topic_a_step_needs_found_published_lets_the_run_start(node):
+    required = RequiredTopic(topic="left_arm/wrist_wrench", required_by="Insert")
+    publisher = node.create_publisher(WrenchStamped, required.topic, 10)
+    with tracy_gripper_drivers(node):
+        report = RealRobotPreflight(
+            giskard_script=GiskardScript.STANDALONE,
+            wait_seconds=1.0,
+            required_topics=[required],
+        ).check(node)
+    node.destroy_publisher(publisher)
+
+    assert report.ready
+
+
+def test_a_real_run_checks_the_topics_its_plans_steps_need():
+    required = [RequiredTopic(topic="left_arm/wrist_wrench", required_by="Insert")]
+    execution = RealExecution.from_document(
+        DemoDocument(plan=PlanDocument(name="x"), required_topics=required)
+    )
+    assert execution.preflight().required_topics == required
 
 
 def test_gripper_servers_discovered_while_the_preflight_waits_are_found(node):

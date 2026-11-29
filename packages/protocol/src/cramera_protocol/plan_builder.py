@@ -34,6 +34,7 @@ from cramera_protocol.robot_profile import (
     PerceptionSettings,
     RobotProfile,
     SafetyLimits,
+    Skill,
     Zone,
 )
 from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
@@ -1574,6 +1575,25 @@ class PlanDocument(JsonDocument):
                 return robot
         return self.robots[0] if self.robots else None
 
+    def topics_required_on_the_real_robot(
+        self, *, skills: List[Skill]
+    ) -> List[RequiredTopic]:
+        """
+        :param skills: The skills of the robot profile.
+        :return: The topics a run of the plan on the real robot needs published: those
+            of every skill a step was added as or carries out the action of.
+        """
+        steps = [step for robot in self.robots for step in robot.steps]
+        return [
+            RequiredTopic(topic=topic, required_by=skill.label)
+            for skill in skills
+            if any(
+                step.skill == skill.identifier or step.action == skill.action
+                for step in steps
+            )
+            for topic in skill.real_robot_topics
+        ]
+
     @classmethod
     def read_at(cls, data: Any, location: ValueLocation) -> Self:
         """
@@ -2684,6 +2704,40 @@ class PlanBuilderCatalog(JsonDocument):
 # %% demos
 
 
+class RequiredTopicKey(StrEnum):
+    """
+    The keys of a topic a run on the real robot requires.
+    """
+
+    TOPIC = "topic"
+    """
+    The topic.
+    """
+
+    REQUIRED_BY = "requiredBy"
+    """
+    The skill whose steps need it.
+    """
+
+
+@dataclass(kw_only=True)
+class RequiredTopic(JsonDocument):
+    """
+    A topic a run on the real robot needs published because a step of its plan reads
+    it, such as a sensor's.
+    """
+
+    topic: str = document_field(RequiredTopicKey.TOPIC)
+    """
+    The topic's name.
+    """
+
+    required_by: str = document_field(RequiredTopicKey.REQUIRED_BY)
+    """
+    The label of the skill whose steps need it.
+    """
+
+
 class DemoDocumentKey(StrEnum):
     """
     The keys of what a generated demo runs.
@@ -2727,6 +2781,11 @@ class DemoDocumentKey(StrEnum):
     BASE_IN_PHYSICS = "baseInPhysics"
     """
     How the robot profile has a run in physics move a walking robot's base.
+    """
+
+    REQUIRED_TOPICS = "requiredTopics"
+    """
+    The topics a run on the real robot needs published for the plan's steps.
     """
 
 
@@ -2790,6 +2849,14 @@ class DemoDocument(JsonDocument):
     """
     How the robot profile has a run in physics move the base of a robot that walks on
     legs; None walks it on its legs all the time.
+    """
+
+    required_topics: List[RequiredTopic] = document_field(
+        DemoDocumentKey.REQUIRED_TOPICS, default_factory=list
+    )
+    """
+    The topics a run on the real robot needs published for the plan's steps, as the
+    robot profile's skills name them; a run missing one is refused before it moves.
     """
 
 

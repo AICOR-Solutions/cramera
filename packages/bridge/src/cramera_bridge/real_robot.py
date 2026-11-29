@@ -37,6 +37,7 @@ from typing_extensions import Callable, Iterator, Mapping, Optional, Sequence
 from cramera.process_sessions import ProcessSession
 from cramera_bridge.exceptions import JointStatesNotReceived
 from cramera_bridge.ros_node import SpinningNode
+from cramera_protocol.plan_builder import RequiredTopic
 from semantic_digital_twin.robots.tracy import (
     TracyParallelGripperCommandTopic,
     TracyTopic,
@@ -501,6 +502,12 @@ class RequirementKind(StrEnum):
     A topic RoboKudo reads the camera's images from.
     """
 
+    STEP_TOPIC = "topic a step needs published"
+    """
+    A topic a step of the plan reads on the real robot, such as a sensor's, as the
+    robot profile's skill of the step names it.
+    """
+
     ARM_WATCHDOG = "arm watchdog running"
     """
     The watchdog that halts an arm whose commands stopped, outside the viewer, says
@@ -534,6 +541,12 @@ class PreflightCheck:
     The Giskard processes seen while another Giskard served the command action.
     """
 
+    required_by: str = ""
+    """
+    The label of the skill whose steps need the requirement; empty for one every run
+    needs.
+    """
+
     def to_text(self) -> str:
         """
         :return: A line saying whether the requirement was found.
@@ -553,6 +566,8 @@ class PreflightCheck:
                 RequirementKind.GRIPPER_ACTION_SERVER: f"no gripper action server "
                 f"{self.name}",
                 RequirementKind.CAMERA_TOPIC: f"no camera images on {self.name}",
+                RequirementKind.STEP_TOPIC: f"nothing publishes {self.name}, which "
+                f"the step “{self.required_by}” needs",
                 RequirementKind.ARM_WATCHDOG: f"the arm watchdog is not running (no "
                 f"heartbeat on {self.name})",
             }[self.kind]
@@ -675,6 +690,12 @@ class RealRobotPreflight:
     arms; the check before the platform starts, and with it the watchdog, leaves it out.
     """
 
+    required_topics: Sequence[RequiredTopic] = ()
+    """
+    The topics the steps of the plan to run need published, as the robot profile's
+    skills name them; the check before the platform starts knows no plan and needs none.
+    """
+
     def check(self, node: Node) -> PreflightReport:
         """
         :param node: A spinning node the checks look through.
@@ -695,6 +716,15 @@ class RealRobotPreflight:
                     self.is_gripper_action_served(node, server, deadline),
                 )
                 for server in self.gripper_action_servers
+            ),
+            *(
+                PreflightCheck(
+                    RequirementKind.STEP_TOPIC,
+                    required.topic,
+                    is_published(node, required.topic, deadline),
+                    required_by=required.required_by,
+                )
+                for required in self.required_topics
             ),
         ]
         if self.giskard_script.commands_the_real_robot:

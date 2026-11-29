@@ -1817,6 +1817,28 @@ def test_a_demo_carries_the_profiles_zones_a_place_step_names(profiled, plan):
     assert [zone.identifier for zone in document.zones] == ["left_tray"]
 
 
+def test_a_demo_carries_the_topics_its_steps_need_on_the_real_robot(profiled, plan):
+    """
+    The plan picks up a cup, and the profile's Pick needs the wrists' wrenches.
+    """
+    answer = send(
+        profiled,
+        HttpMethod.POST,
+        PlanBuilderRoute.DEMO,
+        json.dumps(plan.to_json()).encode(),
+    )
+
+    assert answer.status == HTTPStatus.OK, answer.body
+    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
+    profile = RobotProfile.from_file(DATASET / "profile" / "tracy.json")
+    assert document.required_topics == plan.topics_required_on_the_real_robot(
+        skills=profile.skills
+    )
+    assert [required.topic for required in document.required_topics] == (
+        profile.skill_named("pick").real_robot_topics
+    )
+
+
 def test_a_demo_carries_the_profiles_safety_limits(profiled, plan):
     answer = send(
         profiled,

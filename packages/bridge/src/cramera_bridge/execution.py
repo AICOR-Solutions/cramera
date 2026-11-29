@@ -54,7 +54,7 @@ from cramera_bridge.real_robot import (
 )
 from cramera_bridge.plans.robokudo_answers import RoboKudoAnswers
 from cramera_bridge.ros_node import SpinningNode
-from cramera_protocol.plan_builder import DemoDocument
+from cramera_protocol.plan_builder import DemoDocument, RequiredTopic
 from cramera_protocol.robot_profile import BaseInPhysics, ExecutorKind
 from cramph.context import StatechartContext
 from cramph.executor import ExecutorExtension
@@ -525,6 +525,12 @@ class RealExecution(PlanExecution):
     The name of the node the plans reach Giskard and RoboKudo through.
     """
 
+    required_topics: Sequence[RequiredTopic] = ()
+    """
+    The topics the steps of the plans need published on the real robot, which its
+    preflight checks.
+    """
+
     world: Optional[World] = field(default=None, init=False)
     """
     The world Giskard reports while :meth:`attached`, else None.
@@ -586,9 +592,7 @@ class RealExecution(PlanExecution):
             node = attached.enter_context(
                 SpinningNode(self.node_name, MultiThreadedExecutor).running()
             )
-            report = RealRobotPreflight(
-                self.giskard_script, requires_arm_watchdog=True
-            ).check(node)
+            report = self.preflight().check(node)
             if not report.ready:
                 print(report.to_text(), flush=True)
                 yield report.refusal()
@@ -609,6 +613,26 @@ class RealExecution(PlanExecution):
             self.standstill = standstill
             attached.callback(self.detach)
             yield None
+
+    @classmethod
+    def from_document(cls, document: DemoDocument) -> RealExecution:
+        """
+        Differs from :meth:`PlanExecution.from_document` in checking the topics the
+        demo's steps need on the real robot.
+        """
+        return cls(required_topics=list(document.required_topics))
+
+    def preflight(self) -> RealRobotPreflight:
+        """
+        :return: The check of the drivers before the run reaches the robot: those
+            every run moving the real arms needs, the arm watchdog among them, and the
+            topics of :attr:`required_topics`.
+        """
+        return RealRobotPreflight(
+            self.giskard_script,
+            requires_arm_watchdog=True,
+            required_topics=self.required_topics,
+        )
 
     @contextmanager
     def ended_by_termination(self) -> Iterator[None]:

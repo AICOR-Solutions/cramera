@@ -56,6 +56,7 @@ from cramera_protocol.plan_builder import (
     PlanRecord,
     PlanRecordKey,
     PlanStepKey,
+    RequiredTopic,
     RobotModel,
     SavedNames,
     RobotModelKey,
@@ -87,6 +88,7 @@ from cramera_protocol.robot_profile import (
     GraspClosingAxis,
     PerceptionSettings,
     SafetyLimits,
+    Skill,
 )
 from cramera_protocol.version import CURRENT_VERSION, UNVERSIONED
 
@@ -684,6 +686,89 @@ def test_a_demo_document_carries_the_profiles_safety_limits():
     )
     assert DemoDocument.from_json(demo.to_json()) == demo
     assert DemoDocumentKey.SAFETY not in DemoDocument(plan=demo.plan).to_json()
+
+
+def test_a_demo_document_carries_the_topics_its_steps_need_on_the_real_robot():
+    demo = DemoDocument(
+        plan=PlanDocument(name="x"),
+        required_topics=[RequiredTopic(topic="arm/wrench", required_by="Insert")],
+    )
+    assert DemoDocument.from_json(demo.to_json()) == demo
+    assert DemoDocument(plan=demo.plan).required_topics == []
+
+
+# %% topics a run on the real robot needs
+
+
+@pytest.fixture
+def sensing_skills() -> list[Skill]:
+    """
+    :return: A skill watching a sensor's topics on the real robot, and one that needs
+        no topic.
+    """
+    return [
+        Skill(
+            identifier="press",
+            label="Press the part home",
+            action="press_home",
+            real_robot_topics=["left/wrench", "right/wrench"],
+        ),
+        Skill(identifier="park", label="Park arms", action="park_arms"),
+    ]
+
+
+def plan_of_steps(*steps: tuple[str | None, str]) -> PlanDocument:
+    """
+    :param steps: Each step's skill, or None for none, and action.
+    :return: A plan whose one robot has the steps.
+    """
+    return PlanDocument.from_json(
+        {
+            PlanKey.NAME: "x",
+            PlanKey.ROBOTS: [
+                {
+                    PlannedRobotKey.IDENTIFIER: "robot_1",
+                    PlannedRobotKey.MODEL: "tracy",
+                    PlannedRobotKey.LABEL: "Tracy",
+                    PlannedRobotKey.POSE: [0, 0, 0, 0, 0, 0, 1],
+                    PlannedRobotKey.STEPS: [
+                        {
+                            PlanStepKey.IDENTIFIER: f"step_{number}",
+                            PlanStepKey.ACTION: action,
+                            **({} if skill is None else {PlanStepKey.SKILL: skill}),
+                        }
+                        for number, (skill, action) in enumerate(steps, start=1)
+                    ],
+                }
+            ],
+        }
+    )
+
+
+def test_a_plan_with_a_step_of_a_sensing_skill_needs_its_topics(sensing_skills):
+    plan = plan_of_steps(("park", "park_arms"), ("press", "press_home"))
+    assert plan.topics_required_on_the_real_robot(skills=sensing_skills) == [
+        RequiredTopic(topic=topic, required_by=sensing_skills[0].label)
+        for topic in sensing_skills[0].real_robot_topics
+    ]
+
+
+def test_a_step_carrying_out_a_sensing_skills_action_needs_its_topics_too(
+    sensing_skills,
+):
+    """
+    As a step added from the full catalog does, which names no skill.
+    """
+    plan = plan_of_steps((None, "press_home"))
+    assert [
+        required.topic
+        for required in plan.topics_required_on_the_real_robot(skills=sensing_skills)
+    ] == sensing_skills[0].real_robot_topics
+
+
+def test_a_plan_without_a_sensing_step_needs_no_topic(sensing_skills):
+    plan = plan_of_steps(("park", "park_arms"))
+    assert plan.topics_required_on_the_real_robot(skills=sensing_skills) == []
 
 
 # %% object models

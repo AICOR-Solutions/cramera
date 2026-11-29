@@ -218,6 +218,12 @@ class SkillKey(StrEnum):
     What a simulated run of the skill does not check, in a sentence.
     """
 
+    REAL_ROBOT_TOPICS = "realRobotTopics"
+    """
+    The topics a run on the real robot needs published while its plan has a step of the
+    skill.
+    """
+
 
 @dataclass(kw_only=True)
 class Skill(JsonDocument):
@@ -270,6 +276,15 @@ class Skill(JsonDocument):
     What neither a validation nor a simulated run of the skill checks, such as a contact
     force no simulation measures, shown on each of its steps; empty when they check
     everything the skill relies on.
+    """
+
+    real_robot_topics: List[str] = document_field(
+        SkillKey.REAL_ROBOT_TOPICS, default_factory=list
+    )
+    """
+    The topics a run on the real robot needs published when its plan has a step of the
+    skill, such as those of a sensor the skill watches; the run is refused while one is
+    not published.
     """
 
 

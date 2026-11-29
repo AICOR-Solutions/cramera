@@ -5,7 +5,8 @@
   "platformVersion": "0.2.0",
   "skills": [
     {"id": "park", "label": "Park arms", "action": "park_arms", "values": {"arm": "both"}, "fields": []},
-    {"id": "pick", "label": "Pick", "action": "pick_up", "fields": ["object_designator"]}
+    {"id": "pick", "label": "Pick", "action": "pick_up", "fields": ["object_designator"],
+     "realRobotTopics": ["left_arm/wrist_wrench", "right_arm/wrist_wrench"]}
   ],
   "templates": ["templates/park.json"],
   "simulatedScene": "scenes/two_cups.json",

@@ -584,8 +584,9 @@ class PlanBuilderRoutes:
         """
         :param plan: A checked plan.
         :return: The plan with its environment's directory, found among the viewer's
-            scenes, and the robot profile's zones, safety limits and how its runs in
-            physics move a walking robot's base.
+            scenes, and the robot profile's zones, safety limits, how its runs in
+            physics move a walking robot's base and the topics a run on the real robot
+            needs for the plan's steps.
         """
         profile = self.profile.profile
         environment_directory = None
@@ -603,6 +604,11 @@ class PlanBuilderRoutes:
             ),
             camera_mount=None if profile is None else profile.camera_mount,
             base_in_physics=None if profile is None else profile.base_in_physics,
+            required_topics=(
+                []
+                if profile is None
+                else plan.topics_required_on_the_real_robot(skills=profile.skills)
+            ),
         )
 
     def answer_demo(self, request: Request) -> Response:
