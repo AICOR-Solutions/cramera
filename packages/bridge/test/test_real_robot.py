@@ -24,6 +24,7 @@ from typing_extensions import Iterator
 pytest.importorskip("control_msgs")
 
 from cramera_bridge.exceptions import (
+    ArmOutsideItsWorkspace,
     JointStatesNotReceived,
     RealRobotNotReady,
     RealRunTerminated,
@@ -621,7 +622,8 @@ def test_giskard_stops_a_real_run_that_breaks_a_safety_limit(
 ):
     """
     Giskard's simulated Tracy stands with its arms stretched out beside the table, far
-    outside the profile's workspaces, and a real run starts where the robot stands.
+    outside the profile's workspaces, and a real run starts where the robot stands. The
+    stop names the broken limit and how to bring the left arm back into its box.
     """
     command = PlanDemoCommand(
         DemoDocument(plan=PlanDocument.from_json(GRIPPER_PLAN), safety=TRACY_SAFETY)
@@ -634,7 +636,8 @@ def test_giskard_stops_a_real_run_that_breaks_a_safety_limit(
 
     assert violated.value.constraint == TRACY_SAFETY.workspaces[0].label
     assert SafetyStop.from_output(capsys.readouterr().out) == SafetyStop(
-        constraint=f"{violated.value.constraint}: {violated.value.violation}"
+        constraint=f"{violated.value.constraint}: {violated.value.violation}. "
+        f"{ArmOutsideItsWorkspace.recovery('the left arm')}"
     )
 
 
