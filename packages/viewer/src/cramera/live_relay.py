@@ -43,10 +43,15 @@ RELAYED_READS: Mapping[LiveRoute, FrozenSet[LiveParameter]] = {
     LiveRoute.PERCEPTION_IMAGE: frozenset({LiveParameter.KEY}),
     LiveRoute.MARKERS: frozenset(),
     LiveRoute.MARKER_TOPICS: frozenset(),
+    LiveRoute.OBJECTS: frozenset(),
+    LiveRoute.CAPTURED_OBJECTS: frozenset(),
+    LiveRoute.ROBOTS: frozenset(),
+    LiveRoute.SURFACES: frozenset(),
 }
 """
-The routes the page reads to follow a run, each with the query parameters it takes; no
-other route, and no other parameter, is relayed.
+The routes the pages read to follow a run, each with the query parameters it takes: the
+scene page's, and the objects, robots and surfaces a plugin's page, such as the plan
+builder's, shows; no other route, and no other parameter, is relayed.
 """
 
 
@@ -74,12 +79,16 @@ RELAYED_CHANGES: Mapping[LiveRoute, ChangeReach] = {
     LiveRoute.MARKER_TOPICS: ChangeReach.THIS_MACHINE,
     LiveRoute.QUERY_STEPS_NEXT: ChangeReach.CONTROLLING_DEVICES,
     LiveRoute.QUERY_STEPS_MODE: ChangeReach.CONTROLLING_DEVICES,
+    LiveRoute.MOVE: ChangeReach.THIS_MACHINE,
+    LiveRoute.CONSTRAINT: ChangeReach.THIS_MACHINE,
 }
 """
-The changes the page makes, relayed with their body, each with who may make it: ending,
-saving and discarding the recording, executing a resolution and choosing the marker
-topics read stay with this machine; letting a held run carry on and choosing whether it
-is held at every query are also offered to devices that control runs.
+The changes the pages make, relayed with their body, each with who may make it: ending,
+saving and discarding the recording, executing a resolution, choosing the marker topics
+read, moving an object of a staged world and attaching a constraint to the run's plan
+stay with this machine, which reached the publisher directly before; letting a held run
+carry on and choosing whether it is held at every query are also offered to devices
+that control runs.
 """
 
 RELAY_TIMEOUT = 30.0

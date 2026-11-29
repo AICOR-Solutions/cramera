@@ -21,6 +21,7 @@ import {
   RobotRosterKey,
   StepConstraintKey,
 } from '../../../protocol.js';
+import { readAddressOf } from '../../../live/live-client.js';
 import { JsonClient } from './builder-api.js';
 import { PlanPose } from './poses.js';
 
@@ -30,6 +31,19 @@ import { PlanPose } from './poses.js';
 const NAMESPACE_SEPARATOR = '/';
 
 // %% client
+
+/**
+ * @param {function(string, Object=): Promise<Response>} fetch Fetches a URL.
+ * @param {string} base The publisher's base URL, as the catalog names it.
+ * @param {string} relay The address of the viewer's relay of the publisher.
+ * @returns {LiveClient} A client of the publisher, reading it through the viewer's relay
+ *   at its default address, as the scene page does: the viewer's port is then the only
+ *   one the page reaches, from another device too, and a publisher that does not answer
+ *   yet is said by the viewer rather than by a refused connection.
+ */
+export function liveClientOf(fetch, base, relay) {
+  return new LiveClient(fetch, readAddressOf(base, relay));
+}
 
 export class LiveClient {
   /**

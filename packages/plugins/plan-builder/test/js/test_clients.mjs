@@ -23,7 +23,7 @@ import {
   ViewerRoute,
 } from 'cramera-viewer/protocol.js';
 import { PlanBuilderApi, RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
-import { LiveClient, LiveNames } from '../../src/cramera_plan_builder/web/builder/live-client.js';
+import { LiveClient, LiveNames, liveClientOf } from '../../src/cramera_plan_builder/web/builder/live-client.js';
 import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
 import { FakeFetch, FakeRefusal } from './support/fake-fetch.mjs';
 
@@ -33,6 +33,14 @@ const LIVE = 'http://127.0.0.1:18765';
 const route = (path) => `${VIEWER}${ViewerRoute.PLUGIN_API.slice(1)}${PlanBuilderName.PLUGIN}/${path}`;
 
 // %% plan builder routes
+
+test('the live world at its default address is read through the viewer\'s relay, another one directly', async () => {
+  const fetch = new FakeFetch();
+  const relay = `${VIEWER}${ViewerRoute.LIVE_RELAY.slice(1)}`;
+  assert.equal(liveClientOf(fetch.fetch, 'http://127.0.0.1:8765', relay).url(LiveRoute.INFO), `${relay}${LiveRoute.INFO.slice(1)}`);
+  assert.equal(liveClientOf(fetch.fetch, 'http://localhost:8765', relay).url(LiveRoute.ROBOTS), `${relay}${LiveRoute.ROBOTS.slice(1)}`);
+  assert.equal(liveClientOf(fetch.fetch, LIVE, relay).url(LiveRoute.INFO), `${LIVE}${LiveRoute.INFO}`);
+});
 
 test('the routes lie below the viewer, also when it is served below a path', () => {
   const api = new PlanBuilderApi(new FakeFetch().fetch, VIEWER);

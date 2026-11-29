@@ -115,9 +115,19 @@ outside the class: dataclasses with a `from_json` classmethod.
   `/api/live/`, so the viewer's port is the only one a page has to reach: the
   observation routes the page follows a run by, with the query parameters each takes,
   and the changes the page makes, each with who may make it (`RELAYED_CHANGES`).
-  Stopping, saving and discarding the recording and executing a resolution stay with
-  this machine; stepping through the queries is also offered behind the proxy. A
-  publisher that does not answer is a 503.
+  Stopping, saving and discarding the recording, executing a resolution, moving an
+  object of a staged world and attaching a constraint stay with this machine; stepping
+  through the queries is also offered behind the proxy. A publisher that does not
+  answer is a 503, so pages wait for a world to be published before they read it: the
+  plan builder's run status says `published` once the run's publisher answers, and
+  the scene page follows an offered world once its offer says so.
+- Pages poll, and slowly while nothing changes: the scene page's `LiveSession` asks
+  each part at its `PollInterval` while the world's state changes and at its
+  `IdleInterval` once it rested for `REST_AFTER`; the plan builder asks for the run
+  every second while one runs (or a request of its own is answered) and every
+  `IDLE_POLL_INTERVAL` otherwise, follows a live world ten times a second except the
+  twin staged in simulation for the scene page, where nothing moves, and asks for the
+  real robot's posture that often only while a mirror reports it.
 - `cramera connect user@server [--container NAME]` reaches a viewer on another machine
   through the user's `ssh`: one shared connection (`-M -S`), the viewer's port forwarded
   with `-L`, or, for a container, every browser connection carried by its own

@@ -43,6 +43,30 @@ test('the scene page is offered the robot profile\'s twin, staged as a live scen
   assert.equal(fetch.sentTo(route(PlanBuilderRoute.SCENE))[0].method, 'POST');
 });
 
+test('the twin is followed only once its world is published, so the page asks no publisher still building it', async () => {
+  const published = [false, false, true];
+  const { worlds, fetch } = sceneWith({
+    [route(PlanBuilderRoute.CATALOG)]: profiled,
+    [route(PlanBuilderRoute.SCENE)]: { ...staged(RunMode.STAGE), [SceneStagingKey.RUN]: { ...staged(RunMode.STAGE)[SceneStagingKey.RUN], [RunStatusKey.PUBLISHED]: false } },
+    [route(PlanBuilderRoute.RUN)]: () => ({ [RunStatusKey.STATE]: 'running', [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.PUBLISHED]: published.shift() ?? true }),
+  });
+  const world = await worlds.first();
+  await world.published();
+  assert.equal(fetch.sentTo(route(PlanBuilderRoute.RUN)).length, 3);
+  assert.equal(fetch.requests.some((request) => request.url.startsWith(LIVE)), false);
+});
+
+test('a twin whose demo ended is not waited for', async () => {
+  const { worlds, fetch } = sceneWith({
+    [route(PlanBuilderRoute.CATALOG)]: profiled,
+    [route(PlanBuilderRoute.SCENE)]: { ...staged(RunMode.STAGE), [SceneStagingKey.RUN]: { ...staged(RunMode.STAGE)[SceneStagingKey.RUN], [RunStatusKey.PUBLISHED]: false } },
+    [route(PlanBuilderRoute.RUN)]: { [RunStatusKey.STATE]: 'failed', [RunStatusKey.MODE]: RunMode.STAGE },
+  });
+  const world = await worlds.first();
+  await world.published();
+  assert.equal(fetch.sentTo(route(PlanBuilderRoute.RUN)).length, 1);
+});
+
 /**
  * @param {string|undefined} sync How the profile's robot syncs, or undefined for none.
  * @returns {Object} The catalog of Tracy's profile attached to the real robot.

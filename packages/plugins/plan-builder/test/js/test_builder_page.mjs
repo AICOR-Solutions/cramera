@@ -62,7 +62,7 @@ import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
@@ -486,6 +486,67 @@ async function pickObject(root, model = null) {
   (model === null ? tiles[0] : tiles.find((tile) => tile.dataset.model === model)).click();
   await settled();
 }
+
+// %% polling
+
+const pollIntervals = (timer) => [...timer.intervals.values()].filter((interval) => interval !== PollInterval.STATE);
+
+test('an idle page asks for the run every IDLE_POLL_INTERVAL, one following a run every POLL_INTERVAL', async () => {
+  const opened = await openPage();
+  assert.deepEqual(pollIntervals(opened.timer), [IDLE_POLL_INTERVAL]);
+  await addMilk(opened.root);
+  block(opened.root, 'park_arms').click();
+  byAction(opened.root, PlanAction.PERFORM)[0].click();
+  await settled();
+  assert.deepEqual(pollIntervals(opened.timer), [POLL_INTERVAL]);
+  await endRun(opened, RunState.FINISHED);
+  assert.deepEqual(pollIntervals(opened.timer), [IDLE_POLL_INTERVAL]);
+});
+
+test('the scene\'s twin staged in simulation is read once and not followed, as nothing moves in it', async () => {
+  const { api, live, timer } = await openPage();
+  const reads = { info: 0, robots: 0 };
+  const info = live.info.bind(live);
+  const robots = live.robots.bind(live);
+  live.info = async () => { reads.info += 1; return info(); };
+  live.robots = async () => { reads.robots += 1; return robots(); };
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: true, [RunStatusKey.PATH]: 'twin.py' };
+  for (let second = 0; second < 5; second += 1) {
+    await timer.tick();
+    for (let tick = 0; tick < 10; tick += 1) await timer.tickEvery(PollInterval.STATE);
+  }
+  assert.equal(reads.info, 1);
+  assert.equal(reads.robots, 1);
+  assert.deepEqual(pollIntervals(timer), [IDLE_POLL_INTERVAL]);
+});
+
+test('moving a plan\'s object leaves the scene\'s twin staged in simulation as it is', async () => {
+  const { root, page, api, live, timer } = await openPage();
+  await addMilk(root);
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: true, [RunStatusKey.PATH]: 'twin.py' };
+  await timer.tick();
+  page.placeObject(page.state.objects()[0][PlannedObjectKey.IDENTIFIER], [0.5, 0.1, 0.9, 0, 0, 0, 1]);
+  await settled();
+  assert.deepEqual(live.moves, []);
+});
+
+test('without a mirrored robot the posture is asked only with the idle poll; a mirrored one is followed', async () => {
+  const { api, timer } = await openPage();
+  let asked = 0;
+  const posture = api.posture.bind(api);
+  api.posture = async () => { asked += 1; return posture(); };
+  for (let tick = 0; tick < 20; tick += 1) await timer.tickEvery(PollInterval.STATE);
+  const followed = asked;
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
+  const polled = asked;
+  api.mirroredArms = [];
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
+  const before = asked;
+  for (let tick = 0; tick < 5; tick += 1) await timer.tickEvery(PollInterval.STATE);
+  assert.equal(followed, 0);
+  assert.equal(polled, 1);
+  assert.equal(asked - before, 5);
+});
 
 // %% starting
 
@@ -1255,7 +1316,7 @@ test('a performing run moves the robot and the objects in the 3D view as often a
 test('without a run the robot stands in the posture the real robot reports', async () => {
   const { page, api, timer, scene } = await openPage();
   api.mirrored = { left_shoulder_pan_joint: 0.3 };
-  await timer.tickEvery(PollInterval.STATE);
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   const robot = page.state.activeRobot()[PlannedRobotKey.IDENTIFIER];
   assert.deepEqual(scene().shown.live.postures.get(robot), api.mirrored);
 
@@ -1272,7 +1333,7 @@ test('an arm whose driver went silent greys the robot and says so until it repor
   const robot = page.state.activeRobot()[PlannedRobotKey.IDENTIFIER];
   api.mirrored = { left_shoulder_pan_joint: 0.3 };
   api.mirroredArms = [arm('left_arm', 4.2, false), arm('right_arm', 0.05, true)];
-  await timer.tickEvery(PollInterval.STATE);
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   assert.deepEqual([...scene().shown.live.stale], [robot]);
   assert.equal(postureLine(root).hidden, false);
   assert.equal(postureLine(root).textContent, 'Left arm: no joint states for 5 s — the picture may not match the robot.');
@@ -1286,14 +1347,14 @@ test('an arm whose driver went silent greys the robot and says so until it repor
 test('both arms silent, or never reported, are each named', async () => {
   const { api, timer, root } = await openPage();
   api.mirroredArms = [arm('left_arm', 2, false), arm('right_arm', null, false)];
-  await timer.tickEvery(PollInterval.STATE);
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   assert.equal(postureLine(root).textContent, 'Left arm: no joint states for 2 s; Right arm: no joint states yet — the picture may not match the robot.');
 });
 
 test('a mirror that never reported greys the robot', async () => {
   const { page, api, timer, scene, root } = await openPage();
   api.mirroredArms = [];
-  await timer.tickEvery(PollInterval.STATE);
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   assert.deepEqual([...scene().shown.live.stale], [page.state.activeRobot()[PlannedRobotKey.IDENTIFIER]]);
   assert.equal(postureLine(root).textContent, 'No joint states from the robot yet — the picture may not match the robot.');
 });
@@ -1301,7 +1362,7 @@ test('a mirror that never reported greys the robot', async () => {
 test('a posture the plan builder no longer answers greys the robot', async () => {
   const { page, api, timer, scene, root } = await openPage();
   api.mirroredArms = [arm('left_arm', 0.05, true), arm('right_arm', 0.05, true)];
-  await timer.tickEvery(PollInterval.STATE);
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   api.postureFails = true;
   await timer.tickEvery(PollInterval.STATE);
   assert.deepEqual([...scene().shown.live.stale], [page.state.activeRobot()[PlannedRobotKey.IDENTIFIER]]);
@@ -2703,6 +2764,7 @@ test('a plan builder silent for a while is asked less often, says to start the p
       clock.now += POLL_INTERVAL;
       for (let tick = 0; tick < POLL_INTERVAL / PollInterval.STATE; tick += 1) await timer.tickEvery(PollInterval.STATE);
       await timer.tickEvery(POLL_INTERVAL);
+      await timer.tickEvery(IDLE_POLL_INTERVAL);
     }
   };
   await passSeconds(5);
@@ -2721,7 +2783,8 @@ test('a plan builder silent for a while is asked less often, says to start the p
     postures += 1;
     return posture();
   };
-  await timer.tickEvery(PollInterval.STATE);
+  // a robot not mirrored is asked for its posture with the idle poll again
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
   assert.equal(postures, 1);
   assert.equal(asked.postures, answered);
 });

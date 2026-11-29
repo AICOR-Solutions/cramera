@@ -62,6 +62,7 @@ from cramera_protocol.plan_builder import (
     RobotModel,
     RunMode,
     RunRequest,
+    RunState,
     RunStatus,
     SavedNames,
     UrdfEnvironment,
@@ -128,6 +129,46 @@ class JsonBody:
             return json.loads(self.request.body.decode("utf-8"))
         except ValueError as error:
             raise MalformedRequestBody(str(error)) from error
+
+
+# %% the live publisher
+
+
+@dataclass
+class PublisherProbe:
+    """
+    Whether the live publisher of the demo running now answers, asked until it did once
+    for that demo: the pages read a run's live world only from then on, so a world still
+    being built is not asked for each second.
+    """
+
+    published: Optional[object] = None
+    """
+    The running demo whose publisher answered, or None.
+    """
+
+    def answers(self, live_url: str, demo: Optional[object]) -> bool:
+        """
+        :param live_url: The base URL of the live publisher.
+        :param demo: The running demo.
+        :return: Whether its publisher answers, as it does once its world is built.
+        """
+        if demo is None:
+            return False
+        if self.published is demo:
+            return True
+        # A publisher that does not answer yet is still building its world; its
+        # pages wait, and the warm-ups say on the console when and why they start.
+        try:
+            with urllib.request.urlopen(
+                f"{live_url}{LiveRoute.INFO}", timeout=TWIN_PROBE_TIMEOUT
+            ):
+                pass
+        except (urllib.error.URLError, OSError) as error:
+            logger.debug("the demo's live publisher does not answer yet: %s", error)
+            return False
+        self.published = demo
+        return True
 
 
 # %% routes
@@ -243,6 +284,11 @@ class PlanBuilderRoutes:
     mirror: PostureMirror = field(default_factory=PostureMirror)
     """
     Mirrors where the real robot stands, while the builder is attached to it.
+    """
+
+    publisher: PublisherProbe = field(default_factory=PublisherProbe)
+    """
+    Whether the running demo's live publisher answers yet.
     """
 
     def declarations(self) -> List[RouteDeclaration]:
@@ -626,13 +672,23 @@ class PlanBuilderRoutes:
         :return: The state, saying whether the gate holds a passed validation, which
             the page compares with its own, as a restart of the plan builder empties
             the gate, and whether the demo only stages the twin in a simulation, which
-            an application around the plan builder may let end with leaving the site.
+            an application around the plan builder may let end with leaving the site,
+            and, while it runs, whether its live world is published yet.
         """
+        current = self.runner.current
+        running = (
+            status.state is RunState.RUNNING
+            and current is not None
+            and current.process.poll() is None
+        )
         return replace(
             status,
             validation_held=self.gate.holds_validation(),
             simulated_twin=status.mode is RunMode.STAGE
             and self.profile.connection is not RobotConnection.REAL,
+            published=(
+                self.publisher.answers(self.live_url, current) if running else None
+            ),
         )
 
     def answer_posture(self, request: Request) -> Response:
@@ -692,16 +748,7 @@ class PlanBuilderRoutes:
             or current.process.poll() is not None
         ):
             return False
-        # A publisher that does not answer yet is still building its world; the
-        # warm-ups wait, and say on the console when and why they start.
-        try:
-            with urllib.request.urlopen(
-                f"{self.live_url}{LiveRoute.INFO}", timeout=TWIN_PROBE_TIMEOUT
-            ):
-                return True
-        except (urllib.error.URLError, OSError) as error:
-            logger.debug("the staged twin's publisher does not answer yet: %s", error)
-            return False
+        return self.publisher.answers(self.live_url, current)
 
     # %% scans
 

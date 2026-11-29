@@ -11,6 +11,18 @@ import { Capability, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerO
  */
 export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000 });
 
+/**
+ * How often each part is polled while the world rests, in milliseconds: a world whose
+ * state did not change for `REST_AFTER` is asked rarely, and at the full rate again as
+ * soon as a poll of its state sees it change.
+ */
+export const IdleInterval = Object.freeze({ INFO: 2000, STATE: 1000, PLAN: 2000, RECORDING: 2000, RESOLUTIONS: 2000, QUERY_STEPS: 2000, DETECTED_EVENTS: 2000, MARKER_TOPICS: 5000 });
+
+/**
+ * How long, in milliseconds, the world's state must stay unchanged before it rests.
+ */
+export const REST_AFTER = 2000;
+
 // %% callbacks
 
 /**
@@ -163,16 +175,36 @@ export class LiveSession {
   #pending = new Set();
 
   /**
+   * When the world last changed, connected or was shown, by the session's clock.
+   * @type {number}
+   */
+  #changedAt = 0;
+
+  /**
+   * When each part was last polled, by its `PollInterval` name.
+   * @type {Map<string, number>}
+   */
+  #polledAt = new Map();
+
+  /**
+   * The session's clock, in milliseconds.
+   * @type {function(): number}
+   */
+  #clock;
+
+  /**
    * @param {import('./live-client.js').LiveClient} client The publisher's routes.
    * @param {{setInterval: Function, clearInterval: Function}} timers Starts and stops timers.
    * @param {import('../core/event-bus.js').EventBus} bus The bus connection changes are published on.
    * @param {LiveListener} listener What the session reports to.
+   * @param {function(): number} clock The time in milliseconds.
    */
-  constructor(client, timers, bus, listener) {
+  constructor(client, timers, bus, listener, clock = () => Date.now()) {
     this.client = client;
     this.#timers = timers;
     this.#bus = bus;
     this.#listener = listener;
+    this.#clock = clock;
   }
 
   /**
@@ -180,14 +212,15 @@ export class LiveSession {
    */
   start() {
     this.stop();
-    this.#every(PollInterval.INFO, () => this.pollInfo());
-    this.#every(PollInterval.STATE, () => this.pollState());
-    this.#every(PollInterval.PLAN, () => this.pollPlan());
-    this.#every(PollInterval.RECORDING, () => this.pollRecording());
-    this.#every(PollInterval.RESOLUTIONS, () => this.pollResolutions());
-    this.#every(PollInterval.QUERY_STEPS, () => this.pollQuerySteps());
-    this.#every(PollInterval.DETECTED_EVENTS, () => this.pollDetectedEvents());
-    this.#every(PollInterval.MARKER_TOPICS, () => this.pollMarkerTopics());
+    this.#changed();
+    this.#every('INFO', () => this.pollInfo());
+    this.#every('STATE', () => this.pollState());
+    this.#every('PLAN', () => this.pollPlan());
+    this.#every('RECORDING', () => this.pollRecording());
+    this.#every('RESOLUTIONS', () => this.pollResolutions());
+    this.#every('QUERY_STEPS', () => this.pollQuerySteps());
+    this.#every('DETECTED_EVENTS', () => this.pollDetectedEvents());
+    this.#every('MARKER_TOPICS', () => this.pollMarkerTopics());
     this.pollInfo();
   }
 
@@ -197,6 +230,7 @@ export class LiveSession {
   stop() {
     for (const interval of this.#intervals) this.#timers.clearInterval(interval);
     this.#intervals = [];
+    this.#polledAt.clear();
     if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
     this.info = null;
     this.#shownSignature = null;
@@ -216,6 +250,7 @@ export class LiveSession {
    * Tell the session that the publisher's scene is shown, so states apply to it.
    */
   sceneShown() {
+    this.#changed();
     this.#sceneShown = true;
     this.#sequenceNumber = -1;
     this.#markersVersion = null;
@@ -230,10 +265,12 @@ export class LiveSession {
     const info = await this.#once(LiveRoute.INFO);
     if (info === undefined) return;
     if (info === null) {
+      if (this.info) this.#changed();
       if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
       this.info = null;
       return;
     }
+    if (!this.info) this.#changed();
     if (!this.info) this.#bus.publish(ViewerEvent.LIVE_CONNECTED, info);
     this.info = info;
     const signature = info[LiveInfoKey.BUNDLE_SIGNATURE] ?? null;
@@ -255,6 +292,7 @@ export class LiveSession {
     const state = await this.#once(LiveRoute.STATE);
     if (!state) return;
     if (state[LiveStateKey.SEQUENCE_NUMBER] > this.#sequenceNumber) {
+      this.#changed();
       this.#sequenceNumber = state[LiveStateKey.SEQUENCE_NUMBER];
       this.#listener.showState(state);
     }
@@ -355,10 +393,25 @@ export class LiveSession {
   }
 
   /**
-   * @param {number} milliseconds The interval.
-   * @param {function(): void} poll The poll to repeat.
+   * Note that the world changed, so every part is polled at its full rate again.
    */
-  #every(milliseconds, poll) {
-    this.#intervals.push(this.#timers.setInterval(poll, milliseconds));
+  #changed() {
+    this.#changedAt = this.#clock();
+  }
+
+  /**
+   * @param {string} part The part's name in `PollInterval` and `IdleInterval`.
+   * @param {function(): Promise<void>} poll The poll to repeat: at the part's full rate, and at
+   *   its idle interval while the world rests.
+   */
+  #every(part, poll) {
+    const tick = () => {
+      const now = this.#clock();
+      const rests = now - this.#changedAt >= REST_AFTER;
+      if (rests && now - (this.#polledAt.get(part) ?? -Infinity) < IdleInterval[part]) return;
+      this.#polledAt.set(part, now);
+      return poll();
+    };
+    this.#intervals.push(this.#timers.setInterval(tick, PollInterval[part]));
   }
 }

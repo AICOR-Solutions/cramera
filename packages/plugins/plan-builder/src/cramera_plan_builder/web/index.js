@@ -14,6 +14,7 @@ import {
   RobotProfileKey,
   RobotSync,
   RunMode,
+  RunState,
   RunStatusKey,
   SceneKey,
   SceneStagingKey,
@@ -92,14 +93,42 @@ export const TwinText = Object.freeze({
 // %% the twin
 
 /**
+ * How often, in milliseconds, the scene page asks whether the staged twin's world is
+ * published yet, before it follows the world.
+ */
+export const PUBLISHED_POLL_INTERVAL = 500;
+
+/**
+ * @param {PlanBuilderApi} api The plan builder's routes.
+ * @param {Object} run The `RunStatus` the staging answered.
+ * @param {function(number): Promise<void>} wait Waits a number of milliseconds.
+ * @returns {Promise<void>} Settles once the staged demo's world is published or the demo
+ *   no longer runs, so the scene page asks the publisher nothing while it builds its
+ *   world, which the viewer would refuse each time.
+ */
+async function publishedWorld(api, run, wait) {
+  let status = run;
+  while (status[RunStatusKey.STATE] === RunState.RUNNING && status[RunStatusKey.PUBLISHED] === false) {
+    await wait(PUBLISHED_POLL_INTERVAL);
+    // the page then follows the world at once, as it did before it could wait for it
+    status = await api.runStatus().catch((error) => {
+      console.warn('Whether the twin\'s world is published could not be read; following it now:', error);
+      return null;
+    });
+    if (status === null) return;
+  }
+}
+
+/**
  * Offer the scene page the robot profile's twin; a deployment without a profile offers
  * none.
  * @param {import('../../app/plugin-modules.js').WorldOffers} worlds The worlds offered
  *   to the scene page.
  * @param {PlanBuilderApi} api The plan builder's routes.
  * @param {Promise<Object>=} catalog The plan builder's catalog, once read.
+ * @param {function(number): Promise<void>=} wait Waits a number of milliseconds.
  */
-export function offerTwin(worlds, api, catalog = api.catalog()) {
+export function offerTwin(worlds, api, catalog = api.catalog(), wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))) {
   worlds.offer(async () => {
     const profile = (await catalog)[PlanBuilderCatalogKey.PROFILE];
     if (!profile) return null;
@@ -109,7 +138,8 @@ export function offerTwin(worlds, api, catalog = api.catalog()) {
     // attached to the real robot, the twin holds no objects until a sync finds them
     const attached = Object.values(profile[RobotProfileKey.EXECUTORS] ?? {}).includes(ExecutorKind.REAL);
     const shown = attached ? TwinText.attached(robot, profile[RobotProfileKey.SYNC] ?? null) : TwinText.staged(robot);
-    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged);
+    const published = () => publishedWorld(api, staging[SceneStagingKey.RUN], wait);
+    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged, published);
   });
 }
 

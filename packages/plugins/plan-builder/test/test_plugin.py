@@ -997,6 +997,34 @@ def test_the_warm_ups_start_once_the_scene_s_twin_is_shown(
     assert not released_before_shown
 
 
+def test_a_run_says_once_its_live_world_is_published(serve, output, workspace_loader):
+    """
+    The pages read the run's live world only once its publisher answers, so a world
+    still being built is not asked for, which the viewer would refuse each time.
+    """
+    plugin = twin_plugin(output, workspace_loader)
+    publisher = ThreadingHTTPServer(("127.0.0.1", 0), LivePublisherStandIn)
+    plugin.environment = {
+        **plugin.environment,
+        PlanBuilderVariable.PORT: str(publisher.server_address[1]),
+    }
+    answerer = serve(plugin)
+    idle = run_status(answerer)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    building = run_status(answerer)
+    threading.Thread(target=publisher.serve_forever, daemon=True).start()
+    shown = run_status(answerer)
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+    publisher.shutdown()
+    publisher.server_close()
+    ended = run_status(answerer)
+
+    assert idle.published is None
+    assert building.state is RunState.RUNNING and building.published is False
+    assert shown.published is True
+    assert ended.published is None
+
+
 def test_the_demo_interpreter_is_prepared_as_the_warm_ups_are_released_and_closed_with_the_viewer(
     output, workspace_loader, scenes, locations
 ):

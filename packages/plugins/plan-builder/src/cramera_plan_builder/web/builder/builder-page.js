@@ -87,6 +87,13 @@ import { REASON_TEXTS, StepsView, stepParameters } from './steps-view.js';
 export const POLL_INTERVAL = 1000;
 
 /**
+ * How often, in milliseconds, the page asks whether a demo started while it follows
+ * none: nothing it shows changes meanwhile but by its own requests, which it answers at
+ * once, so it asks rarely, for a run started from elsewhere, such as the scene page.
+ */
+export const IDLE_POLL_INTERVAL = 5000;
+
+/**
  * The longest wait, in milliseconds, between two polls of a plan builder that does not
  * answer: each poll it did not answer doubles the wait, from `POLL_INTERVAL` on, and
  * nothing else is asked of it meanwhile.
@@ -713,6 +720,18 @@ export class BuilderPage {
   #polling = null;
 
   /**
+   * The interval, in milliseconds, the run is asked for at.
+   * @type {number}
+   */
+  #pollInterval = POLL_INTERVAL;
+
+  /**
+   * The demo file of the run this page started last, or null.
+   * @type {string|null}
+   */
+  #startedPath = null;
+
+  /**
    * The handle of following the live robots and objects, or null.
    * @type {*}
    */
@@ -935,8 +954,42 @@ export class BuilderPage {
       this.#elements.listen(this.#environment.window, DomEvent.BEFORE_UNLOAD, (event) => this.#beforeLeaving(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
     }
-    this.#polling = this.#environment.timer.repeat(() => this.#poll(), POLL_INTERVAL);
+    this.#schedulePolls();
     this.#following = this.#environment.timer.repeat(() => this.#follow(), PollInterval.STATE);
+    // the run and the posture are known at once, not only after the first interval
+    await this.#poll();
+  }
+
+  /**
+   * Ask for the run every `POLL_INTERVAL` while the page follows one (or waits for its
+   * own request, or for a plan builder that does not answer), else every
+   * `IDLE_POLL_INTERVAL`.
+   */
+  #schedulePolls() {
+    const interval = this.#followsRun() ? POLL_INTERVAL : IDLE_POLL_INTERVAL;
+    if (this.#polling !== null && this.#pollInterval === interval) return;
+    if (this.#polling !== null) this.#environment.timer.cancel(this.#polling);
+    this.#pollInterval = interval;
+    this.#polling = this.#environment.timer.repeat(() => this.#poll(), interval);
+  }
+
+  /**
+   * @returns {boolean} Whether something the page shows may change without its own
+   *   doing: a demo runs that is not the twin staged in simulation for the scene page,
+   *   the page waits for a request or stops a run, or the plan builder does not answer.
+   */
+  #followsRun() {
+    if (this.#request !== null || this.#stopping || this.#unanswered !== null) return true;
+    return ACTIVE_STATES.includes(this.#run[RunStatusKey.STATE]) && !this.#quietTwin();
+  }
+
+  /**
+   * @returns {boolean} Whether the demo running is the twin staged in simulation by
+   *   another page, the scene page: nothing moves in it, so its world is read once and
+   *   not followed.
+   */
+  #quietTwin() {
+    return this.#run[RunStatusKey.SIMULATED_TWIN] === true && this.#run[RunStatusKey.PATH] !== this.#startedPath;
   }
 
   /**
@@ -1042,6 +1095,8 @@ export class BuilderPage {
    * @param {Object} before The plan document before.
    */
   #moveLiveObjects(before) {
+    // the twin staged for the scene page shows the deployment's world, not this plan's
+    if (this.#quietTwin()) return;
     const poses = new Map(before[PlanKey.OBJECTS].map((object) => [object[PlannedObjectKey.IDENTIFIER], JSON.stringify(object[PlannedObjectKey.POSE])]));
     for (const object of this.state.objects()) {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
@@ -1660,6 +1715,7 @@ export class BuilderPage {
       this.#validation = null;
     }
     this.#safetyBanner.reset();
+    this.#startedPath = status[RunStatusKey.PATH] ?? null;
     this.#runShown = mode !== RunMode.STAGE;
     this.#progressHidden = false;
     this.#runPlan = JSON.stringify(this.state.document);
@@ -1670,6 +1726,7 @@ export class BuilderPage {
     this.#world = PageWorld.empty();
     this.#attached.clear();
     this.#run = status;
+    this.#schedulePolls();
     this.render();
   }
 
@@ -1954,18 +2011,30 @@ export class BuilderPage {
     if (!LIVE_STATES.includes(run[RunStatusKey.STATE])) this.#keepRunObjects();
     // a validation answered while the status was asked for is newer than the status
     if (answered && this.#validation === validation && run[RunStatusKey.VALIDATION_HELD] === false) this.#dropLostValidation();
-    const world = this.#publishes(run) ? await this.#readWorld().catch(() => PageWorld.empty()) : PageWorld.empty();
+    const kept = this.#quietTwin() && this.#world.published && previous[RunStatusKey.PATH] === run[RunStatusKey.PATH];
+    const world = kept ? this.#world : this.#publishes(run) ? await this.#readWorld().catch(() => PageWorld.empty()) : PageWorld.empty();
     if (world.images.length > 0) this.#cameraImages = world.images;
     const changed = before !== run[RunStatusKey.STATE] || world.published !== this.#world.published || world.signature() !== this.#world.signature();
     this.#world = world;
     this.#polled = false;
     this.#noteRunObjects();
     this.#noteSceneChange();
+    this.#schedulePolls();
+    // without a world to follow, the posture of a robot not mirrored is asked with this poll
+    if (!this.#world.published && !this.#postureFollowed()) await this.#followPosture();
     if (changed) this.render();
     else {
       this.#showRun();
       this.#showScene();
     }
+  }
+
+  /**
+   * @returns {boolean} Whether the posture the plan builder reports is followed as often
+   *   as a live world: while it mirrors the real robot, or reported joints of it.
+   */
+  #postureFollowed() {
+    return this.#mirroring || Object.keys(this.#mirrored).length > 0;
   }
 
   /**
@@ -2065,6 +2134,8 @@ export class BuilderPage {
    */
   #publishes(run) {
     if (!LIVE_STATES.includes(run[RunStatusKey.STATE])) return false;
+    // the plan builder says once the world is built; asked earlier, the viewer refuses
+    if (run[RunStatusKey.PUBLISHED] === false) return false;
     const real = run[RunStatusKey.MODE] === RunMode.ROBOT && this.#robotExecutor() === ExecutorKind.REAL;
     return !real || (run[RunStatusKey.EVENTS] ?? []).length > 0;
   }
@@ -2101,7 +2172,9 @@ export class BuilderPage {
    */
   async #follow() {
     if (this.#followed || this.#unanswered !== null) return;
-    if (!this.#world.published) return this.#followPosture();
+    if (!this.#world.published) return this.#postureFollowed() ? this.#followPosture() : undefined;
+    // nothing moves in the twin staged in simulation for the scene page
+    if (this.#quietTwin()) return;
     this.#followed = true;
     const live = this.#live;
     const answer = await Promise.all([live.robots(), live.capturedObjects()]).catch(() => null);
@@ -2334,7 +2407,7 @@ export class BuilderPage {
    */
   placeObject(identifier, pose) {
     this.edit(() => this.state.setObjectPose(identifier, pose));
-    const key = this.#world.keys.get(identifier);
+    const key = this.#quietTwin() ? undefined : this.#world.keys.get(identifier);
     if (key) this.#live.move(key, pose, true).catch((error) => this.report(error.message, Tone.ERROR));
   }
 

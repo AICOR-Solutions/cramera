@@ -586,7 +586,12 @@ export class Application {
     // twin, comes before the scenes directories' first bundle
     this.#status.loading('Looking for the world to show…');
     const offered = await context.worlds.first();
-    if (offered) this.connectLive(offered.address, offered);
+    if (offered) {
+      // a world still being built is waited for, not asked for each second
+      this.#status.loading(offered.waiting);
+      await offered.published();
+      this.connectLive(offered.address, offered);
+    }
     else if (choice.scene) await this.show(choice.scene);
     else this.#fail('No scenes found. Record a run or add a scenes directory.');
   }

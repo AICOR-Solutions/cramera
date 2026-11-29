@@ -3941,6 +3941,11 @@ class RunStatusKey(StrEnum):
     Whether the demo only stages the deployment's twin in a simulation.
     """
 
+    PUBLISHED = "published"
+    """
+    Whether the running demo's live world is published yet.
+    """
+
 
 @dataclass(kw_only=True)
 class RunStatus(JsonDocument):
@@ -4013,6 +4018,13 @@ class RunStatus(JsonDocument):
     run of a plan, and for a staged world while attached to the real robot, where a
     staged world may be what drives it; None where the status does not say, as the demo
     process's own does not.
+    """
+
+    published: Optional[bool] = document_field(RunStatusKey.PUBLISHED, default=None)
+    """
+    Whether the running demo's live publisher answers, as it does once its world is
+    built: pages read the live world only from then on. None while no demo runs, and
+    where the status does not say.
     """
 
 

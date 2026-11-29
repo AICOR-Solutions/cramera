@@ -19,8 +19,10 @@ export class WorldOffer {
    * @param {string=} ended What the page says once the publisher stopped answering.
    * @param {boolean=} badged Whether the 3D view's badge says it follows a live run;
    *   a world where nothing moves, such as a twin staged to be looked at, goes without.
+   * @param {function(): Promise<void>=} published Settles once the world is published,
+   *   so the page asks its publisher nothing before; at once by default.
    */
-  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true) {
+  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true, published = async () => {}) {
     /**
      * The live publisher's address.
      * @type {string}
@@ -46,6 +48,11 @@ export class WorldOffer {
      * @type {boolean}
      */
     this.badged = badged;
+    /**
+     * Settles once the world is published.
+     * @type {function(): Promise<void>}
+     */
+    this.published = published;
   }
 }
 

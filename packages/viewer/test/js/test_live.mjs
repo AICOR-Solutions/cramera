@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
 import { liveAddressOf, sceneOf, withLive } from '../../src/cramera/web/core/scene-address.js';
 import { LiveClient, readAddressOf } from '../../src/cramera/web/live/live-client.js';
-import { LiveListener, LiveSession, PollInterval } from '../../src/cramera/web/live/live-session.js';
+import { IdleInterval, LiveListener, LiveSession, PollInterval, REST_AFTER } from '../../src/cramera/web/live/live-session.js';
 import { DEFAULT_LIVE_ADDRESS, LiveActions, LiveBadge, LiveBadgeState, LivePanel, MarkerNote, offeredText, recordingText } from '../../src/cramera/web/panels/live-panel.js';
 import { MarkerNamespace } from '../../src/cramera/web/scene/debug-markers.js';
 import {
@@ -98,6 +98,56 @@ test('a session polls every part at its own interval and stops all of them', () 
   assert.deepEqual([...timers.intervals.values()].map((timer) => timer.milliseconds).sort((a, b) => a - b), Object.values(PollInterval).sort((a, b) => a - b));
   session.stop();
   assert.equal(timers.intervals.size, 0);
+});
+
+/**
+ * Run the session's timers for a while, the clock advancing in steps of the fastest one.
+ * @param {ManualTimers} timers The session's timers.
+ * @param {{now: number}} clock The session's clock.
+ * @param {number} milliseconds How long.
+ */
+async function runFor(timers, clock, milliseconds) {
+  const end = clock.now + milliseconds;
+  while (clock.now < end) {
+    clock.now += PollInterval.STATE;
+    for (const timer of [...timers.intervals.values()]) if (clock.now % timer.milliseconds === 0) await timer.callback();
+  }
+}
+
+test('a world that rests is polled at the idle intervals, one that moves at the full rate again', async () => {
+  let sequence = 1;
+  const { client, reads } = fakeClient({
+    [LiveRoute.INFO]: INFO,
+    [LiveRoute.LIVE_SCENE]: { [LiveSceneKey.SCENE]: '__live__' },
+    [LiveRoute.STATE]: () => ({ [LiveStateKey.SEQUENCE_NUMBER]: sequence }),
+    [LiveRoute.PLAN]: {},
+    [LiveRoute.STATECHART]: {},
+    [LiveRoute.RECORDING]: {},
+  });
+  const timers = new ManualTimers();
+  const clock = { now: 0 };
+  const session = new LiveSession(client, timers, new EventBus(), recordingListener().listener, () => clock.now);
+  session.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  session.sceneShown();
+  await runFor(timers, clock, REST_AFTER);
+  reads.length = 0;
+  await runFor(timers, clock, 10000);
+  const resting = reads.filter((route) => route === LiveRoute.STATE).length;
+  const restingPlans = reads.filter((route) => route === LiveRoute.PLAN).length;
+  reads.length = 0;
+  sequence += 1;
+  await runFor(timers, clock, PollInterval.STATE + IdleInterval.STATE);
+  reads.length = 0;
+  for (let step = 0; step < 10; step += 1) {
+    sequence += 1;
+    await runFor(timers, clock, PollInterval.STATE);
+  }
+  const moving = reads.filter((route) => route === LiveRoute.STATE).length;
+  session.stop();
+  assert.ok(resting > 0 && resting <= 10000 / IdleInterval.STATE + 1, `the resting state was read ${resting} times in 10 s`);
+  assert.ok(restingPlans <= 10000 / IdleInterval.PLAN + 1, `the resting plan was read ${restingPlans} times in 10 s`);
+  assert.equal(moving, 10);
 });
 
 test('a connection is announced once and the world\'s scene shown when its model changes', async () => {
