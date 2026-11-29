@@ -30,6 +30,7 @@ from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.robots.stretch import Stretch
+from semantic_digital_twin.robots.tiago import TiagoMujoco
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.robots.unitree_g1 import UnitreeG1
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
@@ -225,6 +226,24 @@ def test_a_description_that_is_no_urdf_is_unavailable(tmp_path):
     mjcf.write_text("<mujoco/>", encoding="utf-8")
     with pytest.raises(RobotDescriptionUnavailable):
         RobotDescription(described_by(mjcf.as_uri())).write(tmp_path / "out")
+
+
+@pytest.mark.skipif(
+    not TiagoMujoco.is_description_installed(),
+    reason="the MuJoCo model of the Tiago is not installed",
+)
+def test_a_robot_reading_its_own_mjcf_is_shown_from_a_urdf_of_its_world(tmp_path):
+    """
+    A browser draws URDF only; a robot that reads its MJCF itself, such as the Tiago of
+    MuJoCo's own model, is written as the URDF of the world it reads, with its meshes.
+    """
+    urdf = RobotDescription(TiagoMujoco).write(tmp_path)
+    identifier = ROBOT_NAMES.identifier_of(TiagoMujoco)
+    assert urdf == tmp_path / f"{identifier}.urdf"
+    text = urdf.read_text(encoding="utf-8")
+    assert 'name="arm_left_1_joint"' in text
+    assert 'name="gripper_left_left_finger_joint"' in text
+    assert list((tmp_path / "meshes").rglob("*.stl"))
 
 
 def test_a_xacro_that_does_not_expand_is_unavailable(tmp_path):
