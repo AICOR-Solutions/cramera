@@ -117,6 +117,19 @@ export const URDF_FOLDER_KEY = 'cramera.plan-builder.urdf-folder';
 export const DRAFT_KEY = 'cramera.plan-builder.draft';
 
 /**
+ * @param {Object|null} profile The robot profile the viewer is configured with, or null.
+ * @returns {string} The storage key of the draft of a page configured with the profile:
+ *   one draft per robot and environment a profile configures, so a page restarted with
+ *   another profile starts afresh rather than with the plan left for another robot, and
+ *   finds that plan again once restarted with its profile.
+ */
+export function draftKey(profile) {
+  const robot = profile?.[RobotProfileKey.ROBOT];
+  if (!robot) return DRAFT_KEY;
+  return `${DRAFT_KEY}.${robot}.${profile[RobotProfileKey.ENVIRONMENT] ?? ''}`;
+}
+
+/**
  * The class of the page's main area while a goal editor is open.
  */
 const GOAL_MODE_CLASS = 'goal-mode';
@@ -851,7 +864,7 @@ export class BuilderPage {
     this.#layout(statusLine);
     await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
-    const draft = this.#environment.storage.getItem(DRAFT_KEY);
+    const draft = this.#environment.storage.getItem(draftKey(profile));
     if (saved) await this.#open(saved);
     else if (draft !== null) this.#restore(JSON.parse(draft));
     this.render();
@@ -882,7 +895,7 @@ export class BuilderPage {
     parts.constraints.render();
     const robot = state.activeRobot();
     if (robot) this.#environment.storage.setItem(ROBOT_MODEL_KEY, robot[PlannedRobotKey.MODEL]);
-    this.#environment.storage.setItem(DRAFT_KEY, JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
+    this.#environment.storage.setItem(draftKey(state.catalog[PlanBuilderCatalogKey.PROFILE]), JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
     parts.replaceConfirm.hidden = this.#pendingReplace === null;
     parts.describeGoal.hidden = this.#goalEditors.length === 0;
     parts.describeGoal.disabled = this.lockedByRun() !== null;

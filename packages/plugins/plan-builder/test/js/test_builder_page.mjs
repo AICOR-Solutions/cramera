@@ -2946,6 +2946,40 @@ test('a reload keeps the plan as it was edited', async () => {
   assert.equal(steps(root).length, 3);
 });
 
+/**
+ * @param {string} robot The robot model the profile configures.
+ * @param {string} environment The environment the profile configures.
+ * @param {Object|null} browser A page as `openPage` answers it, whose browser storage the
+ *   page shares, or null for a browser of its own.
+ * @returns {Promise<Object>} A page configured with that profile, as after a restart of
+ *   the viewer with another robot profile.
+ */
+const openConfigured = (robot, environment, browser = null) => openPage('', ({ api, storage }) => {
+  api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = { [RobotProfileKey.ROBOT]: robot, [RobotProfileKey.LABEL]: robot, [RobotProfileKey.ENVIRONMENT]: environment };
+  for (const [key, value] of browser?.storage.items ?? []) storage.setItem(key, value);
+}, { robot: false });
+
+test('a page configured with another robot profile starts afresh, not with the plan left for the first', async () => {
+  const first = await openConfigured('tracy', 'lab');
+  first.page.edit(() => first.page.state.setField(PlanKey.NAME, 'sort the cubes'));
+
+  const { page } = await openConfigured('pr2', 'kitchen', first);
+
+  assert.notEqual(page.state.field(PlanKey.NAME), 'sort the cubes');
+  assert.deepEqual(page.state.robots().map((robot) => robot[PlannedRobotKey.MODEL]), ['pr2']);
+  assert.equal(page.state.field(PlanKey.ENVIRONMENT), 'kitchen');
+});
+
+test('a page configured with a profile again shows the plan left for it', async () => {
+  const first = await openConfigured('tracy', 'lab');
+  first.page.edit(() => first.page.state.setField(PlanKey.NAME, 'sort the cubes'));
+  const other = await openConfigured('pr2', 'kitchen', first);
+
+  const { page } = await openConfigured('tracy', 'lab', other);
+
+  assert.equal(page.state.field(PlanKey.NAME), 'sort the cubes');
+});
+
 test('a page loaded again during a run names the steps of the run as the plan does', async () => {
   const opened = await pickAndPlace();
   const [, pick] = opened.page.state.steps();
