@@ -46,7 +46,7 @@ from cramera_bridge.live.perception_images import PNG_DATA_URL_PREFIX, PNG_SIGNA
 from cramera_bridge.live.ros_perception_images import image_title
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.demo import PlannedTaskDemo, SceneWorlds
-from cramera_bridge.plans.grounding import PlanGrounding
+from cramera_bridge.plans.grounding import NOT_SEEN, PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.safety import WORKSPACE_MARGIN
 from cramera_bridge.plans.steps import StepActions
@@ -1103,7 +1103,7 @@ def test_a_detection_assumed_from_the_twin_is_checked_again_when_the_plan_runs(
     assert abandoned.value == StepAbandoned(
         detect.step,
         demo.step_run.attempts,
-        NothingPerceived(semantic_annotation=PlannedGraspableFromAbove).error_message(),
+        NOT_SEEN,
     )
 
 
