@@ -833,7 +833,7 @@ test('a profile naming the sentences it offers shows only those, and no field to
   }, { robot: false });
   const sentences = root.findAll((element) => element.className === 'sentence-text').map((element) => element.textContent);
   assert.deepEqual(sentences, ['Look where it operates']);
-  assert.equal(byAction(root, PlanAction.CONSTRAINT_TEXT)[0].parentElement.hidden, true);
+  assert.deepEqual([byAction(root, PlanAction.CONSTRAINT_TEXT).length, byAction(root, PlanAction.ADD_CONSTRAINT).length], [0, 0]);
 });
 
 test('robots are added, edited and removed', async () => {

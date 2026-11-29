@@ -165,8 +165,8 @@ export class ConstraintsView {
     });
     const row = elements.create('div', 'button-row');
     row.append(input, elements.button('Add', PlanAction.ADD_CONSTRAINT, add));
-    row.hidden = !sentences.writable;
-    this.element.append(this.#cards, row, this.#explanation());
+    // the page's button rows are laid out as flex boxes, which `hidden` does not hide
+    this.element.append(...[this.#cards, sentences.writable ? row : null, this.#explanation()].filter(Boolean));
   }
 
   /**
