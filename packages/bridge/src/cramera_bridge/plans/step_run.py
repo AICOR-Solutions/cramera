@@ -59,18 +59,16 @@ from cramera_bridge.plans.run_log import (
     StepRegrounded,
     StepScheduled,
     StepStarted,
-    View,
 )
+from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.steps import StepActions, StepArguments
 from cramera_bridge.plans.world import PlannedGraspable
 from cramera_protocol.detection import DetectedObjectReference, DetectionRegion
-from cramera_protocol.live_messages import ConstraintMonitorType, MonitorParameterKey
-from cramera_protocol.plan_builder import PlanStep, StepConstraint
+from cramera_protocol.plan_builder import PlanStep
 from cramera_protocol.robot_profile import RuntimeCheck, SafetyLimits
-from cramph.composites import CancelledWhenTrue
 from cramph.composites import Sequence as StepSequence
-from cramph.data_types import LifeCycleValue, ObservationStateValue
+from cramph.data_types import LifeCycleValue
 from cramph.exceptions import ExecutionFailure
 from cramph.executor import (
     Executor,
@@ -81,7 +79,6 @@ from cramph.executor import (
 from cramph.node import StatechartNode
 from cramph.state_history import StateHistory, StateHistoryObserver
 from giskardpy.motion_statechart.exceptions import SafetyConstraintViolated
-from giskardpy.motion_statechart.monitors.cartesian_monitors import OutOfFieldOfView
 from giskardpy.motion_statechart.monitors.safety_monitors import (
     CancelOnSafetyViolation,
     ToolOutsideWorkspace,
@@ -161,20 +158,6 @@ class ScheduledStep:
             resolved=grounded.resolved_step(),
             expected_positions=dict(grounded.expected_positions),
         )
-
-    def look_at(self) -> Optional[StepConstraint]:
-        """
-        :return: The step's first constraint keeping an object in the camera's view, or
-            None.
-        """
-        for constraint in self.step.constraints:
-            if (
-                constraint.monitor is not None
-                and constraint.monitor.monitor_type
-                is ConstraintMonitorType.IN_FIELD_OF_VIEW
-            ):
-                return constraint
-        return None
 
 
 # %% why an attempt failed
@@ -398,12 +381,12 @@ class DetectedObject:
 @dataclass(frozen=True)
 class WatchedTarget:
     """
-    The monitor of a step's look-at.
+    The look of a step that looks where it operates, judged once the step succeeded.
     """
 
-    monitor: OutOfFieldOfView
+    look: OperationSiteLook
     """
-    The monitor observing whether the target left the camera's view.
+    The look, at the object the step operates on.
     """
 
     step: str
@@ -411,18 +394,13 @@ class WatchedTarget:
     The identity of the step.
     """
 
-    target: str
-    """
-    The identity of the object kept in view.
-    """
-
 
 @dataclass
 class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
     """
     Writes to the run log every step of an attempt's plan that started and succeeded,
-    every change of what a step's look-at observes, and a safety stop that cancelled the
-    plan.
+    whether a step that looks where it operates sees its object once it succeeded, and
+    a safety stop that cancelled the plan.
 
     It follows the plan after every tick of its executor and every state the plan's
     history records, which on the real robot is the only sign of progress: the motion
@@ -446,7 +424,7 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
 
     watched: List[WatchedTarget] = field(default_factory=list)
     """
-    The look-ats of the plan.
+    The looks of the plan's steps that look where they operate.
     """
 
     succeeded: set[str] = field(default_factory=set, init=False)
@@ -457,11 +435,6 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
     started: set[str] = field(default_factory=set, init=False)
     """
     The identities of the steps whose start was written.
-    """
-
-    views: Dict[str, View] = field(default_factory=dict, init=False)
-    """
-    What each step's look-at observed last, by the step's identity.
     """
 
     def after_compile(self, executor: Executor) -> None:
@@ -478,7 +451,7 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
 
     def follow(self) -> None:
         """
-        Write the steps that started or succeeded and the changed views since the plan
+        Write the steps that started or succeeded since the plan
         was followed last.
         """
         for attempted in self.steps:
@@ -494,8 +467,6 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
         )
         if current is not None:
             self.write_start(current)
-        for watched in self.watched:
-            self.write_view(watched)
 
     def write_start(self, attempted: AttemptedStep) -> None:
         """
@@ -622,26 +593,19 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
                 arm=attempted.arm,
             )
         )
+        for watched in self.watched:
+            if watched.step == attempted.step:
+                self.write_view(watched)
 
     def write_view(self, watched: WatchedTarget) -> None:
         """
-        :param watched: A look-at of the plan, written when what it observes changed
-            while it runs.
+        :param watched: The look of a step that just succeeded, written as whether the
+            camera sees the object now; out of view is reported, never a failure.
         """
-        if watched.monitor.life_cycle_state is not LifeCycleValue.RUNNING:
-            return
-        observation = watched.monitor.observation_state
-        if observation == ObservationStateValue.UNKNOWN:
-            return
-        view = (
-            View.OUT_OF_VIEW
-            if observation == ObservationStateValue.TRUE
-            else View.IN_VIEW
+        look = watched.look
+        self.run_log.write(
+            LookAt(step=watched.step, target=look.target_name, view=look.view())
         )
-        if self.views.get(watched.step) is view:
-            return
-        self.views[watched.step] = view
-        self.run_log.write(LookAt(step=watched.step, target=watched.target, view=view))
 
 
 @dataclass(frozen=True)
@@ -820,34 +784,23 @@ class StepRun:
     ) -> StatechartNode:
         """
         :param scheduled: A step.
-        :param progress: Learns of the step's look-at.
-        :return: The step's action, beside the monitor of its look-at.
+        :param progress: Learns of the step's look where it operates.
+        :return: The step's action, beside the gaze of its look where it operates.
         """
         node = StepActions(
             self.context, self.bodies, self.actions, site=self.site
         ).action(scheduled.resolved)
-        look_at = scheduled.look_at()
-        if look_at is not None:
-            target = look_at.monitor.parameters[MonitorParameterKey.TARGET]
-            camera = self.context.robot.get_default_camera()
-            monitor = OutOfFieldOfView(
-                camera=camera,
-                target=self.bodies[target],
-                margin=look_at.monitor.parameters.get(MonitorParameterKey.MARGIN, 0.0),
-            )
+        look = OperationSiteLook.from_step(
+            step=scheduled.step, robot=self.context.robot, bodies=self.bodies
+        )
+        if look is not None:
             progress.watched.append(
-                WatchedTarget(
-                    monitor=monitor, step=scheduled.step.identifier, target=target
-                )
+                WatchedTarget(look=look, step=scheduled.step.identifier)
             )
-            node = CancelledWhenTrue(
-                monitor=monitor,
-                monitored_node=node,
-                exception=TargetLeftFieldOfView(
-                    camera=camera, target=self.bodies[target]
-                ),
-            )
-        return node
+            node = look.around(node)
+        return TurningNeck(robot=self.context.robot).ending_once_the_head_stops(
+            action=node
+        )
 
     def step_node(
         self, scheduled: ScheduledStep, action: StatechartNode

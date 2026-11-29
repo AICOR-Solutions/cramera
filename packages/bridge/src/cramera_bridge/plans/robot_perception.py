@@ -23,6 +23,7 @@ from cramera_bridge.execution import (
 )
 from cramera_bridge.live.ros_perception_images import RoboKudoImageListener
 from cramera_bridge.plans.demo import PlannedTaskDemo, SceneWorlds
+from cramera_bridge.plans.rendered_posture import RenderedRobotPosture
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.plan_builder import DemoDocument, PlannedObject
 from robokudo.defs import PACKAGE_NAME
@@ -72,6 +73,12 @@ class RobotPerception:
     Seconds to wait for RoboKudo's images, which arrive about 3 s after its answer.
     """
 
+    rendered_posture: Optional[RenderedRobotPosture] = field(default=None, init=False)
+    """
+    The world a simulated scene's camera is rendered from, once :meth:`perceiving`
+    serves one; None otherwise.
+    """
+
     @contextmanager
     def watching(self) -> Iterator[RoboKudoImageListener]:
         """
@@ -112,7 +119,8 @@ class RobotPerception:
         """
         Answer RoboKudo's query action from the analysis engine, rendering the robot's
         camera from a world of the plan's robot, its arms parked, and the scene's
-        objects, until ``perceiving`` closes.
+        objects, until ``perceiving`` closes; :attr:`rendered_posture` puts that robot
+        where a validation's steps moved its copy.
 
         :param perceiving: Stops the analysis engine when it closes.
         :raises PerceptionEngineNotNamed: When no analysis engine is named.
@@ -129,6 +137,7 @@ class RobotPerception:
         )
         world = scene.build_world()
         PhysicalExecution().prepare(world)
+        self.rendered_posture = RenderedRobotPosture(rendered_world=world)
         service = QueryService(
             analysis_engine=ModuleLoader().load_ae(
                 ros_pkg_name=PACKAGE_NAME, module_name=self.analysis_engine

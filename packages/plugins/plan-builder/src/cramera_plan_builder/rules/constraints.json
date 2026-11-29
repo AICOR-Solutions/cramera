@@ -37,7 +37,7 @@
       "phrasing": "\\blook|watch|gaze|point (at|the camera)|face the|observ|in view|an eye on|focus on|keep sight|see the|where it (operat|work)",
       "examples": "look, watch, observe, keep in view, gaze, face the",
       "sentence": "Look where it operates",
-      "effect": "observes whether the object stays inside the field of view of the robot's fixed camera before and while the step acts on it; the step is retried once it leaves",
+      "effect": "a camera on a neck turns towards the step's object while the step acts on it; once the step ended, whether the object lies inside the camera's field of view is reported, which never ends or fails the step",
       "parameters": {
         "target": "@object",
         "margin": 0.02

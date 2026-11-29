@@ -22,6 +22,7 @@ from coraplex.datastructures.enums import DetectionGrounding
 from coraplex.exceptions import NothingPerceived
 from coraplex.perception import PerceptionInterface
 from coraplex.querying.predicates import GripperHolds
+from coraplex.robot_plans.actions.base import Action
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.plans.failures import MotionMadeNoProgress, MotionWouldBreakSafetyLimit
@@ -44,13 +45,18 @@ from cramera_bridge.performing import TaskContext
 from cramera_bridge.plans.actions import DiscoveredActions
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.detected_objects import DetectedObjects
+from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
 from cramera_bridge.plans.perception_reports import object_name
+from cramera_bridge.plans.rendered_posture import RenderedRobotPosture
 from cramera_bridge.plans.safety import WORKSPACE_MARGIN, RobotSafety
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.steps import StepActions, StepArguments
 from cramera_protocol.detection import DetectedObjectReference
 from cramera_protocol.plan_builder import Destination, PlacementMode, PlanStep
 from cramera_protocol.robot_profile import SafetyLimits
+from cramph.composites import Sequence as StepSequence
+from cramph.composites import StatementNode
+from cramph.node import StatechartNode
 from cramera_protocol.validation import (
     StepFailureReason,
     StepValidation,
@@ -378,6 +384,13 @@ class PlanGrounding:
     camera: Optional[PerceptionCamera] = None
     """
     Takes the images of what each detection step saw; None takes none.
+    """
+
+    rendered_posture: Optional[RenderedRobotPosture] = None
+    """
+    The world a simulated camera is rendered from, which a detection step puts in the
+    posture the steps before left the copy in, its head included; None when the
+    robot's own camera sees.
     """
 
     validation: PlanValidation = field(init=False)
@@ -816,12 +829,13 @@ class PlanGrounding:
                 ),
             )
         resolved = arguments.resolved_destinations()
-        check = self.validation.check(
-            step=StepActions(
-                self.copied_context, self.copied_bodies, self.actions, site=self.site
-            ).action(replace(step, values={**step.values, **resolved})),
-            safety=self.workspaces,
-        )
+        action = StepActions(
+            self.copied_context, self.copied_bodies, self.actions, site=self.site
+        ).action(replace(step, values={**step.values, **resolved}))
+        looking = self.looking_where_it_operates(step, action)
+        check = self.validation.check(step=looking, safety=self.workspaces)
+        if looking is not action and check.verdict is not ValidationVerdict.FAILED:
+            check = replace(check, grounded_action=self.grounded_action(action))
         if (
             self.picks_up(step)
             and check.verdict is not ValidationVerdict.FAILED
@@ -859,6 +873,37 @@ class PlanGrounding:
             expected_positions=expected,
         )
 
+    def looking_where_it_operates(
+        self, step: PlanStep, action: Action | StatementNode
+    ) -> StatechartNode:
+        """
+        :param step: A step of the performing robot.
+        :param action: Its action in the copy.
+        :return: The action as the run performs it: beside the gaze at the object the
+            step operates on, when it looks where it operates, and a LookAt ending once
+            the head stopped turning, so the copy's head turns as the robot's does.
+        """
+        robot = self.copied_context.robot
+        look = OperationSiteLook.from_step(
+            step=step, robot=robot, bodies=self.copied_bodies
+        )
+        looking = TurningNeck(robot=robot).ending_once_the_head_stops(
+            action=action if look is None else look.around(action)
+        )
+        # in a sequence, as the run's steps are, which ends a node once it is at its goal
+        return action if looking is action else StepSequence(nodes=[looking])
+
+    @staticmethod
+    def grounded_action(action: Action | StatementNode) -> Optional[Action]:
+        """
+        :param action: A step's action, checked inside the node of its look.
+        :return: The action as checked: the candidate a statement grounded last, else
+            the action itself.
+        """
+        if isinstance(action, StatementNode):
+            return action.grounded_nodes[-1]
+        return action
+
     def ground_detection(self, step: PlanStep) -> GroundedStep:
         """
         :param step: A step looking for an object.
@@ -868,6 +913,8 @@ class PlanGrounding:
         query = DetectedObjects(
             self.copied_context, self.copied_bodies, self.actions, site=self.site
         ).query(step)
+        if self.rendered_posture is not None:
+            self.rendered_posture.follow(world=self.copied_context.world)
         if self.camera is not None:
             self.camera.observe_started()
         check = self.validation.check_detection(query=query)

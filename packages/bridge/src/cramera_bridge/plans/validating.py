@@ -103,6 +103,7 @@ class PlanValidator:
                     site=demo.site,
                     safety=demo.document.safety,
                     camera=camera,
+                    rendered_posture=robot.rendered_posture,
                 ).ground(steps)
         report = ValidationReport(
             steps=[step.to_step_validation() for step in grounded]

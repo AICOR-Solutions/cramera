@@ -430,12 +430,13 @@ class View(StrEnum):
 @dataclass(frozen=True)
 class LookAt(RunLogEntry):
     """
-    What a step's look-at observed once it changed.
+    Whether a step that looks where it operates sees its object once it succeeded;
+    an object out of view is reported, not a failure of the step.
     """
 
     step: str
     """
-    The identity of the step keeping its target in view.
+    The identity of the step looking where it operates.
     """
 
     target: str
