@@ -112,13 +112,23 @@ class ConstraintCompiler:
     offered; None when no profile says, which offers every rule.
     """
 
+    sentences: Optional[List[str]] = None
+    """
+    The sentences of the rules the robot profile offers; None offers every rule of the
+    camera mount.
+    """
+
     @classmethod
     def of_file(
-        cls, path: Path = RULE_BOOK, camera_mount: Optional[CameraMount] = None
+        cls,
+        path: Path = RULE_BOOK,
+        camera_mount: Optional[CameraMount] = None,
+        sentences: Optional[List[str]] = None,
     ) -> ConstraintCompiler:
         """
         :param path: A rule book file.
         :param camera_mount: How the camera of the deployment's robot is mounted.
+        :param sentences: The sentences of the rules the robot profile offers, or None.
         :return: The compiler of its rules.
         """
         return cls(
@@ -126,15 +136,20 @@ class ConstraintCompiler:
                 json.loads(path.read_text(encoding="utf-8"))
             ),
             camera_mount=camera_mount,
+            sentences=sentences,
         )
 
     def offered_rules(self) -> List[ConstraintRule]:
         """
         :return: The rules offered to the deployment's robot, in the order they are
-            tried.
+            tried: those of its camera mount, and of them only those whose sentence
+            its profile names, when it names any.
         """
         return [
-            rule for rule in self.book.rules if rule.is_offered_to(self.camera_mount)
+            rule
+            for rule in self.book.rules
+            if rule.is_offered_to(self.camera_mount)
+            and (self.sentences is None or rule.sentence in self.sentences)
         ]
 
     def compile(

@@ -28,9 +28,16 @@ export const Tone = Object.freeze({
 export const EMERGENCY_STOP = 'Keep a hand on the emergency stop.';
 
 /**
- * What an idle page says: the next step of the flow.
+ * What an idle page says: the next step of the flow. A simulated run needs no
+ * validation; it grounds the plan itself.
  */
-export const READY = 'Ready to validate the plan.';
+export const READY = 'Ready to simulate the plan.';
+
+/**
+ * What an idle page attached to the real robot says, where a run on the robot waits
+ * for a passed validation.
+ */
+export const READY_FOR_REAL_ROBOT = 'Ready to simulate the plan; validate it before a run on the real robot.';
 
 /**
  * What the status of a simulated run starts with, by its run mode.
@@ -88,7 +95,8 @@ export class FlowFacts {
    *   plan needs a new validation before it restarts), `outcome` (`{tone, text}` of the
    *   latest step, or null), `missing` (the CRAM packages the workspace lacks) and
    *   `failedValidation` (where and why the plan a simulation runs failed its
-   *   validation, as "at step 2: out of reach", or null).
+   *   validation, as "at step 2: out of reach", or null) and `twin` (whether the run is
+   *   the scene page's twin staged in simulation, of which nothing is the plan's).
    */
   constructor(parts) {
     this.run = parts.run;
@@ -104,6 +112,7 @@ export class FlowFacts {
     this.outcome = parts.outcome ?? null;
     this.missing = parts.missing ?? [];
     this.failedValidation = parts.failedValidation ?? null;
+    this.twin = parts.twin ?? false;
   }
 
   /**
@@ -212,9 +221,10 @@ export function flowStatus(facts) {
   if (state === RunState.SAVING) return new FlowStatus(Tone.PROGRESS, `${runName(facts.run, facts.real)} finished; saving its record…`, 'saving');
   if (state === RunState.RUNNING && !facts.live) return new FlowStatus(Tone.PROGRESS, 'Starting the live scene…', 'stage');
   if (facts.outcome) return new FlowStatus(facts.outcome.tone, facts.outcome.text);
-  if (state === RunState.RUNNING) return new FlowStatus(Tone.IDLE, 'The live scene runs.');
+  // the scene page's twin runs nothing of the plan: the page is as ready as without it
+  if (state === RunState.RUNNING && !facts.twin) return new FlowStatus(Tone.IDLE, 'The live scene runs.');
   if (facts.missing.length > 0) return new FlowStatus(Tone.WARNING, `CRAM is missing ${facts.missing.join(', ')}: plans can be edited, not run.`);
-  return new FlowStatus(Tone.IDLE, READY);
+  return new FlowStatus(Tone.IDLE, facts.real ? READY_FOR_REAL_ROBOT : READY);
 }
 
 /**
@@ -249,7 +259,16 @@ function withFailedValidation(outcome, run, real, failedValidation) {
     const saved = savedRecord(run) ? '; record saved' : '';
     return { tone: Tone.WARNING, text: `${runName(run, real)} finished${saved}, but the plan failed its validation ${failedValidation}.` };
   }
-  return { tone: outcome.tone, text: `${outcome.text} The plan had failed its validation ${failedValidation}.` };
+  return { tone: outcome.tone, text: `${asSentence(outcome.text)} The plan had failed its validation ${failedValidation}.` };
+}
+
+/**
+ * @param {string} text A text that may end without a full stop, such as a run's last
+ *   line of output.
+ * @returns {string} The text ending as a sentence does, so another may follow it.
+ */
+function asSentence(text) {
+  return /[.!?…]$/.test(text.trimEnd()) ? text.trimEnd() : `${text.trimEnd()}.`;
 }
 
 /**

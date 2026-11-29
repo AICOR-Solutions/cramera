@@ -27,7 +27,7 @@ export const GoalModeText = Object.freeze({
   REPLACE_QUESTION: 'Replace the current plan?',
   LOADING: (title) => `Opening ${title}…`,
   GENERATING: 'Generating the plan…',
-  PREVIEW: (steps) => `Preview: ${steps} ${steps === 1 ? 'step' : 'steps'}, not validated yet.`,
+  PREVIEW: (steps) => `Preview: ${steps} ${steps === 1 ? 'step' : 'steps'}. Use this plan, then simulate it.`,
   REPLACE_DETAIL: (steps) => `It has ${steps} ${steps === 1 ? 'step' : 'steps'}; Undo brings it back.`,
   PREVIEW_HEADING: 'What the robot will do',
   NO_START: (message) => `The goal editor could not start: ${message}`,

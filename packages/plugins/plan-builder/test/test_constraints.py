@@ -219,6 +219,20 @@ def test_a_robot_of_unknown_camera_mount_is_offered_every_rule(compiler):
     assert compiler.offered_rules() == compiler.book.rules
 
 
+def test_a_profile_naming_its_sentences_is_offered_only_their_rules(compiler):
+    looking = replace(
+        compiler,
+        camera_mount=CameraMount.FIXED,
+        sentences=["Look where it operates"],
+    )
+
+    assert [rule.sentence for rule in looking.offered_rules()] == [
+        "Look where it operates"
+    ]
+    assert looking.rule_for("keep the milk upright") is None
+    assert looking.rule_for("look where it operates") is not None
+
+
 def test_looking_with_a_fixed_camera_observes_the_steps_object_in_view(compiler):
     fixed = replace(compiler, camera_mount=CameraMount.FIXED)
     compiled = fixed.compile(attached("Look where it operates", step_object="red_cube"))

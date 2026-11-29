@@ -226,15 +226,16 @@ class ConfiguredProfile:
 
     def expected_validation_order(self) -> Optional[ValidationOrder]:
         """
-        :return: The validation of the profile's first template, which a validator
-            started ahead may expect first; None without a template.
+        :return: The validation of the twin, which a new plan starts as a copy of, so a
+            validator started ahead may expect its world first; None without a profile.
         """
-        if not self.templates:
+        twin = self.twin()
+        if twin is None:
             return None
         profile = self.profile
         return self.validation_order(
             DemoDocument(
-                plan=self.templates[0].plan,
+                plan=twin,
                 zones=list(profile.zones),
                 safety=profile.safety,
                 perception=profile.perception,
@@ -247,6 +248,13 @@ class ConfiguredProfile:
             profile or when it does not say.
         """
         return None if self.profile is None else self.profile.camera_mount
+
+    def constraint_sentences(self) -> Optional[List[str]]:
+        """
+        :return: The sentences of the constraint rules the profile offers; None without
+            a profile or when it names none, which offers every rule.
+        """
+        return None if self.profile is None else self.profile.constraints
 
     def twin(self) -> Optional[PlanDocument]:
         """

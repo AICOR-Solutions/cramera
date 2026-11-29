@@ -74,7 +74,7 @@ import { END_DROP_HINT, NOT_SET, REASON_TEXTS, STEP_PALETTE_SIZE, noAnnotation, 
 import { GoalModeText } from '../../src/cramera_plan_builder/web/builder/goal-mode.js';
 import { HistoryShortcut } from '../../src/cramera_plan_builder/web/builder/plan-history.js';
 import { SafetyStopBanner } from '../../src/cramera_plan_builder/web/builder/safety-stop.js';
-import { READY, cutOffOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
+import { READY, READY_FOR_REAL_ROBOT, cutOffOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
 import { RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
 import { SyncText, unseenInLatestLook } from '../../src/cramera_plan_builder/web/builder/object-sync.js';
 import { actionPalette } from '../../src/cramera_plan_builder/web/builder/step-card.js';
@@ -823,6 +823,19 @@ test('a written sentence joins the palette and the browser keeps it', async () =
   assert.deepEqual(JSON.parse(storage.getItem(SENTENCES_KEY)), []);
 });
 
+test('a profile naming the sentences it offers shows only those, and no field to write others', async () => {
+  const look = RULES.find((rule) => rule[ConstraintRuleKey.SENTENCE] === 'Look where it operates');
+  const { root } = await openPage('', ({ api, storage }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = { [RobotProfileKey.ROBOT]: 'tracy', [RobotProfileKey.LABEL]: 'Tracy', [RobotProfileKey.CONSTRAINTS]: ['Look where it operates'] };
+    // the server offers the profile's rules only
+    api.catalogAnswer[PlanBuilderCatalogKey.CONSTRAINT_RULES] = [look];
+    storage.setItem(SENTENCES_KEY, JSON.stringify([{ [StepConstraintKey.TEXT]: 'Keep the cup level', [StepConstraintKey.MONITOR_TYPE]: 'VectorsAligned' }]));
+  }, { robot: false });
+  const sentences = root.findAll((element) => element.className === 'sentence-text').map((element) => element.textContent);
+  assert.deepEqual(sentences, ['Look where it operates']);
+  assert.equal(byAction(root, PlanAction.CONSTRAINT_TEXT)[0].parentElement.hidden, true);
+});
+
 test('robots are added, edited and removed', async () => {
   const { root, page } = await openPage();
   byAction(root, PlanAction.ADD_ROBOT)[0].click();
@@ -1080,6 +1093,79 @@ test('a draft of the profile is restored over the twin', async () => {
   }, { robot: false });
   assert.equal(page.state.field(PlanKey.NAME), 'drafted');
   assert.deepEqual(page.state.objects(), []);
+});
+
+/**
+ * @param {Object} document A plan document.
+ * @param {Object} changes What the draft holds besides the plan.
+ * @returns {string} The draft the page keeps of the plan, untouched since it was
+ *   started: its plan as it was started.
+ */
+const untouchedDraft = (document, changes = {}) => JSON.stringify({ identifier: null, document, saved: JSON.stringify(document), ...changes });
+
+test('an untouched draft, as an empty plan kept before plans started from the twin, does not hide the twin', async () => {
+  const twin = await twinWithMilk();
+  const kept = { [PlanKey.NAME]: NEW_PLAN_NAME, [PlanKey.ROBOTS]: twin[PlanKey.ROBOTS], [PlanKey.OBJECTS]: [] };
+  const { page } = await openPage('', ({ api, storage }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+    storage.setItem(DRAFT_KEY, untouchedDraft(kept));
+  }, { robot: false });
+  assert.deepEqual(page.state.objects(), twin[PlanKey.OBJECTS]);
+  assert.deepEqual(page.state.robots(), twin[PlanKey.ROBOTS]);
+});
+
+test('an untouched draft of a template picked before the page kept which one does not come back as a template', async () => {
+  const twin = await twinWithMilk();
+  const template = { [PlanKey.NAME]: 'Park both arms', [PlanKey.ROBOTS]: twin[PlanKey.ROBOTS] };
+  const { root, page } = await openPage('', ({ api, storage }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+    api.catalogAnswer[PlanBuilderCatalogKey.TEMPLATES] = [{ [PlanTemplateKey.IDENTIFIER]: 'park', [PlanTemplateKey.PLAN]: template }];
+    storage.setItem(DRAFT_KEY, untouchedDraft(template));
+  }, { robot: false });
+  assert.equal(page.state.field(PlanKey.NAME), NEW_PLAN_NAME);
+  assert.deepEqual(page.state.objects(), twin[PlanKey.OBJECTS]);
+  const picker = byAction(root, PlanAction.NEW_FROM_TEMPLATE)[0];
+  assert.equal(picker.value, '');
+  assert.equal(picker.children.find((option) => option.value === picker.value).textContent, 'Start from a template…');
+});
+
+test('a saved plan kept as the draft comes back, under its identity, even untouched', async () => {
+  const twin = await twinWithMilk();
+  const { page } = await openPage('', ({ api, storage }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+    storage.setItem(DRAFT_KEY, untouchedDraft({ [PlanKey.NAME]: 'sort the cubes' }, { identifier: 'sort' }));
+  }, { robot: false });
+  assert.equal(page.state.field(PlanKey.NAME), 'sort the cubes');
+});
+
+test('a template the person picked comes back with a reload, and the choice names it', async () => {
+  const opened = await withTemplate();
+  const picker = byAction(opened.root, PlanAction.NEW_FROM_TEMPLATE)[0];
+  picker.value = 'park';
+  picker.dispatch(DomEvent.CHANGE);
+  byAction(opened.root, PlanAction.REPLACE_PLAN)[0].click();
+  await settled();
+
+  const { root, page } = await reload(opened, ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TEMPLATES] = opened.api.catalogAnswer[PlanBuilderCatalogKey.TEMPLATES];
+  });
+
+  assert.equal(page.state.field(PlanKey.NAME), 'Park both arms');
+  const reloaded = byAction(root, PlanAction.NEW_FROM_TEMPLATE)[0];
+  assert.equal(reloaded.children.find((option) => option.value === reloaded.value).textContent, 'From the template Park both arms');
+});
+
+test('no template is chosen on a first open: the choice shows none and the plan is the twin', async () => {
+  const twin = await twinWithMilk();
+  const { root, page } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+    api.catalogAnswer[PlanBuilderCatalogKey.TEMPLATES] = [{ [PlanTemplateKey.IDENTIFIER]: 'park', [PlanTemplateKey.PLAN]: { [PlanKey.NAME]: 'Park both arms', [PlanKey.ROBOTS]: [] } }];
+  }, { robot: false });
+  const picker = byAction(root, PlanAction.NEW_FROM_TEMPLATE)[0];
+  assert.equal(picker.value, '');
+  assert.equal(picker.children.find((option) => option.value === picker.value).textContent, 'Start from a template…');
+  assert.equal(page.state.field(PlanKey.NAME), NEW_PLAN_NAME);
+  assert.deepEqual(page.state.objects(), twin[PlanKey.OBJECTS]);
 });
 
 test('a robot is added as the model the person used last', async () => {
@@ -1659,6 +1745,26 @@ async function pickAndPlace(prepare = () => {}) {
   for (const action of ['park_arms', 'pick_up', 'place']) block(opened.root, action).click();
   return opened;
 }
+
+test('a simulated run, with physics or without, starts at once without a validation and asks for none', async () => {
+  for (const [action, mode] of [[PlanAction.PERFORM, RunMode.PERFORM], [PlanAction.SIMULATE, RunMode.SIMULATE]]) {
+    const { root, api } = await pickAndPlace();
+    const button = byAction(root, action)[0];
+    assert.equal(button.disabled, false);
+    button.click();
+    await settled();
+    assert.deepEqual(api.runs.map((run) => [run.mode, run.overrideValidation]), [[mode, false]]);
+    assert.equal(api.validated.length, 0);
+  }
+});
+
+test('in simulation Validate is offered, not marked as the step to take first', async () => {
+  const { root } = await pickAndPlace(profileRunning({ [RunMode.PERFORM]: ExecutorKind.KINEMATIC, [RunMode.SIMULATE]: ExecutorKind.PHYSICS }));
+  assert.equal(headline(root), READY);
+  const validate = byAction(root, PlanAction.VALIDATE)[0];
+  assert.equal(validate.disabled, false);
+  assert.equal(validate.classList.contains('primary'), false);
+});
 
 test('the run on the robot stays disabled until the plan passes its validation', async () => {
   const { root, api } = await pickAndPlace();
@@ -2960,9 +3066,9 @@ test('an error stays in the status area while later routine notes go to the mess
   assert.equal(flow(root).dataset.tone, 'error');
 });
 
-test('the status area starts ready, marks Validate as the next step and says why the robot run waits', async () => {
+test('attached to the real robot, the status area starts ready, marks Validate as the next step and says why the robot run waits', async () => {
   const { root } = await pickAndPlace(profileRunning({ [RunMode.ROBOT]: ExecutorKind.REAL }));
-  assert.equal(headline(root), READY);
+  assert.equal(headline(root), READY_FOR_REAL_ROBOT);
   assert.equal(flow(root).dataset.tone, 'idle');
   assert.equal(validateButton(root).classList.contains('primary'), true);
   assert.equal(robotRun(root).title, 'Not validated.');

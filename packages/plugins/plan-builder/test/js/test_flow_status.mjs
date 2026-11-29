@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { PlanStepKey, RunEventKind, RunMode, RunState, RunStatusKey, SafetyStopKey, StepState } from 'cramera-viewer/protocol.js';
-import { EMERGENCY_STOP, FlowFacts, FlowRequest, READY, Tone, UNANSWERED_ADVICE_AFTER, cutOffOutcome, flowStatus, runOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
+import { EMERGENCY_STOP, FlowFacts, FlowRequest, READY, READY_FOR_REAL_ROBOT, Tone, UNANSWERED_ADVICE_AFTER, cutOffOutcome, flowStatus, runOutcome } from '../../src/cramera_plan_builder/web/builder/flow-status.js';
 import { RunProgress, unseenSentence } from '../../src/cramera_plan_builder/web/builder/run-view.js';
 import { SafetyBannerState } from '../../src/cramera_plan_builder/web/builder/safety-stop.js';
 
@@ -27,8 +27,12 @@ const step = (identifier, state, extra = {}) => ({ kind: 'step', step: identifie
 const realRun = (state, events = [], extra = {}) => ({ [RunStatusKey.STATE]: state, [RunStatusKey.MODE]: RunMode.ROBOT, [RunStatusKey.EVENTS]: events, ...extra });
 
 test('an idle page is ready, or says why it cannot run', () => {
-  assert.equal(READY, 'Ready to validate the plan.');
+  // simulating needs no validation: the page says it may simulate at once
+  assert.equal(READY, 'Ready to simulate the plan.');
   assert.deepEqual([flowStatus(facts()).tone, flowStatus(facts()).text, flowStatus(facts()).phase], [Tone.IDLE, READY, null]);
+  // only a run on the real robot waits for a validation
+  assert.equal(READY_FOR_REAL_ROBOT, 'Ready to simulate the plan; validate it before a run on the real robot.');
+  assert.equal(flowStatus(facts({ real: true })).text, READY_FOR_REAL_ROBOT);
   const missing = flowStatus(facts({ missing: ['coraplex'] }));
   assert.equal(missing.tone, Tone.WARNING);
   assert.match(missing.text, /CRAM is missing coraplex/);
@@ -76,6 +80,19 @@ test('a run saving its record says it finished, saving is progress, a live scene
   assert.equal(flowStatus(facts({ run: stage })).text, 'Starting the live scene…');
   assert.equal(flowStatus(facts({ run: stage, live: true })).text, 'The live scene runs.');
   assert.equal(flowStatus(facts({ run: stage, live: true })).phase, null);
+});
+
+test('while only the scene page\'s twin runs, the page is ready, as nothing of the plan runs', () => {
+  const twin = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.STAGE, [RunStatusKey.SIMULATED_TWIN]: true };
+  const status = flowStatus(facts({ run: twin, live: true, twin: true }));
+  assert.deepEqual([status.tone, status.text, status.phase], [Tone.IDLE, READY, null]);
+  assert.equal(flowStatus(facts({ run: twin, live: true, twin: true, real: true })).text, READY_FOR_REAL_ROBOT);
+});
+
+test('a failed simulation of a plan that had failed its validation says both in sentences of their own', () => {
+  const failed = { [RunStatusKey.STATE]: RunState.FAILED, [RunStatusKey.MODE]: RunMode.SIMULATE, [RunStatusKey.EVENTS]: [], [RunStatusKey.LOG]: 'RuntimeError: the gripper did not close' };
+  const outcome = runOutcome(failed, progressOf(failed), false, 'at step 2: out of reach');
+  assert.equal(outcome.text, 'The simulated run failed: RuntimeError: the gripper did not close. The plan had failed its validation at step 2: out of reach.');
 });
 
 test('the outcome of the latest step stands until something runs, an error included', () => {

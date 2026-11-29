@@ -899,19 +899,23 @@ def validating(serve, output, workspace_loader):
     )
 
 
-def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_first_template(
+def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_twin(
     serve, output, workspace_loader
 ):
+    """
+    A new plan starts as a copy of the twin, never from a template, so the validator
+    started ahead expects the twin's world.
+    """
     profile_file = DATASET / "profile" / "tracy.json"
     plugin = validating_plugin(output, workspace_loader, profile_file)
     serve(plugin)
 
     plugin.warm_ups.release()
 
-    [template] = ConfiguredProfile.of_file(profile_file).templates
+    twin = ConfiguredProfile.of_file(profile_file).twin()
     expected = plugin.validations.next_process.waiting.file(ProcessFile.EXPECTED)
     order = ValidationOrder.from_json(json.loads(expected.read_text("utf-8")))
-    assert order.demo.plan == template.plan
+    assert order.demo.plan == twin
 
 
 def test_the_validator_started_ahead_waits_while_the_twin_starts(
@@ -1172,6 +1176,22 @@ def test_the_plan_builder_of_another_site_hands_a_run_no_grounding(
 
 
 def test_a_robot_run_of_a_plan_never_validated_is_refused(validating, plan):
+    assert (
+        run_on_the_robot(validating, plan) == PlanNotValidated(RunMode.ROBOT).status()
+    )
+
+
+@pytest.mark.parametrize("mode", [RunMode.PERFORM, RunMode.SIMULATE])
+def test_a_simulated_run_starts_without_a_validation_and_validates_nothing(
+    validating, plan, mode
+):
+    log = started_with(validating, plan, mode)
+
+    status = run_status(validating)
+    assert status.mode is mode
+    assert status.state is not RunState.REFUSED
+    assert DemoOption.GROUNDING not in log
+    assert status.validation_held is False
     assert (
         run_on_the_robot(validating, plan) == PlanNotValidated(RunMode.ROBOT).status()
     )

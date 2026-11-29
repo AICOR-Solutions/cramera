@@ -550,6 +550,11 @@ class RobotProfileKey(StrEnum):
     How the robot, once attached, brings a plan's objects in line with what it sees.
     """
 
+    CONSTRAINTS = "constraints"
+    """
+    The sentences of the constraint rule book the plan builder offers.
+    """
+
 
 @dataclass(kw_only=True)
 class RobotProfile(JsonDocument):
@@ -659,6 +664,15 @@ class RobotProfile(JsonDocument):
     """
     How the robot, once attached, brings a plan's objects in line with what its
     perception sees; None offers no sync beyond adding objects by hand.
+    """
+
+    constraints: Optional[List[str]] = document_field(
+        RobotProfileKey.CONSTRAINTS, default=None
+    )
+    """
+    The sentences of the constraint rule book the plan builder offers for the robot, by
+    the rule's sentence, such as ``Look where it operates``; the person then writes no
+    sentences of their own. None offers every rule that suits the robot's camera mount.
     """
 
     format_version: ProtocolVersion = document_field(

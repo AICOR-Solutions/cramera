@@ -203,7 +203,10 @@ class PlanBuilderPlugin(ViewerPlugin):
                 workspace=self.workspace, cache=storage.thumbnails
             ),
             plans=PlanStore(storage.plans),
-            compiler=ConstraintCompiler.of_file(camera_mount=profile.camera_mount()),
+            compiler=ConstraintCompiler.of_file(
+                camera_mount=profile.camera_mount(),
+                sentences=profile.constraint_sentences(),
+            ),
             demos=demos,
             runner=runner,
             limits=self.limits,

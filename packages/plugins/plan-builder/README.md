@@ -116,9 +116,13 @@ cramera
 - **A new plan** starts from the deployment's twin, the world the scene page shows as
   plans start from it (the catalog's `twin`, from the robot profile): its
   environment, its robot and, in simulation, the simulated scene's objects; attached
-  to the real robot the twin holds no objects, which a scan brings. A draft of the
-  profile kept in the browser is restored over it, and a template brings its own
-  objects. Without a profile a new plan starts empty.
+  to the real robot the twin holds no objects, which a scan brings. No template is
+  chosen until the person picks one, which then brings its own objects. A draft of
+  the profile kept in the browser is restored over the twin only when it holds the
+  person's work (`restoresDraft`): a plan they saved or opened, a template they picked,
+  or a plan they changed since it was started. An untouched new plan, such as an empty
+  one kept before plans started from the twin, is not restored, so it never hides the
+  objects the scene page shows. Without a profile a new plan starts empty.
 - **Composing.** An action clicked in the palette is added as the last step; one
   dropped on a step is inserted before it, one dropped on the place below the last
   step is added after it.
@@ -204,7 +208,8 @@ cramera
   moves (coraplex's `PlanValidation`). The process of the next validation is started
   ahead, at the plan builder's start with a robot profile and after each validation:
   it imports CRAM and the robot models and builds the robots' world of the order it is
-  told to expect (the profile's first template, then the plan validated last). A
+  told to expect (the profile's twin, which a new plan copies, then the plan validated
+  last). A
   validation whose robots stand and are posed the same, outside an environment bundle,
   starts from a deep copy of that world, as the simulated camera's world does; any
   other builds its own. Each step's card shows whether it is valid,
@@ -221,6 +226,15 @@ cramera
   shows the deployment's objects, not the plan's, so it never counts as a scene
   change. A failed validation keeps its reason on the page when the scene changes;
   only an edit of the plan takes it away.
+- **Simulating needs no validation.** "Simulate (no physics)" and "Simulate with
+  physics" start at once, whether or not the plan was validated; the page asks for no
+  validation before them. A run grounds its plan itself in a copy of its world (the
+  arm that reaches, the poses), unless it is exactly the plan whose validation passed
+  last, whose grounding it then performs. Only a run on the robot waits for a passed
+  validation, and only there "Validate" is marked as the next step.
+- **Constraints a profile offers.** A robot profile may name the sentences of the
+  rule book it offers (`constraints`), such as `Look where it operates`; the
+  palette then shows those alone and no field to write others.
 - **Simulating a plan that failed its validation** is allowed: it shows what goes
   wrong. Its status says while it runs and when it ends that the plan failed its
   validation, and where ("Simulation finished, but the plan failed its validation at

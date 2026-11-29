@@ -117,11 +117,29 @@ export const ROBOT_MODEL_KEY = 'cramera.plan-builder.robot-model';
 export const URDF_FOLDER_KEY = 'cramera.plan-builder.urdf-folder';
 
 /**
- * The storage key of the plan as the page showed it last, `{identifier, document}`:
- * the identity it was saved under, or null, and the plan. A page loaded again without a
- * plan named in its query shows it, so a reload or a second tab keeps the plan.
+ * The storage key of the plan as the page showed it last, `{identifier, document,
+ * saved, template}`: the identity it was saved under, or null, the plan, the plan as it
+ * was last saved, opened or started, and the template the person started it from, or
+ * null. A page loaded again without a plan named in its query shows it, so a reload or
+ * a second tab keeps the plan, as `restoresDraft` decides.
  */
 export const DRAFT_KEY = 'cramera.plan-builder.draft';
+
+/**
+ * @param {{identifier: (string|null), document: Object, saved: (string|null|undefined),
+ *   template: (string|null|undefined)}} draft A draft as `DRAFT_KEY` keeps it.
+ * @returns {boolean} Whether a page loaded again shows the draft rather than a new plan,
+ *   a copy of the twin: only a draft holding the person's work, a plan they saved or
+ *   opened, a template they picked, or a plan they changed since it was started. An
+ *   untouched new plan, such as an empty one kept before plans started from the twin,
+ *   or an untouched template plan kept before the page remembered the person picked it,
+ *   would only hide the twin the scene page shows, and is not restored.
+ */
+export function restoresDraft(draft) {
+  if (!draft?.document) return false;
+  if (draft.identifier || draft.template) return true;
+  return draft.saved !== JSON.stringify(draft.document);
+}
 
 /**
  * @param {Object|null} profile The robot profile the viewer is configured with, or null.
@@ -978,8 +996,9 @@ export class BuilderPage {
     await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     const draft = this.#environment.storage.getItem(draftKey(profile));
+    const kept = draft === null ? null : JSON.parse(draft);
     if (saved) await this.#open(saved);
-    else if (draft !== null) this.#restore(JSON.parse(draft));
+    else if (restoresDraft(kept)) this.#restore(kept);
     this.render();
     const missing = catalog[PlanBuilderCatalogKey.MISSING];
     this.#pageStatus.ready(missing.length ? `CRAM is missing ${missing.join(', ')}: plans can be edited, not run.` : READY);
@@ -1503,7 +1522,7 @@ export class BuilderPage {
   #keepDraft() {
     const state = this.state;
     try {
-      this.#environment.storage.setItem(draftKey(state.catalog[PlanBuilderCatalogKey.PROFILE]), JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline }));
+      this.#environment.storage.setItem(draftKey(state.catalog[PlanBuilderCatalogKey.PROFILE]), JSON.stringify({ identifier: this.#planIdentifier, document: state.document, saved: this.#baseline, template: this.#startedFrom }));
       this.#draftKept = JSON.stringify(state.document);
     } catch (error) {
       console.warn('The plan\'s draft could not be kept in this browser; leaving the page asks first:', error);
@@ -1712,12 +1731,13 @@ export class BuilderPage {
   /**
    * Show the plan the page showed last, under the identity it was saved under.
    * @param {{identifier: string|null, document: Object}} draft The plan as
-   *   `DRAFT_KEY` keeps it.
+   *   `DRAFT_KEY` keeps it, with the template it started from.
    */
   #restore(draft) {
     this.#planIdentifier = draft.identifier;
     this.#adopt(new PlanState(this.state.catalog, draft.document));
     this.#baseline = draft.saved ?? null;
+    this.#startedFrom = draft.template ?? null;
   }
 
   /**
@@ -2611,6 +2631,7 @@ export class BuilderPage {
       outcome: this.#standingOutcome(),
       missing: this.state.catalog[PlanBuilderCatalogKey.MISSING],
       failedValidation: this.#runFailedValidation,
+      twin: this.#quietTwin(),
     });
     const status = flowStatus(facts);
     const now = this.#environment.clock();
@@ -2640,7 +2661,8 @@ export class BuilderPage {
       button.dataset.busy = String(busy);
       button.setAttribute('aria-busy', String(busy));
     }
-    parts.validate.classList.toggle('primary', blocked === null && !passed);
+    // only a run on the real robot waits for a validation; a simulation grounds the plan itself
+    parts.validate.classList.toggle('primary', blocked === null && !passed && this.#robotExecutor() === ExecutorKind.REAL);
     for (const button of [parts.scan, parts.sync, parts.validate, parts.stage, parts.perform, parts.simulate]) button.title = button.disabled ? blocked ?? '' : (button.dataset.hint ?? '');
     if (blocked === null && this.#liveSceneRuns()) parts.stage.title = LIVE_SCENE_RUNS;
     parts.robot.title = parts.robot.disabled ? blocked ?? this.#validationState(passed) : (parts.robot.dataset.hint ?? '');
@@ -2883,7 +2905,8 @@ export class BuilderPage {
     this.#leaveGoalMode(false);
     this.#forgetRun();
     this.edit(() => this.state.restore(plan), `${GoalModeText.DESCRIBE}: ${editor[GoalEditorKey.TITLE]}`);
-    this.report(`Plan generated from the goal: ${stepCount(plan)} steps. Validate it before a run.`);
+    const real = this.#robotExecutor() === ExecutorKind.REAL ? ' Validate it before a run on the real robot.' : '';
+    this.report(`Plan generated from the goal: ${stepCount(plan)} steps.${real}`);
   }
 
   /**
@@ -2977,7 +3000,9 @@ export class BuilderPage {
       this.#settleSync(false);
     });
     parts.objects = new ObjectsView(document, this, pictures, { button: parts.sync, confirm: parts.syncConfirm }, () => this.#environment.clock());
-    parts.constraints = new ConstraintsView(document, this, new ConstraintSentences(this.state.catalog[PlanBuilderCatalogKey.CONSTRAINT_RULES], this.#environment.storage));
+    // a profile naming the sentences it offers lets the person write none of their own
+    const named = Boolean(this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.CONSTRAINTS]);
+    parts.constraints = new ConstraintsView(document, this, new ConstraintSentences(this.state.catalog[PlanBuilderCatalogKey.CONSTRAINT_RULES], this.#environment.storage, !named));
     const side = elements.create('aside', 'builder-side');
     side.append(
       this.#section('Skills', parts.steps.palette, 'Click or drag a skill into the plan.'),

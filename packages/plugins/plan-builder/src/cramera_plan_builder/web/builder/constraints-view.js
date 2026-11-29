@@ -43,13 +43,24 @@ export class ConstraintSentences {
   #own;
 
   /**
+   * Whether the person may write sentences of their own.
+   * @type {boolean}
+   */
+  writable;
+
+  /**
    * @param {Array<Object>} rules The catalog's constraint rules.
    * @param {Storage} storage The browser's storage.
+   * @param {boolean} writable Whether the person may write sentences of their own; a
+   *   robot profile naming the sentences it offers offers those alone.
    */
-  constructor(rules, storage) {
+  constructor(rules, storage, writable = true) {
     this.#storage = storage;
-    this.#offered = rules.map((rule) => ({ [StepConstraintKey.TEXT]: rule[ConstraintRuleKey.SENTENCE], [StepConstraintKey.MONITOR_TYPE]: rule[ConstraintRuleKey.MONITOR_TYPE] }));
-    this.#own = JSON.parse(storage.getItem(SENTENCES_KEY) ?? '[]');
+    this.writable = writable;
+    // two rules may share a sentence, one per camera mount: it is offered once
+    const sentences = rules.filter((rule, index) => rules.findIndex((other) => other[ConstraintRuleKey.SENTENCE] === rule[ConstraintRuleKey.SENTENCE]) === index);
+    this.#offered = sentences.map((rule) => ({ [StepConstraintKey.TEXT]: rule[ConstraintRuleKey.SENTENCE], [StepConstraintKey.MONITOR_TYPE]: rule[ConstraintRuleKey.MONITOR_TYPE] }));
+    this.#own = writable ? JSON.parse(storage.getItem(SENTENCES_KEY) ?? '[]') : [];
   }
 
   /**
@@ -154,6 +165,7 @@ export class ConstraintsView {
     });
     const row = elements.create('div', 'button-row');
     row.append(input, elements.button('Add', PlanAction.ADD_CONSTRAINT, add));
+    row.hidden = !sentences.writable;
     this.element.append(this.#cards, row, this.#explanation());
   }
 

@@ -60,17 +60,28 @@ def test_the_templates_are_read_relative_to_the_profile_file(configured):
     assert template.plan.robots[0].steps[0].skill == "park"
 
 
-def test_the_validation_expected_first_is_of_the_first_template(configured):
-    [template] = configured.templates
-
+def test_the_validation_expected_first_is_of_the_twin_a_new_plan_copies(configured):
     expected = configured.expected_validation_order()
 
-    assert expected.demo.plan == template.plan
+    assert expected.demo.plan == configured.twin()
     assert expected.demo.safety == configured.profile.safety
     assert expected.simulated_objects == configured.simulated_objects
 
 
-def test_without_a_template_no_validation_is_expected():
+def test_a_profile_names_the_constraint_sentences_it_offers(configured):
+    assert configured.constraint_sentences() is None
+    looking = replace(
+        configured,
+        profile=replace(configured.profile, constraints=["Look where it operates"]),
+    )
+
+    assert looking.constraint_sentences() == ["Look where it operates"]
+    assert RobotProfile.from_json(looking.profile.to_json()).constraints == [
+        "Look where it operates"
+    ]
+
+
+def test_without_a_profile_no_validation_is_expected():
     assert ConfiguredProfile().expected_validation_order() is None
 
 
