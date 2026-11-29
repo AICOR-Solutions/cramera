@@ -25,7 +25,7 @@ A plugin outside this repository uses only the versioned plugin API:
   registry) plus the protocol `cramera_protocol`.
 - Browser: the SDK module `/sdk/v1/index.js`, imported as `../../sdk/v1/index.js` from a
   page below `/plugins/<name>/`: the protocol's keys, `ViewerApi`, `Bounds`, the plan
-  builder's `PlanScene` (with `frameOn(bounds)`), `PlanSceneListeners`, `SceneOverlay`
+  builder's `PlanScene` (with `frameOn(bounds, direction)`), `PlanSceneListeners`, `SceneOverlay`
   and `PlanBuilderApi`.
 - `ViewerPlugin.api_version()` returns the plugin API version the plugin was written for
   (the viewer's own by default). The viewer refuses a plugin of another major version,
@@ -241,7 +241,7 @@ context brings what it needs:
 | `side` | The element for the editor's controls, such as a list, a text field or a progress line. |
 | `plan` | A copy of the plan the goal starts from: its robots, objects and environment. |
 | `profile`, `objectModels` | The robot profile (skills, zones) or null, and the catalogue's object models. |
-| `scene` | The 3D view: `show(view, overlay)` draws a plan-shaped view (`activeRobot()`, `robots()`, `objects()`, `steps()`, `targets(step)`, as a plan state answers) with a `SceneOverlay`; `showPlan()` draws the plan again; `frameOn(bounds)` looks at a box; `select(selection)` picks a marker or none; `onPick(listener)`, `onPlace(listener)` and `onMove(listener)` hear a pressed marker, a marker let go where it was dragged, and are asked where a dragged marker rests. |
+| `scene` | The 3D view: `show(view, overlay)` draws a plan-shaped view (`activeRobot()`, `robots()`, `objects()`, `steps()`, `targets(step)`, as a plan state answers) with a `SceneOverlay`; `showPlan()` draws the plan again; `frameOn(bounds, direction)` looks at a box, from a direction in the scene's frame if given; `select(selection)` picks a marker or none; `onPick(listener)`, `onPlace(listener)` and `onMove(listener)` hear a pressed marker, a marker let go where it was dragged, and are asked where a dragged marker rests. |
 | `ask(route, body)` | Posts to one of the editor's own routes; rejects with the server's message. |
 | `setReady(ready, hint)` | Whether *Generate plan* may be pressed, and if not, why (its tooltip). |
 | `status(text, tone)` | A line in the mode's bar, such as progress; `tone` is `idle` or `error`. |

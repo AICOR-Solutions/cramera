@@ -877,10 +877,12 @@ export class PlanScene {
    * moved the camera.
    * @param {Bounds|{min: Array<number>, max: Array<number>}} bounds The box, in metres
    *   in the scene's frame.
+   * @param {Array<number>=} direction Where from the camera looks at it, as a direction
+   *   in the scene's frame from the box's centre; the view's usual one by default.
    */
-  frameOn(bounds) {
+  frameOn(bounds, direction = undefined) {
     this.#firstFraming.notePersonMoved();
-    this.#view.frame(bounds instanceof Bounds ? bounds : new Bounds(bounds.min, bounds.max));
+    this.#view.frame(bounds instanceof Bounds ? bounds : new Bounds(bounds.min, bounds.max), direction);
   }
 
   /**

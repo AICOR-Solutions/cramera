@@ -92,13 +92,13 @@ export class GoalScene {
   moving = () => null;
 
   /**
-   * @param {{redraw: function(): void, frameOn: function(Object): void, select: function(Object|null): void}} view
+   * @param {{redraw: function(): void, frameOn: function(Object, Array<number>=): void, select: function(Object|null): void}} view
    *   The page's 3D view: draws again, looks at a box, picks a marker.
    */
   constructor(view) {
     /**
      * The page's 3D view.
-     * @type {{redraw: function(): void, frameOn: function(Object): void, select: function(Object|null): void}}
+     * @type {{redraw: function(): void, frameOn: function(Object, Array<number>=): void, select: function(Object|null): void}}
      */
     this.view = view;
   }
@@ -124,9 +124,11 @@ export class GoalScene {
 
   /**
    * @param {{min: Array<number>, max: Array<number>}} bounds The box to look at.
+   * @param {Array<number>=} direction Where from the camera looks at it, as a direction
+   *   from the box's centre; the view's usual one by default.
    */
-  frameOn(bounds) {
-    this.view.frameOn(bounds);
+  frameOn(bounds, direction = undefined) {
+    this.view.frameOn(bounds, direction);
   }
 
   /**

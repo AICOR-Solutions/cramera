@@ -2831,7 +2831,7 @@ export class BuilderPage {
       ask: (identity, route, body) => api.askGoalEditor(identity, route, body),
       view: {
         redraw: () => this.#showScene(),
-        frameOn: (bounds) => this.#scene?.frameOn(bounds),
+        frameOn: (bounds, direction) => this.#scene?.frameOn(bounds, direction),
         select: (selection) => this.#scene?.select(selection),
       },
       accept: (plan) => this.#acceptGenerated(editor, plan),

@@ -348,8 +348,9 @@ class FakeScene {
 
   frame() {}
 
-  frameOn(bounds) {
+  frameOn(bounds, direction = undefined) {
     this.framedOn = bounds;
+    this.framedFrom = direction;
   }
 
   viewpoint() {
@@ -4064,6 +4065,8 @@ test('the editor draws, frames and hears the 3D view while the mode is open', as
   assert.equal(scene().shown.document, undefined);
   context.scene.frameOn({ min: [0, 0, 0], max: [1, 1, 1] });
   assert.deepEqual(scene().framedOn, { min: [0, 0, 0], max: [1, 1, 1] });
+  context.scene.frameOn({ min: [0, 0, 0], max: [1, 1, 1] }, [1, 0, 2]);
+  assert.deepEqual(scene().framedFrom, [1, 0, 2]);
   const heard = [];
   context.scene.onPick((selection) => heard.push(['pick', selection]));
   context.scene.onPlace((selection, pose) => heard.push(['place', selection.identifier, pose]));
