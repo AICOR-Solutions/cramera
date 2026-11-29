@@ -221,6 +221,37 @@ test('nothing is asked before a scene is shown or for empty text', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('the query box\'s placeholder reads as a hint with an example, not as a typed query', () => {
+  const panel = new QuestionsPanel(new FakeDocument(), new EventBus());
+  panel.showScene('cell', sourceOf(fakeClient().client));
+  const [code] = panel.element.findAll((element) => element.tagName === 'TEXTAREA');
+  assert.equal(code.placeholder, Hint.QUERY);
+  assert.match(code.placeholder, /^Type a query/);
+  assert.match(code.placeholder, /for example the\(entity\(robot\)\)/);
+});
+
+test('Run with an empty query box says what to type instead of doing nothing', async () => {
+  const { client, calls } = fakeClient();
+  const panel = new QuestionsPanel(new FakeDocument(), new EventBus());
+  panel.showScene('cell', sourceOf(client));
+  const [run] = panel.element.findAll((element) => element.className === 'run');
+  run.dispatch('click');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, []);
+  const [answer] = panel.element.findAll((element) => element.className === 'answer');
+  assert.equal(answer.innerText, Hint.EMPTY_QUERY);
+});
+
+test('Ask with an empty question box says what to type instead of doing nothing', async () => {
+  const { client, calls } = fakeClient();
+  const panel = new QuestionsPanel(new FakeDocument(), new EventBus());
+  panel.showScene('cell', sourceOf(client));
+  await panel.ask('  ');
+  assert.deepEqual(calls, []);
+  const [answer] = panel.element.findAll((element) => element.className === 'answer');
+  assert.equal(answer.innerText, Hint.EMPTY_QUESTION);
+});
+
 test('a scene whose questions cannot be listed says why', () => {
   const panel = new QuestionsPanel(new FakeDocument(), new EventBus());
   const failed = { [PresetCatalogKey.OK]: false, [PresetCatalogKey.ERROR]: 'krrood is missing' };

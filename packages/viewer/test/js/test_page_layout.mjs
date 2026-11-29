@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { ONTOLOGY_PAGE, ONTOLOGY_ROUTE, ONTOLOGY_TITLE, SCENE_PAGE, SiteHeader, ThemeSetting, localStorageOf, pageLinksOf, pageShown, versionOf } from '../../src/cramera/web/app/site-header.js';
 import { layoutOf, panelOf, sceneAlone, withPanel } from '../../src/cramera/web/core/scene-address.js';
@@ -381,4 +382,17 @@ test('dragging the divider below the query slot gives it more or less of the col
   divider.dispatch('pointerup');
   assert.equal(storage.getItem(PageStorageKey.QUERY_SPLIT), '85');
   assert.equal(new PaneSplit(split, divider, ROWS, storage).share, 85);
+});
+
+// %% scene card
+
+/**
+ * The scene page's markup.
+ */
+const SCENE_PAGE_MARKUP = readFileSync(new URL('../../src/cramera/web/index.html', import.meta.url), 'utf8');
+
+test('the 3D view\'s card is titled in plain words, without the twin\'s jargon', () => {
+  const title = SCENE_PAGE_MARKUP.match(/<section class="card scene-card"[^>]*>\s*<div class="card-head">\s*<h2>([^<]*)<\/h2>/);
+  assert.ok(title, 'the scene card has a title');
+  assert.equal(title[1], 'Scene');
 });

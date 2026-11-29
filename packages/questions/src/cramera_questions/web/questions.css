@@ -81,7 +81,12 @@
 .graph-node { cursor: pointer; }
 .graph-node circle { stroke: var(--surface-raised); stroke-width: 2; }
 .graph-node text { font: 10px var(--font); fill: var(--text); text-anchor: middle; pointer-events: none; }
-.graph .legend { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 9px 11px; list-style: none; font-size: 11px; color: var(--text-muted); background: var(--overlay); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+/* a label that would overlap another shows only while its node is hovered or chosen */
+.graph-node text.crowded { display: none; }
+.graph-node:hover text.crowded, .graph-node.selected text.crowded { display: inline; paint-order: stroke; stroke: var(--page); stroke-width: 3px; }
+.graph-node.selected circle { stroke: var(--text); }
+/* the legend is a row below the drawing, so it never covers a node */
+.graph .legend { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 0; padding: 8px 14px; list-style: none; font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border); }
 .graph .legend:empty { display: none; }
 .graph .legend li::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; background: var(--series-color); }
 .graph-details { padding: 0 14px; }
