@@ -2554,6 +2554,11 @@ class PlanBuilderCatalogKey(StrEnum):
     Whether developer mode may run a plan on the real robot without a passed validation.
     """
 
+    TWIN = "twin"
+    """
+    The deployment's world as its plans start from it, which a new plan copies.
+    """
+
 
 @dataclass(kw_only=True)
 class PlanBuilderCatalog(JsonDocument):
@@ -2666,6 +2671,13 @@ class PlanBuilderCatalog(JsonDocument):
     )
     """
     Whether developer mode may run unvalidated plans on the real robot.
+    """
+
+    twin: Optional[PlanDocument] = document_field(PlanBuilderCatalogKey.TWIN, default=None)
+    """
+    The deployment's world as its plans start from it, which the viewer's scene page
+    shows and a new plan copies: the profile's environment, its robot and, in
+    simulation, the simulated scene's objects; None without a robot profile.
     """
 
 

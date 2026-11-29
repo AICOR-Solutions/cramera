@@ -340,6 +340,7 @@ class PlanBuilderRoutes:
             profile=self.profile.profile,
             templates=self.profile.templates,
             unvalidated_real_runs=self.profile.unvalidated_real_runs,
+            twin=self.profile.twin(),
         )
 
     def robots_standing_as_profiled(self, robots: List[RobotModel]) -> List[RobotModel]:

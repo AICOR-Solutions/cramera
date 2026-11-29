@@ -921,7 +921,7 @@ export class BuilderPage {
     const profile = catalog[PlanBuilderCatalogKey.PROFILE];
     const configured = profile?.[RobotProfileKey.ENVIRONMENT] ?? null;
     const environment = environments.includes(asked) ? asked : (configured ?? environments[0] ?? null);
-    this.#adopt(PlanState.empty(catalog, environment, profile?.[RobotProfileKey.ROBOT] ?? null));
+    this.#adopt(PlanState.fresh(catalog, environment, profile?.[RobotProfileKey.ROBOT] ?? null));
     this.#layout(statusLine);
     await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
@@ -1334,13 +1334,14 @@ export class BuilderPage {
   // %% plans
 
   /**
-   * Start a new plan in the shown environment.
+   * Start a new plan in the shown environment, from the deployment's twin where the
+   * catalog carries one.
    */
   #newPlan() {
     this.#forgetRun();
     this.#planIdentifier = null;
     const profile = this.state.catalog[PlanBuilderCatalogKey.PROFILE];
-    this.#adopt(PlanState.empty(this.state.catalog, this.state.field(PlanKey.ENVIRONMENT) || null, profile?.[RobotProfileKey.ROBOT] ?? null));
+    this.#adopt(PlanState.fresh(this.state.catalog, this.state.field(PlanKey.ENVIRONMENT) || null, profile?.[RobotProfileKey.ROBOT] ?? null));
     this.report('New plan.');
     this.render();
   }

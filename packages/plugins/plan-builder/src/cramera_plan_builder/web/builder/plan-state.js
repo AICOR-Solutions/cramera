@@ -169,6 +169,23 @@ export class PlanState {
   }
 
   /**
+   * @param {Object} catalog The plan builder's catalog.
+   * @param {string|null} environment The environment bundle the new plan is to show.
+   * @param {string|null=} model A robot model to start with, as for `empty`.
+   * @returns {PlanState} A new plan: a copy of the deployment's twin, the world the
+   *   scene page shows (its robot and, in simulation, its objects), when the catalog
+   *   carries one in that environment; else an empty plan.
+   */
+  static fresh(catalog, environment, model = null) {
+    const twin = catalog[PlanBuilderCatalogKey.TWIN] ?? null;
+    if (twin === null || (twin[PlanKey.ENVIRONMENT] ?? null) !== environment) return PlanState.empty(catalog, environment, model);
+    const plan = structuredClone(twin);
+    plan[PlanKey.NAME] = NEW_PLAN_NAME;
+    delete plan[PlanKey.TASK];
+    return new PlanState(catalog, plan);
+  }
+
+  /**
    * @param {string|null} preferred The robot model the person used last, by its name or
    *   a name it was saved under before, or null.
    * @returns {string|null} The model a robot is added as unless the person picks

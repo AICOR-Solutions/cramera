@@ -63,6 +63,7 @@ import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
 import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
 import { LEGEND, MarkerKind, Selection } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
@@ -950,6 +951,40 @@ test('a new plan from the bar starts without a robot too', async () => {
   byAction(root, PlanAction.REPLACE_PLAN)[0].click();
   await settled();
   assert.deepEqual(page.state.robots(), []);
+});
+
+/**
+ * @returns {Promise<Object>} A deployment's twin: a robot without steps and the milk.
+ */
+async function twinWithMilk() {
+  const { root, page } = await openPage();
+  await addMilk(root);
+  return { ...structuredClone(page.state.document), [PlanKey.NAME]: 'twin' };
+}
+
+test('a new plan starts from the twin the scene page shows: its robot and its objects', async () => {
+  const twin = await twinWithMilk();
+  const { root, page } = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+  }, { robot: false });
+  assert.equal(page.state.field(PlanKey.NAME), NEW_PLAN_NAME);
+  assert.deepEqual(page.state.objects(), twin[PlanKey.OBJECTS]);
+  assert.deepEqual(page.state.robots(), twin[PlanKey.ROBOTS]);
+  byAction(root, PlanAction.NEW)[0].click();
+  byAction(root, PlanAction.REPLACE_PLAN)[0]?.click();
+  await settled();
+  assert.deepEqual(page.state.objects(), twin[PlanKey.OBJECTS]);
+  assert.equal(page.state.field(PlanKey.NAME), NEW_PLAN_NAME);
+});
+
+test('a draft of the profile is restored over the twin', async () => {
+  const twin = await twinWithMilk();
+  const { page } = await openPage('', ({ api, storage }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.TWIN] = twin;
+    storage.setItem(DRAFT_KEY, JSON.stringify({ identifier: null, document: { [PlanKey.NAME]: 'drafted' }, saved: null }));
+  }, { robot: false });
+  assert.equal(page.state.field(PlanKey.NAME), 'drafted');
+  assert.deepEqual(page.state.objects(), []);
 });
 
 test('a robot is added as the model the person used last', async () => {

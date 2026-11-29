@@ -113,6 +113,12 @@ cramera
   scene)" for a staged scene, or "Real robot (live)" during a run on the real robot.
   A folded legend in its top right corner names each kind of mark in its colour
   (`LEGEND` in `plan-scene.js`).
+- **A new plan** starts from the deployment's twin, the world the scene page shows as
+  plans start from it (the catalog's `twin`, from the robot profile): its
+  environment, its robot and, in simulation, the simulated scene's objects; attached
+  to the real robot the twin holds no objects, which a scan brings. A draft of the
+  profile kept in the browser is restored over it, and a template brings its own
+  objects. Without a profile a new plan starts empty.
 - **Composing.** An action clicked in the palette is added as the last step; one
   dropped on a step is inserted before it, one dropped on the place below the last
   step is added after it.

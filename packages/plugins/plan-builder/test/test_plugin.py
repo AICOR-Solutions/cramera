@@ -717,6 +717,33 @@ def test_the_catalog_carries_the_profiles_templates(serve, output, workspace_loa
     assert [template.identifier for template in catalog.templates] == ["park"]
 
 
+def test_the_catalog_carries_the_twin_new_plans_start_from(
+    serve, output, workspace_loader
+):
+    """
+    A new plan starts from the world the scene page shows: in simulation the profile's
+    environment, its robot where the simulated scene stands it and its objects.
+    """
+    profile_file = DATASET / "profile" / "tracy.json"
+    plugin = PlanBuilderPlugin(
+        environment={
+            PlanBuilderVariable.OUTPUT: str(output),
+            RobotProfileVariable.PROFILE: str(profile_file),
+        },
+        workspace=workspace_loader,
+    )
+    answer = send(serve(plugin), HttpMethod.GET, PlanBuilderRoute.CATALOG)
+    catalog = PlanBuilderCatalog.from_json(json.loads(answer.body))
+    twin = ConfiguredProfile.of_file(profile_file).twin()
+    assert catalog.twin == twin
+    assert len(catalog.twin.objects) > 0
+
+
+def test_without_a_profile_the_catalog_carries_no_twin(get):
+    answer = get(PlanBuilderRoute.CATALOG)
+    assert PlanBuilderCatalog.from_json(json.loads(answer.body)).twin is None
+
+
 # %% scanning the scene
 
 
