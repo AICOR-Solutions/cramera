@@ -22,9 +22,12 @@ from cramera_plan_builder.exceptions import (
     BodyNotMovable,
     LayoutChangeWhileRunning,
 )
+from cramera.plugins import PluginContext
+from cramera_plan_builder.goal_editors import GoalEditorLoader
 from cramera_plan_builder.layouts import EnvironmentArrangements, LayoutStore
 from cramera_plan_builder.plugin import PlanBuilderPlugin
 from cramera_plan_builder.profiles import ConfiguredProfile
+from cramera_plan_builder.services import PlanBuilderServices
 from cramera_plan_builder.storage import StorageDirectory
 from cramera_plan_builder.validations import PlanValidations
 from cramera_plan_builder.workspace import CramModules
@@ -39,6 +42,7 @@ from cramera_protocol.environment_layout import (
     Support,
 )
 from cramera_protocol.geometry import FloorRectangle, Pose
+from cramera_protocol.goal_editors import GoalEditorRoute, GoalGeneration
 from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
     PlanBuilderRoute,
@@ -54,6 +58,8 @@ from cramera_protocol.validation import ValidationRequest
 from .conftest import send
 from .dataset.demo_source import demo_document
 from .dataset.given_workspace import DATASET
+from .test_goal_editors import entry_point
+from .dataset.goal_editors import SentenceGoalEditor
 
 PROFILE_FILE = DATASET / "profile" / "furnished.json"
 """
@@ -84,9 +90,13 @@ def furnished_plugin(
 ) -> PlanBuilderPlugin:
     """
     :return: A plan builder of the furnished profile, whose arrangement check and
-        validator are the stand-ins, and whose demos are the template's.
+        validator are the stand-ins, whose demos are the template's and whose goal
+        editor is the stand-in for every robot.
     """
     return PlanBuilderPlugin(
+        goal_editors=GoalEditorLoader(
+            entry_points=[entry_point("sentence", SentenceGoalEditor)]
+        ),
         environment={
             PlanBuilderVariable.OUTPUT: str(output),
             RobotProfileVariable.PROFILE: str(PROFILE_FILE),
@@ -329,6 +339,63 @@ def test_a_move_takes_back_the_passed_validation(answerer, plan):
         json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
     )
     assert status.validation_held is False
+
+
+# %% goal editors
+
+
+MOVED_MIDDLE = FloorRectangle(min_x=0.9, max_x=1.1, min_y=0.2, max_y=0.4)
+"""
+The profile's zone on the table once the table moved 0.3 m along y.
+"""
+
+
+def test_a_goal_editor_sees_the_zones_on_the_moved_table_where_they_now_are(
+    answerer,
+):
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+    twin = catalog(answerer).twin
+
+    answer = send(
+        answerer,
+        HttpMethod.POST,
+        f"{GoalEditorRoute.EDITOR}sentence/zones",
+        json.dumps(GoalGeneration(goal=[], plan=twin).to_json()).encode(),
+    )
+
+    assert answer.status == HTTPStatus.OK, answer.body
+    [zone] = json.loads(answer.body)["zones"]
+    assert zone["area"] == pytest.approx(MOVED_MIDDLE.to_json())
+
+
+def test_the_plugin_services_arrange_the_profile_as_the_kept_layout_says(
+    scenes, locations
+):
+    services = PlanBuilderServices.of(
+        PluginContext(catalog=scenes, locations=locations),
+        {RobotProfileVariable.PROFILE: str(PROFILE_FILE)},
+    )
+    services.layouts.keep(EnvironmentLayout(environment="lab", bodies=[moved_table()]))
+
+    arranged = services.arranged()
+
+    assert arranged.profile.profile.zones[0].area.to_json() == pytest.approx(
+        MOVED_MIDDLE.to_json()
+    )
+    [cup] = [o for o in arranged.profile.scene.objects if o.identifier == "cup"]
+    assert cup.pose.to_json() == pytest.approx([1.0, 0.3, 0.85, 0, 0, 0, 1])
+    assert services.environment_layout("lab").bodies == [moved_table()]
+    assert services.profile.profile.zones[0].area.min_y == pytest.approx(-0.1)
+
+
+def test_plugin_services_without_a_kept_layout_are_as_configured(scenes, locations):
+    services = PlanBuilderServices.of(
+        PluginContext(catalog=scenes, locations=locations),
+        {RobotProfileVariable.PROFILE: str(PROFILE_FILE)},
+    )
+
+    assert services.arranged() == services
+    assert services.environment_layout("lab") == EnvironmentLayout(environment="lab")
 
 
 # %% reset

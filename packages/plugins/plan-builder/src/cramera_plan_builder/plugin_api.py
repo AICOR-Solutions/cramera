@@ -7,8 +7,9 @@ It holds the viewer's plugin interface (a plugin subclasses :class:`ViewerPlugin
 declares routes and raises subclasses of :class:`ViewerError`, which a route answers
 with the error's message and status), the plan builder's services
 (:class:`PlanBuilderServices`: its saved plans, the configured robot profile, the object
-catalogue, the page that opens a plan), the interface of goal editors
-(:class:`GoalEditor`, since plugin API 1.2) and the identifier registry. Names leave it only
+catalogue, the page that opens a plan and, since plugin API 1.3, where a person moved the
+environments' furniture), the interface of goal editors (:class:`GoalEditor`, since
+plugin API 1.2) and the identifier registry. Names leave it only
 with a new major version; a new minor version only adds names. The browser side is the
 JavaScript SDK the viewer serves at ``/sdk/v1/index.js``.
 """
@@ -29,6 +30,7 @@ from cramera.plugins import (
     ViewerPlugin,
 )
 from cramera_plan_builder.goal_editors import GoalEditor, GoalEditorFit
+from cramera_plan_builder.layouts import LayoutStore
 from cramera_plan_builder.plans import PlanStore
 from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.services import PlanBuilderServices
@@ -47,6 +49,7 @@ __all__ = [
     "HttpMethod",
     "IdKind",
     "IdStatus",
+    "LayoutStore",
     "NavigationEntry",
     "NavigationGroup",
     "ObjectCatalog",

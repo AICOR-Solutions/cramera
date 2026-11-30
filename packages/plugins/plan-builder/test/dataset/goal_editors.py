@@ -79,6 +79,18 @@ class PickingGoalEditor(GoalEditor):
 
     def routes(self, *, services: PlanBuilderServices) -> Dict[str, RouteHandler]:
         return {
+            "zones": lambda request: Response.of_json(
+                {
+                    "zones": [
+                        zone.to_json()
+                        for zone in (
+                            []
+                            if services.profile.profile is None
+                            else services.profile.profile.zones
+                        )
+                    ]
+                }
+            ),
             "objects": lambda request: Response.of_json(
                 {
                     "objects": [
@@ -86,7 +98,7 @@ class PickingGoalEditor(GoalEditor):
                         for o in request.document(GoalGeneration).plan.objects
                     ]
                 }
-            )
+            ),
         }
 
 

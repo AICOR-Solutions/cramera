@@ -13,6 +13,7 @@ from pathlib import Path
 
 from cramera_plan_builder.bridge_processes import BridgeModule, BridgeProcess
 from cramera_plan_builder.exceptions import ArrangementNotChecked, PlanBuilderError
+from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_protocol.arrangement import ArrangementCheck, ArrangementOrder
 from cramera_protocol.bundle.index import SceneName
 from cramera_protocol.environment_layout import EnvironmentLayout
@@ -77,6 +78,17 @@ class LayoutStore:
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(layout.to_json(), indent=1), encoding="utf-8")
+
+    def arranged(self, configured: ConfiguredProfile) -> ConfiguredProfile:
+        """
+        :param configured: The configured robot profile.
+        :return: The profile with its scene's and templates' objects and its zones moved
+            along with the furniture they stand on, as the kept layout of its
+            environment says now.
+        """
+        if configured.profile is None or configured.profile.environment is None:
+            return configured
+        return configured.arranged(self.layout(configured.profile.environment))
 
     def layouts(self) -> list[EnvironmentLayout]:
         """

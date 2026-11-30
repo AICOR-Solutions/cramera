@@ -143,7 +143,8 @@ class GoalEditor(ABC):
     ) -> GeneratedPlan:
         """
         :param generation: The goal and the plan it starts from.
-        :param services: What the plan builder offers, such as the robot profile.
+        :param services: What the plan builder offers, such as the robot profile, its
+            objects and zones standing where a person moved the furniture they stand on.
         :return: The plan that reaches the goal and what it does.
         :raises ViewerError: When the goal cannot be reached; the page shows the
             error's message.
@@ -151,7 +152,8 @@ class GoalEditor(ABC):
 
     def routes(self, *, services: PlanBuilderServices) -> Dict[str, RouteHandler]:
         """
-        :param services: What the plan builder offers.
+        :param services: What the plan builder offers, the profile arranged as for
+            :meth:`generate`.
         :return: The editor's own POST routes, by their path below the editor's prefix,
             such as one its controls ask while the goal is edited; none by default.
         """
@@ -341,12 +343,13 @@ class GoalEditorRoutes:
         """
         identity, _, route = path.partition("/")
         editor = self.suited_editor(identity)
+        services = self.services.arranged()
         if route == GoalEditorPath.GENERATE:
             generation = request.document(GoalGeneration)
             return Response.of_json(
-                editor.generate(generation=generation, services=self.services)
+                editor.generate(generation=generation, services=services)
             )
-        handler = editor.routes(services=self.services).get(route)
+        handler = editor.routes(services=services).get(route)
         if handler is None:
             raise UnknownGoalEditorRoute(path)
         return handler(request)

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BodyCollisionKey, BodyPoseKey, EnvironmentLayoutKey, ErrorKey, LayoutProposalKey, LayoutResetKey, LayoutSavingKey, PlacedBodyKey, SupportKey, PlanBuilderCatalogKey, PlanBuilderName, PlanBuilderRoute, RobotProfileKey, ViewerEvent, ViewerRoute } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { FakeDocument } from 'cramera-testing/fake-document.mjs';
-import { applyLayout, bodyLabel, linkOf, linkPose, MovableBodies, movableLinks, placeLink, turnedPose } from '../../src/cramera_plan_builder/web/builder/environment-layout.js';
+import { applyLayout, bodyLabel, linkOf, linkPose, missingBodies, MovableBodies, movableLinks, placeLink, turnedPose } from '../../src/cramera_plan_builder/web/builder/environment-layout.js';
 import { PlanBuilderApi } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
 import { ArrangeText, FurnitureArranger, TURN_STEP } from '../../src/cramera_plan_builder/web/furniture-arranger.js';
 import { offerArranging } from '../../src/cramera_plan_builder/web/index.js';
@@ -140,6 +140,14 @@ test('a layout stands each body it names where it moved, found whatever the pref
   assertPoseClose(linkPose(model.links.Table__table), standing(1, 0.5));
   assertPoseClose(linkPose(model.links.Seat__chair), standing(3, 0));
   assert.deepEqual(missing, ['Seat__gone']);
+});
+
+test('a bundle cut from the moved environment lacks bodies outside the cut and says nothing of them', () => {
+  const kept = layout([placed('Table__table', standing(1, 0.5), standing(1, 0)), placed('Seat__far_away', standing(9, 0), standing(8, 0))]);
+  const missing = applyLayout([room()], kept);
+  assert.deepEqual(missingBodies(kept, 'lab', missing), ['Seat__far_away']);
+  assert.deepEqual(missingBodies(kept, 'lab_at_the_table', missing), []);
+  assert.deepEqual(missingBodies(null, 'lab', []), []);
 });
 
 test('only the links a pattern names and a fixed joint holds may move', () => {

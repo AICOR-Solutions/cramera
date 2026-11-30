@@ -157,6 +157,22 @@ export function applyLayout(models, layout, key = PlacedBodyKey.POSE) {
 }
 
 /**
+ * The bodies a layout names that the drawn bundle should have but lacks. A bundle may
+ * be drawn with the layout of another bundle it was cut from, sharing its world frame
+ * and its bodies' names, such as the room around a table cut from a whole building:
+ * the bodies outside the cut are missing from it by design.
+ * @param {Object|null} layout The `EnvironmentLayout` the bundle is drawn with, or null.
+ * @param {string} environment The drawn bundle's name.
+ * @param {Array<string>} missing The bodies the layout names that the bundle lacks, as
+ *   `applyLayout` returns them.
+ * @returns {Array<string>} All of them for the bundle's own layout; none for the layout
+ *   of the bundle it was cut from.
+ */
+export function missingBodies(layout, environment, missing) {
+  return layout?.[EnvironmentLayoutKey.ENVIRONMENT] === environment ? missing : [];
+}
+
+/**
  * @param {Array<Object>} layouts The catalog's `EnvironmentLayout`s.
  * @param {string|null} environment An environment bundle's name, or null.
  * @returns {Object|null} Its layout, or null when none of its bodies was moved.

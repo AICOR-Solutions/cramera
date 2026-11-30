@@ -324,13 +324,9 @@ class PlanBuilderRoutes:
         The robot profile with its scene's and templates' objects and its zones moved
         along with the furniture they stand on, as the layout of its environment says.
         """
-        configured = self.configured_profile
-        if self.layout_store is None or configured.profile is None:
-            return configured
-        environment = configured.profile.environment
-        if environment is None:
-            return configured
-        return configured.arranged(self.layout_store.layout(environment))
+        if self.layout_store is None:
+            return self.configured_profile
+        return self.layout_store.arranged(self.configured_profile)
 
     def declarations(self) -> List[RouteDeclaration]:
         """

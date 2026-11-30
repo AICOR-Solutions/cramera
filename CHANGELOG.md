@@ -42,6 +42,13 @@ which this repository was mirrored until 22 Oct 2026.
   3D view and takes back a passed validation; the scene page draws its objects on a
   moved table at their new place at once. *Reset layout* puts every body back; moves
   not kept are discarded when the page is left.
+  Goal editors follow the moved furniture too: the plan builder hands their
+  generators and routes `PlanBuilderServices.arranged()`, whose profile has the zones
+  and the scene's objects where the furniture took them, and plugins read a kept
+  layout with `PlanBuilderServices.environment_layout` (plugin API 1.3). A bundle cut
+  from a moved environment, sharing its world frame and body names, is drawn with
+  that environment's layout: `PlanScene.showEnvironment` moves the bodies the cut has
+  and passes over the others.
 - **Focusing the camera on a body.** Double-clicking a body in the 3D view selects it
   and glides the camera onto it: near enough to frame a small body, or onto the point
   hit for one too big to frame from where the camera stands, so a double click never

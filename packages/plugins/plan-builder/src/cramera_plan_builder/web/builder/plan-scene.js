@@ -22,7 +22,7 @@ import { MeshLoading } from '../../../scene/mesh-loading.js';
 import { SceneLighting } from '../../../scene/scene-lighting.js';
 import { SceneLoader } from '../../../scene/scene-loader.js';
 import { SceneView } from '../../../scene/scene-view.js';
-import { applyLayout } from './environment-layout.js';
+import { applyLayout, missingBodies } from './environment-layout.js';
 import { PlanPose } from './poses.js';
 import { SceneAxes } from './scene-axes.js';
 import { Footprint, ObjectGrip, STEP_UP, Surfaces } from './surface-place.js';
@@ -800,7 +800,8 @@ export class PlanScene {
    * Show an environment bundle, or an empty floor; the bodies a person moved stand
    * where the layout keeps them.
    * @param {string|null} name The bundle's name, or null.
-   * @param {Object|null=} layout The bundle's `EnvironmentLayout`, or null.
+   * @param {Object|null=} layout The bundle's `EnvironmentLayout`, or that of the bundle
+   *   it was cut from, which moves the bodies the cut shares with it; or null.
    * @returns {Promise<void>} Settles once the environment is shown or failed.
    */
   showEnvironment(name, layout = null) {
@@ -829,7 +830,7 @@ export class PlanScene {
     });
     if (!loaded || loading.signal.aborted) return;
     this.#environment = loaded;
-    const missing = applyLayout(loaded.models.environmentModels(), layout);
+    const missing = missingBodies(layout, name, applyLayout(loaded.models.environmentModels(), layout));
     if (missing.length) this.#listeners.onError(new Error(`The moved furniture ${missing.join(', ')} is not in ${name}; reset the layout in Scene.`));
     this.#view.requestRender();
   }
