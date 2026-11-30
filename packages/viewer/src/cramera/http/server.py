@@ -73,10 +73,17 @@ class SocketChannel(EventChannel):
     def closed(self) -> bool:
         """
         A client sends nothing after its request for a stream, so a socket that turns
-        readable has seen the client close it.
+        readable has seen the client close it. Where the system offers ``poll``, it is
+        asked, which takes connections of any number; ``select`` takes them only below
+        1024.
         """
-        readable, _, _ = select.select([self.connection], [], [], 0)
-        return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        if hasattr(select, "poll"):
+            poller = select.poll()
+            poller.register(self.connection, select.POLLIN)
+            readable = bool(poller.poll(0))
+        else:
+            readable = bool(select.select([self.connection], [], [], 0)[0])
+        return readable and self.connection.recv(1, socket.MSG_PEEK) == b""
 
 # %% answering
 

@@ -7,6 +7,7 @@ went away.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
@@ -19,7 +20,7 @@ from cramera.exceptions import TooManyUpdateStreams, UnknownUpdateTopic
 from cramera.http.messages import Header, HttpMethod, MediaType, Request, Response
 from cramera.http.routing import ExactRoute, Router
 from cramera.http.origin import OriginPolicy
-from cramera.http.server import HttpServer, RequestAnswerer
+from cramera.http.server import HttpServer, RequestAnswerer, SocketChannel
 from cramera.live_relay import LIVE_TOPICS, LiveRelay
 from cramera.plugins import ViewerPlugin
 from cramera.updates import (
@@ -360,6 +361,23 @@ def test_a_plugins_topics_are_named_below_the_plugin(hub, catalog, locations):
 
 def test_a_stream_writes_one_event_per_change():
     assert event_text("live/state", b'{"a":1}') == b'event: live/state\ndata: {"a":1}\n\n'
+
+
+def test_a_client_is_seen_to_leave_on_a_connection_numbered_beyond_select(tmp_path):
+    descriptor = os.open(tmp_path / "file", os.O_CREAT | os.O_WRONLY)
+    held = [descriptor]
+    # every lower number taken, the connection's is beyond what select takes
+    while held[-1] < 1100:
+        held.append(os.dup(descriptor))
+    server, client = socket.socketpair()
+    channel = SocketChannel(output=server.makefile("wb", buffering=0), connection=server)
+    assert server.fileno() >= 1024
+    assert channel.closed() is False
+    client.close()
+    assert channel.closed() is True
+    server.close()
+    for each in held:
+        os.close(each)
 
 
 # %% reading
