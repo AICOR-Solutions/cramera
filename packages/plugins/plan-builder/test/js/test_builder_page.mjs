@@ -672,6 +672,29 @@ test('a drag or click started on the palette or a sentence outlives the page sho
   assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.ACTION]), ['park_arms', 'park_arms']);
 });
 
+test('a drop on a step or below the last one lands after the page showed itself again', async () => {
+  const { root, page } = await openPage();
+  await pickObject(root);
+  block(root, 'pick_up').click();
+  chooseFirstObject(root, page);
+  const list = root.findAll((element) => element.className === 'steps')[0];
+  const [card, end] = list.children;
+  // the browser keeps sending a drag that rests over an element to it after a render
+  // replaced it
+  page.render();
+  assert.ok(list.children[1] !== end, 'the steps were not shown again');
+  // a drag entering the new element is taken at once, not only at its next dragover:
+  // a release in between would otherwise be refused
+  let accepted = 0;
+  for (const target of list.children) target.dispatch(DomEvent.DRAG_ENTER, { preventDefault: () => (accepted += 1) });
+  assert.equal(accepted, list.children.length);
+  drop(end, DragText.of(DragKind.STEP, 'park_arms'));
+  drop(card, DragText.of(DragKind.CONSTRAINT, RULES[0][ConstraintRuleKey.SENTENCE]));
+  await settled();
+  assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.ACTION]), ['pick_up', 'park_arms']);
+  assert.equal(page.state.steps()[0][PlanStepKey.CONSTRAINTS].length, 1);
+});
+
 test('the palette groups the actions and names why others are not available', async () => {
   const { root, page } = await openPage('', ({ storage }) => storage.setItem(ROBOT_MODEL_KEY, 'tracy'));
   const groups = root.findAll((element) => element.className === 'palette-group').map((element) => element.dataset.group);

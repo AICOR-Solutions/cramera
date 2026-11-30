@@ -339,12 +339,17 @@ export class StepsView {
     this.#shown = new Elements(this.#frame.document);
     this.#paletteEntries.show((elements) => this.#paletteEntriesOf(elements));
     const steps = this.#editor.state.steps();
+    // a drop on the place below the last step, or on the hint of an empty plan, comes
+    // last in the plan as it is when it lands
+    const last = (text) => this.#dropped(text, this.#editor.state.steps().length);
     if (steps.length === 0) {
-      this.list.replaceChildren(this.#shown.create('li', ViewClass.DROP, 'Drag actions here, or click them, to build the plan.'));
+      const hint = this.#shown.create('li', ViewClass.DROP, 'Drag actions here, or click them, to build the plan.');
+      this.#shown.lastingDropTarget(hint, ViewClass.DRAG_OVER, last);
+      this.list.replaceChildren(hint);
       return;
     }
     const end = this.#shown.create('li', ViewClass.END_DROP, END_DROP_HINT);
-    this.#shown.dropTarget(end, ViewClass.DRAG_OVER, (text) => this.#dropped(text, steps.length));
+    this.#shown.lastingDropTarget(end, ViewClass.DRAG_OVER, last);
     this.list.replaceChildren(...steps.map((step, index) => this.#card(step, index, statuses[index] ?? null, observations[index] ?? new Map(), validations.get(step[PlanStepKey.IDENTIFIER]) ?? null)), end);
   }
 
@@ -505,7 +510,7 @@ export class StepsView {
     }
     if (schema) card.append(...this.#form(step, schema));
     card.append(this.#chips(step, observations));
-    elements.dropTarget(card, ViewClass.DRAG_OVER, (text) => this.#dropped(text, index, identifier));
+    elements.lastingDropTarget(card, ViewClass.DRAG_OVER, (text) => this.#dropped(text, index, identifier));
     return card;
   }
 
