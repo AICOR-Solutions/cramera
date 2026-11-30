@@ -234,7 +234,7 @@ export class UpdateStream {
     if (sorted.join(',') === this.#topics.join(',')) return;
     this.#topics = sorted;
     // a stream waiting to be tried again, or hidden, connects with the topics later
-    if (this.#started && this.#retry === null && !this.#document?.hidden) this.#connect(true);
+    if (this.#started && this.#retry === null && !this.#document?.hidden && !this.#loading()) this.#connect(true);
   }
 
   /**
@@ -249,7 +249,26 @@ export class UpdateStream {
       this.#unlisten = () => this.#document.removeEventListener('visibilitychange', visibility);
     }
     if (this.#document?.hidden) this.#hide();
+    else if (this.#loading()) this.#connectOnceLoaded();
     else this.#connect();
+  }
+
+  /**
+   * @returns {boolean} Whether the page is still loading: Firefox now and then breaks
+   *   off a stream opened while the page loads ("interrupted while the page was
+   *   loading"), so the stream waits until it loaded, the page asking meanwhile.
+   */
+  #loading() {
+    return Boolean(this.#document) && this.#document.readyState !== undefined && this.#document.readyState !== 'complete';
+  }
+
+  #connectOnceLoaded() {
+    this.#enter(StreamState.ASKING);
+    const window = this.#document.defaultView;
+    const loaded = () => {
+      if (this.#started && this.#source === null && this.#retry === null && !this.#document.hidden) this.#connect();
+    };
+    if (window) window.addEventListener('load', loaded, { once: true });
   }
 
   /**

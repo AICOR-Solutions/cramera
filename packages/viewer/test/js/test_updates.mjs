@@ -290,3 +290,20 @@ test('a stopped stream is closed and delivers nothing more', () => {
   assert.deepEqual(seen, []);
   assert.equal(updates.state, StreamState.CLOSED);
 });
+
+test('a page still loading asks until it loaded, then connects its stream', () => {
+  const document = new FakeVisibility();
+  document.readyState = 'loading';
+  document.defaultView = new EventTarget();
+  const { updates, sources } = stream({ document });
+  updates.follow([RUN]);
+  updates.start();
+  assert.equal(sources.length, 0);
+  assert.equal(updates.state, StreamState.ASKING);
+  updates.follow([RUN, STATE]);
+  assert.equal(sources.length, 0);
+  document.readyState = 'complete';
+  document.defaultView.dispatchEvent(new Event('load'));
+  assert.equal(sources.length, 1);
+  assert.match(sources[0].url, /live%2Fstate/);
+});
