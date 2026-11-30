@@ -1494,10 +1494,21 @@ test('a new object waits for what the robot reaches before it is put down on its
   await settled();
   await pickObject(root, 'milk.stl');
   assert.deepEqual(page.state.objects(), []);
+  assert.equal(message(root), PlaceText.WAITING);
   answer();
   await settled();
+  assert.equal(message(root), '');
   assert.equal(PlanPose.position(page.state.objects()[0][PlannedObjectKey.POSE])[2], TRACY_REACH.table.height);
   assert.equal(scene().spotsAsked, undefined);
+});
+
+test('once the reach could not be measured a new object is put down without waiting', async () => {
+  const { root, page, api } = await openPage('', ({ api }) => (api.reachLater = { then: (_, reject) => reject(new Error('no reach')) }));
+  await settled();
+  api.reachLater = null;
+  await pickObject(root, 'milk.stl');
+  assert.equal(page.state.objects().length, 1);
+  assert.notEqual(message(root), PlaceText.WAITING);
 });
 
 test('a new object goes onto the robot\'s own table without asking the 3D view', async () => {

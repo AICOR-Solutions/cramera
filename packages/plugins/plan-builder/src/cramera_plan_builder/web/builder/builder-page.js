@@ -1665,9 +1665,17 @@ export class BuilderPage {
         this.render();
       },
       // without a measured reach, markers keep their height and colour
-      () => {},
+      () => this.#reachAsked.delete(model),
     );
     this.#reachAsked.set(model, asked);
+  }
+
+  /**
+   * @returns {boolean} Whether what the edited robot's model reaches is still asked.
+   */
+  reachPending() {
+    const model = this.state.activeRobot()?.[PlannedRobotKey.MODEL];
+    return Boolean(model) && this.#reachAsked.has(model) && this.#reaches.get(model) === null;
   }
 
   /**

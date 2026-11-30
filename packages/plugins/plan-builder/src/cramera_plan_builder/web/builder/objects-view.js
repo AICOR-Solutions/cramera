@@ -24,6 +24,7 @@ export const PlaceText = Object.freeze({
   HINT: `Drag it in the 3D view onto a table, a shelf or another object. Turn, or the ${TurnKey.LEFT.toUpperCase()} and ${TurnKey.RIGHT.toUpperCase()} keys, turn it.`,
   TURN_LEFT: '⟲ Turn',
   TURN_RIGHT: '⟳ Turn',
+  WAITING: 'Finding a free spot for the object; the first time after the start takes some seconds.',
 });
 
 // %% view
@@ -73,9 +74,10 @@ export class ObjectsView {
    *   the live world), `turnObject(identifier, steps)` (turns an object by turn steps
    *   where it stands), `select(selection)`, `freePlace()` (the edited robot's
    *   `FreePlace`), `objectExtent(model)` (answers a model's `bottom` and `radius`, as
-   *   `PlanScene.modelExtent`), `reachKnown()` (settles once what the robot reaches is
-   *   known) and `surfaceSpot(model, taken)` (answers a pose on a free spot of a
-   *   surface ahead of the robot, or null).
+   *   `PlanScene.modelExtent`), `reachPending()` and `reachKnown()` (whether what the
+   *   robot reaches is still asked, and settles once it is known), `report(text)`
+   *   (says something to the person) and `surfaceSpot(model, taken)` (answers a pose
+   *   on a free spot of a surface ahead of the robot, or null).
    * @param {import('./object-pictures.js').ObjectPictures} pictures The object models'
    *   pictures.
    * @param {{button: HTMLElement|null, confirm: HTMLElement|null}=} sync The page's sync
@@ -170,7 +172,10 @@ export class ObjectsView {
    * @returns {Promise<void>} Settles once the object is added.
    */
   async #add(model) {
+    const waiting = this.#editor.reachPending();
+    if (waiting) this.#editor.report(PlaceText.WAITING);
     await this.#editor.reachKnown();
+    if (waiting) this.#editor.report('');
     const state = this.#editor.state;
     const [extent, ...extents] = await Promise.all([model, ...state.objects().map((item) => item[PlannedObjectKey.MODEL])].map((each) => this.#editor.objectExtent(each)));
     const taken = state.objects().map((item, index) => ({ position: PlanPose.position(item[PlannedObjectKey.POSE]), radius: extents[index]?.radius ?? 0 }));
