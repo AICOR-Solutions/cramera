@@ -44,7 +44,7 @@ import { FrameAxes, framesOf } from '../scene/frame-axes.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
-import { DEFAULT_LIVE_ADDRESS, LiveClient, readAddressOf } from '../live/live-client.js';
+import { DEFAULT_LIVE_ADDRESS, LiveClient, readAddressOf, topicPrefixOf } from '../live/live-client.js';
 import { LiveListener, LiveSession } from '../live/live-session.js';
 import { LiveActions, LiveBadge, LiveBadgeState, LivePanel } from '../panels/live-panel.js';
 import { CameraGlide, focusBounds, RegionOutlines } from '../scene/scene-focus.js';
@@ -432,6 +432,12 @@ export class Application {
   #timers;
 
   /**
+   * Makes a stream of the viewer's updates, or null.
+   * @type {(function(): import('../core/updates.js').UpdateStream)|null}
+   */
+  #updates = null;
+
+  /**
    * The scene picker's choice, once the scenes are known.
    * @type {SceneChoice|null}
    */
@@ -451,9 +457,13 @@ export class Application {
    * @param {function(string, Object=): Promise<Response>} fetch Fetches a URL.
    * @param {{setInterval: Function, clearInterval: Function}} timers Starts and stops timers.
    * @param {Storage|null} storage The browser's local storage, or null where it is refused.
+   * @param {(function(): import('../core/updates.js').UpdateStream)|null} updates Makes a
+   *   stream of the viewer's updates, which a followed publisher's parts arrive in;
+   *   null to poll every publisher.
    */
-  constructor(elements, api, location, history, fetch, timers, storage) {
+  constructor(elements, api, location, history, fetch, timers, storage, updates = null) {
     this.#elements = elements;
+    this.#updates = updates;
     this.#fetch = fetch;
     this.#timers = timers;
     this.#api = api;
@@ -669,7 +679,11 @@ export class Application {
     this.#offer = offer;
     // a product's people look at the offered world, not at a choice of recordings
     this.#elements.picker.classList.toggle(OFFERED_WORLD_CLASS, Boolean(offer) && this.#panelsNamed);
-    const client = new LiveClient(this.#fetch, readAddressOf(address, this.#api.url(ViewerRoute.LIVE_RELAY)));
+    const relay = this.#api.url(ViewerRoute.LIVE_RELAY);
+    const client = new LiveClient(this.#fetch, readAddressOf(address, relay));
+    // the stream follows the default publisher, which the viewer relays, and a plugin's
+    const topics = topicPrefixOf(address, relay, offer?.topics ?? null);
+    const updates = topics !== null && this.#updates ? this.#updates() : null;
     this.#live = new LiveSession(
       client,
       this.#timers,
@@ -690,6 +704,9 @@ export class Application {
         (overlay) => this.#showMarkers(overlay),
         (topics) => this.#livePanel.showMarkerTopics(topics),
       ),
+      undefined,
+      updates,
+      topics ?? '',
     );
     this.#livePanel.showConnecting(true, null, address);
     this.#showBadge(LiveBadgeState.CONNECTING, address);

@@ -24,7 +24,7 @@ import {
 } from '../../protocol.js';
 import { WorldOffer } from '../../app/plugin-modules.js';
 import { SidePanel } from '../../panels/panel-host.js';
-import { PlanBuilderApi } from './builder/builder-api.js';
+import { BuilderTopic, PlanBuilderApi } from './builder/builder-api.js';
 import { RecordedPlanView } from './builder/recorded-plan-view.js';
 import { layoutOf } from './builder/environment-layout.js';
 import { FurnitureArranger, movableBodiesOf } from './furniture-arranger.js';
@@ -141,7 +141,7 @@ export function offerTwin(worlds, api, catalog = api.catalog(), wait = (millisec
     const attached = Object.values(profile[RobotProfileKey.EXECUTORS] ?? {}).includes(ExecutorKind.REAL);
     const shown = attached ? TwinText.attached(robot, profile[RobotProfileKey.SYNC] ?? null) : TwinText.staged(robot);
     const published = () => publishedWorld(api, staging[SceneStagingKey.RUN], wait);
-    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged, published);
+    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged, published, BuilderTopic.LIVE);
   });
 }
 

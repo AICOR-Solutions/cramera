@@ -21,8 +21,11 @@ export class WorldOffer {
    *   a world where nothing moves, such as a twin staged to be looked at, goes without.
    * @param {function(): Promise<void>=} published Settles once the world is published,
    *   so the page asks its publisher nothing before; at once by default.
+   * @param {string|null=} topics The prefix of the publisher's topics in the viewer's
+   *   update stream, such as `plan-builder/live`, which the page follows instead of
+   *   asking the publisher again and again; null when the stream does not follow it.
    */
-  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true, published = async () => {}) {
+  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true, published = async () => {}, topics = null) {
     /**
      * The live publisher's address.
      * @type {string}
@@ -53,6 +56,11 @@ export class WorldOffer {
      * @type {function(): Promise<void>}
      */
     this.published = published;
+    /**
+     * The prefix of the publisher's topics in the update stream, or null.
+     * @type {string|null}
+     */
+    this.topics = topics;
   }
 }
 

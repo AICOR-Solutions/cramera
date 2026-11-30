@@ -9,7 +9,9 @@ with the error's message and status), the plan builder's services
 (:class:`PlanBuilderServices`: its saved plans, the configured robot profile, the object
 catalogue, the page that opens a plan and, since plugin API 1.3, where a person moved the
 environments' furniture), the interface of goal editors (:class:`GoalEditor`, since
-plugin API 1.2) and the identifier registry. Names leave it only
+plugin API 1.2), the topics a plugin offers its pages in the viewer's update stream
+(:class:`Topic` and :class:`UpdateSignal`, since plugin API 1.4) and the identifier
+registry. Names leave it only
 with a new major version; a new minor version only adds names. The browser side is the
 JavaScript SDK the viewer serves at ``/sdk/v1/index.js``.
 """
@@ -29,6 +31,7 @@ from cramera.plugins import (
     RouteDeclaration,
     ViewerPlugin,
 )
+from cramera.updates import Topic, UpdateSignal
 from cramera_plan_builder.goal_editors import GoalEditor, GoalEditorFit
 from cramera_plan_builder.layouts import LayoutStore
 from cramera_plan_builder.plans import PlanStore
@@ -64,6 +67,8 @@ __all__ = [
     "Request",
     "Response",
     "RouteDeclaration",
+    "Topic",
+    "UpdateSignal",
     "ViewerError",
     "ViewerPlugin",
     "api_version",

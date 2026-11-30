@@ -83,6 +83,7 @@ The entry point names a callable that returns a `cramera.plugins.ViewerPlugin`:
 | `module()` | The plugin's browser module, relative to `web_directory()`. |
 | `navigation()` | The plugin's entry in the top bar, or None (the default) for a plugin that only adds to the scene page: `PageEntry(title, group, page)` links a page of the plugin's own (`page` relative to `web_directory()`), `PanelEntry(title, group)` shows the plugin's panel, whose identity must be the plugin's name, on the scene page. |
 | `header_module()` | The plugin's header module, relative to `web_directory()`, or None (the default): it adds items of its own to the top bar of every page, see *Header items*. Since plugin API 1.1. |
+| `topics()` | `Topic(name, read, interval, resting_interval)` objects: values the plugin's pages follow in the viewer's update stream (`GET /api/updates?topics=<plugin>/<name>,...`, server-sent events) instead of asking for them again and again. Called once the routes are built. While a page follows a topic, one thread reads it every `interval` seconds, every `resting_interval` seconds once it stayed unchanged for two seconds, and the stream sends the value each time it changed; `topic.signal.notify()` has it read at once, as after a change a route made. None by default. Since plugin API 1.4. |
 | `close()` | Releases what the plugin owns, such as a simulation its routes started; called once the viewer has stopped serving. Does nothing by default. |
 
 Handlers take a `cramera.http.messages.Request` and return a `Response`

@@ -2,7 +2,7 @@
  * The plan builder's routes as the builder page calls them.
  */
 
-import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutProposalKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
+import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutProposalKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanBuilderTopic, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
 
 /**
  * The media type of JSON bodies, which also explain errors.
@@ -28,6 +28,17 @@ const CONTENT_TYPE = 'Content-Type';
  * The cache mode of reads: live answers change between requests.
  */
 const NO_STORE = 'no-store';
+
+/**
+ * The plan builder's topics of the viewer's update stream, by what they follow:
+ * `LIVE` is the prefix of the reads of the publisher its runs and twin publish on.
+ */
+export const BuilderTopic = Object.freeze({
+  RUN: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.RUN}`,
+  POSTURE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.POSTURE}`,
+  LAYOUTS: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LAYOUTS}`,
+  LIVE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LIVE}`,
+});
 
 // %% errors
 

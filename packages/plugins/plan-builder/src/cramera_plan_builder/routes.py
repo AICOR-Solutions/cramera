@@ -11,12 +11,15 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from typing_extensions import Any, List, Optional
 
 from cramera.http.messages import HttpMethod, Request, Response
 from cramera.plugins import PluginPrefixRoute, PluginRoute, RouteDeclaration
+from cramera.live_relay import LiveRelay
 from cramera.scenes import SceneCatalog
+from cramera.updates import Topic, UpdateSignal
 from cramera_plan_builder.constraints import ConstraintCompiler
 from cramera_plan_builder.demos import DemoDirectory, DemoTemplate
 from cramera_plan_builder.environments import (
@@ -69,6 +72,7 @@ from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
     PlanBuilderLimits,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanDocument,
     PlanList,
     PlanRecord,
@@ -101,6 +105,24 @@ from cramera_protocol.validation import (
 )
 
 logger = logging.getLogger(__name__)
+
+RUN_TOPIC_INTERVALS = (0.2, 0.5)
+"""
+Seconds between two reads of the run's state for the pages that follow it, while it
+changes and once it rests: a step the run reports reaches the page within a fifth of a
+second, and a page left open costs two reads a second of this process's own state.
+"""
+
+POSTURE_TOPIC_INTERVALS = (0.1, 1.0)
+"""
+Seconds between two reads of the real robot's posture, while it moves and once it rests.
+"""
+
+LAYOUTS_TOPIC_INTERVAL = 5.0
+"""
+Seconds between two reads of the kept layouts; a layout kept or reset by a route is
+read at once.
+"""
 
 TWIN_PROBE_TIMEOUT = 1.0
 """
@@ -318,6 +340,17 @@ class PlanBuilderRoutes:
     Whether the running demo's live publisher answers yet.
     """
 
+    run_changes: UpdateSignal = field(default_factory=UpdateSignal)
+    """
+    Has the run's topic read at once after a route started, stopped or acknowledged a
+    run.
+    """
+
+    layout_changes: UpdateSignal = field(default_factory=UpdateSignal)
+    """
+    Has the layouts' topic read at once after a route kept or reset a layout.
+    """
+
     @property
     def profile(self) -> ConfiguredProfile:
         """
@@ -401,6 +434,39 @@ class PlanBuilderRoutes:
                 PlanBuilderRoute.OBJECT_THUMBNAILS,
                 self.answer_keep_object_thumbnail,
                 local_only=True,
+            ),
+        ]
+
+    def topics(self) -> List[Topic]:
+        """
+        :return: What the plan builder's pages follow in the viewer's update stream:
+            the reads of the live publisher its runs publish on, named
+            ``live/<route>`` below the plugin as the viewer names the default
+            publisher's, the run's state, the real robot's posture and the kept
+            layouts.
+        """
+        publisher = urlsplit(self.live_url)
+        live = LiveRelay(host=publisher.hostname, port=publisher.port).topics()
+        return [
+            *live,
+            Topic(
+                name=PlanBuilderTopic.RUN,
+                read=lambda: self.with_validation_held(self.runner.status()),
+                interval=RUN_TOPIC_INTERVALS[0],
+                resting_interval=RUN_TOPIC_INTERVALS[1],
+                signal=self.run_changes,
+            ),
+            Topic(
+                name=PlanBuilderTopic.POSTURE,
+                read=self.mirror.posture,
+                interval=POSTURE_TOPIC_INTERVALS[0],
+                resting_interval=POSTURE_TOPIC_INTERVALS[1],
+            ),
+            Topic(
+                name=PlanBuilderTopic.LAYOUTS,
+                read=lambda: [] if self.layout_store is None else self.layout_store.layouts(),
+                interval=LAYOUTS_TOPIC_INTERVAL,
+                signal=self.layout_changes,
             ),
         ]
 
@@ -713,6 +779,7 @@ class PlanBuilderRoutes:
         )
         if executor is ExecutorKind.REAL:
             self.gate.close(kept_if=self.runner.current.refused_before_motion)
+        self.run_changes.notify()
         return Response.of_json(self.with_validation_held(status))
 
     def answer_run_status(self, request: Request) -> Response:
@@ -760,14 +827,18 @@ class PlanBuilderRoutes:
         :param request: A request to stop the demo.
         :return: The state of the stopped demo.
         """
-        return Response.of_json(self.with_validation_held(self.runner.stop()))
+        status = self.runner.stop()
+        self.run_changes.notify()
+        return Response.of_json(self.with_validation_held(status))
 
     def answer_acknowledge(self, request: Request) -> Response:
         """
         :param request: A request acknowledging the safety stop of the demo.
         :return: The state of the demo started last, its stop acknowledged.
         """
-        return Response.of_json(self.with_validation_held(self.runner.acknowledge()))
+        status = self.runner.acknowledge()
+        self.run_changes.notify()
+        return Response.of_json(self.with_validation_held(status))
 
     # %% the scene page
 
@@ -788,6 +859,7 @@ class PlanBuilderRoutes:
         if twin is None:
             raise NoTwin()
         status = self.runner.stage_unless_running(self.runnable(twin))
+        self.run_changes.notify()
         return Response.of_json(
             SceneStaging(live_url=self.live_url, run=self.with_validation_held(status))
         )
@@ -1013,6 +1085,7 @@ class PlanBuilderRoutes:
                 ]
             store.keep(saved)
         self.gate.close()
+        self.layout_changes.notify()
         self.restage_twin()
         return Response.of_json(LayoutSaving(layout=saved))
 
@@ -1033,6 +1106,7 @@ class PlanBuilderRoutes:
         with self.layout_store.lock:
             self.layout_store.keep(emptied)
         self.gate.close()
+        self.layout_changes.notify()
         self.restage_twin()
         return Response.of_json(emptied)
 
@@ -1046,6 +1120,7 @@ class PlanBuilderRoutes:
         twin = self.profile.twin()
         if twin is not None:
             self.runner.restage_if_staged(self.runnable(twin))
+            self.run_changes.notify()
 
     def refuse_layout_change_while_running(self) -> None:
         """

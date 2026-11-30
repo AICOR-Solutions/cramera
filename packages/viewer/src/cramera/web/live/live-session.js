@@ -1,10 +1,13 @@
 /**
  * A connection to a live publisher: polls its information, state, plan, statechart,
  * recording, the events its detectors saw and its debug markers, keeps only the newest
- * answers, and reports them to the application.
+ * answers, and reports them to the application. Where the viewer's update stream
+ * follows the publisher, the session takes each part from the stream as it changes and
+ * asks for nothing while the stream is open.
  */
 
 import { Capability, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerOverlayKey, ViewerEvent } from '../protocol.js';
+import { StreamState, liveTopic } from '../core/updates.js';
 
 /**
  * How often each part of the publisher is polled, in milliseconds.
@@ -105,6 +108,22 @@ export class LiveListener {
   }
 }
 
+/**
+ * The parts the session follows in the update stream, each with the reads it makes of
+ * the publisher; a part that arrives runs that read again.
+ */
+const STREAMED_PARTS = Object.freeze({
+  [LiveRoute.INFO]: (session) => session.pollInfo(),
+  [LiveRoute.STATE]: (session) => session.pollState(),
+  [LiveRoute.PLAN]: (session) => session.pollPlan(),
+  [LiveRoute.STATECHART]: (session) => session.pollPlan(),
+  [LiveRoute.RECORDING]: (session) => session.pollRecording(),
+  [LiveRoute.RESOLUTIONS]: (session) => session.pollResolutions(),
+  [LiveRoute.QUERY_STEPS]: (session) => session.pollQuerySteps(),
+  [LiveRoute.DETECTED_EVENTS]: (session) => session.pollDetectedEvents(),
+  [LiveRoute.MARKER_TOPICS]: (session) => session.pollMarkerTopics(),
+});
+
 // %% session
 
 export class LiveSession {
@@ -137,6 +156,31 @@ export class LiveSession {
    * @type {Array<number>}
    */
   #intervals = [];
+
+  /**
+   * The viewer's update stream of the publisher, or null to poll it.
+   * @type {import('../core/updates.js').UpdateStream|null}
+   */
+  #updates = null;
+
+  /**
+   * The prefix of the publisher's topics in the update stream.
+   * @type {string}
+   */
+  #topicPrefix = '';
+
+  /**
+   * Whether the session runs, between `start` and `stop`.
+   * @type {boolean}
+   */
+  #running = false;
+
+  /**
+   * The routes a part arrived for while their read was in flight, read again once it
+   * answered.
+   * @type {Set<string>}
+   */
+  #arrived = new Set();
 
   /**
    * The publisher's last information, or null while it does not answer.
@@ -198,21 +242,45 @@ export class LiveSession {
    * @param {import('../core/event-bus.js').EventBus} bus The bus connection changes are published on.
    * @param {LiveListener} listener What the session reports to.
    * @param {function(): number} clock The time in milliseconds.
+   * @param {import('../core/updates.js').UpdateStream|null} updates The viewer's update
+   *   stream of the publisher, or null to poll it.
+   * @param {string} topicPrefix The prefix of the publisher's topics in the stream,
+   *   such as `TopicPrefix.LIVE`.
    */
-  constructor(client, timers, bus, listener, clock = () => Date.now()) {
+  constructor(client, timers, bus, listener, clock = () => Date.now(), updates = null, topicPrefix = '') {
     this.client = client;
     this.#timers = timers;
     this.#bus = bus;
     this.#listener = listener;
     this.#clock = clock;
+    this.#updates = updates;
+    this.#topicPrefix = topicPrefix;
+    if (!updates) return;
+    for (const [route, read] of Object.entries(STREAMED_PARTS)) updates.on(liveTopic(topicPrefix, route), () => this.#arrive(route, read));
+    updates.onState((state) => {
+      if (!this.#running) return;
+      if (state === StreamState.OPEN) this.#stopTimers();
+      else if (this.#intervals.length === 0) this.#startTimers();
+    });
   }
 
   /**
-   * Start polling.
+   * Start following the publisher: by the update stream, and by polling while the
+   * stream is not open.
    */
   start() {
     this.stop();
+    this.#running = true;
     this.#changed();
+    if (this.#updates) {
+      this.#updates.follow(Object.keys(STREAMED_PARTS).map((route) => liveTopic(this.#topicPrefix, route)));
+      this.#updates.start();
+    }
+    if (!this.#updates?.open && this.#intervals.length === 0) this.#startTimers();
+    this.pollInfo();
+  }
+
+  #startTimers() {
     this.#every('INFO', () => this.pollInfo());
     this.#every('STATE', () => this.pollState());
     this.#every('PLAN', () => this.pollPlan());
@@ -221,16 +289,37 @@ export class LiveSession {
     this.#every('QUERY_STEPS', () => this.pollQuerySteps());
     this.#every('DETECTED_EVENTS', () => this.pollDetectedEvents());
     this.#every('MARKER_TOPICS', () => this.pollMarkerTopics());
-    this.pollInfo();
   }
 
-  /**
-   * Stop polling.
-   */
-  stop() {
+  #stopTimers() {
     for (const interval of this.#intervals) this.#timers.clearInterval(interval);
     this.#intervals = [];
     this.#polledAt.clear();
+  }
+
+  /**
+   * A part of the publisher arrived in the update stream: read it, or once the read in
+   * flight answered.
+   * @param {string} route The part's `LiveRoute`.
+   * @param {function(LiveSession): Promise<void>} read Reads it and reports it.
+   */
+  #arrive(route, read) {
+    if (!this.#running) return;
+    if (this.#pending.has(route)) {
+      this.#arrived.add(route);
+      return;
+    }
+    read(this);
+  }
+
+  /**
+   * Stop following the publisher.
+   */
+  stop() {
+    this.#running = false;
+    this.#updates?.stop();
+    this.#arrived.clear();
+    this.#stopTimers();
     if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
     this.info = null;
     this.#shownSignature = null;
@@ -254,6 +343,8 @@ export class LiveSession {
     this.#sceneShown = true;
     this.#sequenceNumber = -1;
     this.#markersVersion = null;
+    // a world that rests sends no state again; the one the stream delivered applies now
+    if (this.#updates?.open) this.pollState();
   }
 
   /**
@@ -270,9 +361,12 @@ export class LiveSession {
       this.info = null;
       return;
     }
-    if (!this.info) this.#changed();
-    if (!this.info) this.#bus.publish(ViewerEvent.LIVE_CONNECTED, info);
+    const connected = !this.info;
+    if (connected) this.#changed();
+    if (connected) this.#bus.publish(ViewerEvent.LIVE_CONNECTED, info);
     this.info = info;
+    // the parts the stream delivered before the publisher was known are read now
+    if (connected && this.#updates?.open) for (const [route, read] of Object.entries(STREAMED_PARTS)) if (route !== LiveRoute.INFO) this.#arrive(route, read);
     const signature = info[LiveInfoKey.BUNDLE_SIGNATURE] ?? null;
     if (signature === this.#shownSignature) return;
     const scene = info[LiveInfoKey.SCENE] ?? (await this.#once(LiveRoute.LIVE_SCENE))?.[LiveSceneKey.SCENE];
@@ -382,13 +476,19 @@ export class LiveSession {
    * @param {string} route A `LiveRoute` value.
    * @param {function(): Promise<Object>} read Reads the route; a plain read by default.
    * @returns {Promise<Object|null|undefined>} The answer, null when the publisher did
-   *   not answer, undefined when a request to the route is still in flight.
+   *   not answer, undefined when a request to the route is still in flight or the open
+   *   update stream is yet to deliver the part.
    */
   async #once(route, read = () => this.client.read(route)) {
     if (this.#pending.has(route)) return undefined;
+    // a part the open stream follows but did not deliver yet arrives on its own
+    const topic = liveTopic(this.#topicPrefix, route);
+    if (this.#updates?.open && this.#updates.follows(topic) && !this.#updates.knows(topic)) return undefined;
     this.#pending.add(route);
-    const answer = await read().catch(() => null);
+    const ask = this.#updates ? () => this.#updates.read(topic, read) : read;
+    const answer = await ask().catch(() => null);
     this.#pending.delete(route);
+    if (this.#arrived.delete(route)) queueMicrotask(() => this.#arrive(route, STREAMED_PARTS[route]));
     return answer;
   }
 

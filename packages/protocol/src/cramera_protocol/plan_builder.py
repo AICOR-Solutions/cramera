@@ -250,6 +250,35 @@ class PlanBuilderRoute(StrEnum):
     """
 
 
+class PlanBuilderTopic(StrEnum):
+    """
+    The plan builder's topics of the viewer's update stream, each named
+    ``plan-builder/<topic>`` there; each follows the route of the same answer.
+    """
+
+    RUN = "run"
+    """
+    The state of the demo started last, as :attr:`PlanBuilderRoute.RUN` answers it.
+    """
+
+    POSTURE = "posture"
+    """
+    The real robot's posture, as :attr:`PlanBuilderRoute.POSTURE` answers it.
+    """
+
+    LAYOUTS = "layouts"
+    """
+    Where a person moved each environment's furniture, as the catalog's layouts.
+    """
+
+    LIVE = "live"
+    """
+    The prefix of the reads of the live publisher the plan builder's runs and staged
+    twin publish on: ``plan-builder/live/<route>`` follows that publisher's route as
+    the viewer's ``live/<route>`` follows the default one.
+    """
+
+
 class PlanBuilderPageParameter(StrEnum):
     """
     The query parameters of the builder page, :attr:`PlanBuilderFile.PAGE`.

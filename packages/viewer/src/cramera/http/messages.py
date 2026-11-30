@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import StrEnum
 from http import HTTPStatus
@@ -135,6 +136,11 @@ class Header(StrEnum):
     A cookie the client is to keep.
     """
 
+    CONNECTION = "Connection"
+    """
+    Whether the connection stays open after the answer.
+    """
+
 
 class CacheDirective(StrEnum):
     """
@@ -235,6 +241,11 @@ class MediaType(StrEnum):
     WASM = "application/wasm"
     """
     WebAssembly modules.
+    """
+
+    EVENT_STREAM = "text/event-stream"
+    """
+    Server-sent events, written for as long as the client stays connected.
     """
 
     BINARY = "application/octet-stream"
@@ -445,6 +456,63 @@ class Request:
 # %% response
 
 
+def json_body(value: Any) -> bytes:
+    """
+    :param value: A protocol value or a JSON-serializable value.
+    :return: The value as compact UTF-8 JSON text.
+    """
+    data = value.to_json() if isinstance(value, JsonValue) else value
+    return json.dumps(data, separators=(",", ":")).encode("utf-8")
+
+
+class EventChannel(ABC):
+    """
+    The connection a streamed body is written to.
+    """
+
+    @abstractmethod
+    def send(self, data: bytes) -> None:
+        """
+        :param data: Bytes to write to the client at once.
+        :raises ConnectionError: When the client closed the connection.
+        """
+
+    @abstractmethod
+    def closed(self) -> bool:
+        """
+        :return: Whether the client closed the connection, as far as it can be seen
+            without writing to it.
+        """
+
+
+class StreamedBody(ABC):
+    """
+    A body written while the client stays connected, instead of all at once: entered
+    before its headers are sent and left once the connection ends, so what it holds is
+    released however the connection ends.
+    """
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        self.release()
+
+    @abstractmethod
+    def serve(self, channel: EventChannel) -> None:
+        """
+        Write the body until it ends or the client leaves.
+
+        :param channel: The connection.
+        """
+
+    @abstractmethod
+    def release(self) -> None:
+        """
+        Release what the body holds, whether or not it was served.
+        """
+
+
 @dataclass
 class Response:
     """
@@ -471,6 +539,12 @@ class Response:
     Further headers.
     """
 
+    streamed: Optional[StreamedBody] = None
+    """
+    The body written while the client stays connected, in place of :attr:`body`; None
+    for a body sent at once.
+    """
+
     @classmethod
     def of_json(cls, value: Any, status: HTTPStatus = HTTPStatus.OK) -> Self:
         """
@@ -478,9 +552,15 @@ class Response:
         :param status: The response status.
         :return: The value as a JSON response.
         """
-        data = value.to_json() if isinstance(value, JsonValue) else value
-        body = json.dumps(data, separators=(",", ":")).encode("utf-8")
-        return cls(status=status, body=body, media_type=MediaType.JSON)
+        return cls(status=status, body=json_body(value), media_type=MediaType.JSON)
+
+    @classmethod
+    def of_events(cls, streamed: StreamedBody) -> Self:
+        """
+        :param streamed: Writes the events.
+        :return: A stream of server-sent events.
+        """
+        return cls(media_type=MediaType.EVENT_STREAM, streamed=streamed)
 
     @classmethod
     def of_text(cls, text: str, media_type: MediaType = MediaType.TEXT) -> Self:

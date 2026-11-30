@@ -20,8 +20,9 @@ from cramera.live_relay import LiveRelay
 from cramera.locations import DataLocations
 from cramera.plugins import PluginContext, ViewerPlugin
 from cramera.scenes import SceneCatalog
+from cramera.updates import UpdateHub
 from cramera_protocol.browser import BrowserModule
-from cramera_protocol.viewer import ViewerInfo, ViewerRoute
+from cramera_protocol.viewer import UpdatesParameter, ViewerInfo, ViewerRoute
 
 WEB_DIRECTORY = Path(__file__).parent / "web"
 """
@@ -88,6 +89,12 @@ class ViewerApplication:
     panel.
     """
 
+    updates: UpdateHub = field(default_factory=UpdateHub)
+    """
+    The topics the pages follow in the update stream: the live publisher's reads and
+    the plugins' topics.
+    """
+
     def router(self) -> Router:
         """
         :return: The router of every viewer and plugin route; the browser files come
@@ -110,8 +117,10 @@ class ViewerApplication:
                 HttpMethod.GET, ViewerRoute.PLUGIN_FILES, self.answer_plugin_file
             )
         )
+        router.add(ExactRoute(HttpMethod.GET, ViewerRoute.UPDATES, self.answer_updates))
         for route in self.live_relay.routes():
             router.add(route)
+        self.updates.offer(self.live_relay.topics())
         self.add_plugin_routes(router)
         router.add(PrefixRoute(HttpMethod.GET, "/", self.answer_web_file))
         return router
@@ -127,13 +136,16 @@ class ViewerApplication:
                 router.add(
                     declaration.route(f"{ViewerRoute.PLUGIN_API}{plugin.name()}/")
                 )
+            self.updates.offer(topic.below(plugin.name()) for topic in plugin.topics())
         for plugin in self.plugins:
             plugin.start()
 
     def close(self) -> None:
         """
-        Release what the plugins own, once the viewer has stopped serving.
+        End the update streams and release what the plugins own, once the viewer has
+        stopped serving.
         """
+        self.updates.close()
         for plugin in self.plugins:
             plugin.close()
 
@@ -154,6 +166,19 @@ class ViewerApplication:
                 scene_panels=self.scene_panels,
             )
         )
+
+    def answer_updates(self, request: Request) -> Response:
+        """
+        :param request: A request for the update stream of the topics its query names.
+        :return: The stream.
+        """
+        names = [
+            name
+            for value in request.parameters().get(UpdatesParameter.TOPICS, [])
+            for name in value.split(",")
+            if name
+        ]
+        return Response.of_events(self.updates.stream(names))
 
     def answer_logo(self, request: Request) -> Response:
         """

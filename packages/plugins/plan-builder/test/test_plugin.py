@@ -19,9 +19,10 @@ from typing_extensions import Callable, List
 
 
 from cramera.application import ViewerApplication
-from cramera.http.messages import HttpMethod, MediaType
+from cramera.http.messages import HttpMethod, MediaType, json_body
 from cramera.http.origin import OriginPolicy
 from cramera.http.server import RequestAnswerer
+from cramera.live_relay import LIVE_TOPICS
 from cramera.locations import DataLocations
 from cramera.plugins import PluginContext
 from cramera.scenes import SceneCatalog, SceneDirectory, SceneSource
@@ -65,6 +66,7 @@ from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
     PlanBuilderLimits,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanBuilderVariable,
     PlanList,
     PlanDocument,
@@ -450,6 +452,77 @@ def test_a_run_is_started_and_stopped(serve, output, workspace_loader, plan):
     assert started.state is RunState.RUNNING and started.mode is RunMode.STAGE
     assert stopped.state is RunState.STOPPED
     assert RunStatus.from_json(json.loads(get(PlanBuilderRoute.RUN).body)) == stopped
+
+
+def test_the_run_the_posture_and_the_layouts_are_topics_of_the_update_stream(
+    serve, plugin, get
+):
+    serve(plugin)
+    topics = {topic.name: topic for topic in plugin.topics()}
+    assert set(topics) == {
+        PlanBuilderTopic.RUN,
+        PlanBuilderTopic.POSTURE,
+        PlanBuilderTopic.LAYOUTS,
+    } | {f"{PlanBuilderTopic.LIVE}{route}" for route in LIVE_TOPICS}
+    assert json.loads(json_body(topics[PlanBuilderTopic.RUN].read())) == json.loads(
+        get(PlanBuilderRoute.RUN).body
+    )
+    assert json.loads(json_body(topics[PlanBuilderTopic.POSTURE].read())) == json.loads(
+        get(PlanBuilderRoute.POSTURE).body
+    )
+    assert topics[PlanBuilderTopic.LAYOUTS].read() == []
+
+
+def test_the_viewer_names_the_plan_builders_topics_below_the_plugin(
+    scenes, locations, plugin
+):
+    application = ViewerApplication(catalog=scenes, locations=locations, plugins=[plugin])
+    application.router()
+    assert f"{plugin.name()}/{PlanBuilderTopic.RUN}" in application.updates.names()
+    application.close()
+
+
+def test_the_live_topics_follow_the_publisher_the_plan_builder_runs_publish_on(
+    serve, output, workspace_loader
+):
+    plugin = PlanBuilderPlugin(
+        environment={
+            PlanBuilderVariable.OUTPUT: str(output),
+            PlanBuilderVariable.PORT: "8799",
+        },
+        workspace=workspace_loader,
+    )
+    serve(plugin)
+    state = {topic.name: topic for topic in plugin.topics()}[
+        f"{PlanBuilderTopic.LIVE}{LiveRoute.STATE}"
+    ]
+    assert state.read.args == (LiveRoute.STATE,)
+    assert (state.read.func.__self__.host, state.read.func.__self__.port) == (
+        LIVE_HOST,
+        8799,
+    )
+
+
+def test_starting_and_stopping_a_run_has_its_topic_read_at_once(
+    serve, output, workspace_loader, plan
+):
+    plugin = PlanBuilderPlugin(
+        environment={PlanBuilderVariable.OUTPUT: str(output)},
+        workspace=workspace_loader,
+        template=DemoTemplate(DATASET / "templates" / "waiting_demo.py"),
+    )
+    answerer = serve(plugin)
+    signal = plugin.routes_built.run_changes
+    before = signal.generation
+    send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.RUN,
+        json.dumps(RunRequest(plan=plan, mode=RunMode.STAGE).to_json()).encode(),
+    )
+    assert signal.generation == before + 1
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+    assert signal.generation == before + 2
 
 
 def twin_plugin(

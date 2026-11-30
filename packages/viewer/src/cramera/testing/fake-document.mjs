@@ -60,6 +60,14 @@ export class FakeElement {
     this.append(...children);
   }
 
+  insertBefore(child, reference) {
+    child.remove();
+    const index = reference === null ? this.children.length : this.children.indexOf(reference);
+    child.parentElement = this;
+    this.children.splice(index, 0, child);
+    return child;
+  }
+
   remove() {
     if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
     this.parentElement = null;

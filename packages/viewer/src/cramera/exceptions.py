@@ -142,6 +142,46 @@ class UnknownLiveRead(ViewerError):
 
 
 @dataclass
+class UnknownUpdateTopic(ViewerError):
+    """
+    A topic of the update stream that the viewer and its plugins do not offer.
+    """
+
+    topic: str
+    """
+    The requested topic.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return f"The viewer offers no update topic {self.topic!r}."
+
+
+@dataclass
+class TooManyUpdateStreams(ViewerError):
+    """
+    An update stream asked for while the viewer serves as many as it allows; the page
+    reads by the routes instead.
+    """
+
+    limit: int
+    """
+    How many update streams the viewer serves at once.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.SERVICE_UNAVAILABLE
+
+    def message(self) -> str:
+        return (
+            f"The viewer serves {self.limit} update streams already; the page reads "
+            f"its updates by asking instead."
+        )
+
+
+@dataclass
 class LivePublisherUnreachable(ViewerError):
     """
     A live publisher on this machine the relay could not read from.

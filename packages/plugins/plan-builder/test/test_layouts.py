@@ -46,6 +46,7 @@ from cramera_protocol.goal_editors import GoalEditorRoute, GoalGeneration
 from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanBuilderVariable,
     RunMode,
     RunRequest,
@@ -190,6 +191,24 @@ def test_a_layout_the_twin_admits_is_kept_with_the_bundles_places_and_tops(answe
     expected = EnvironmentLayout(environment="lab", bodies=[moved_table()])
     assert saved == LayoutSaving(layout=expected)
     assert catalog(answerer).layouts == [expected]
+
+
+def test_a_kept_or_reset_layout_reaches_the_pages_that_follow_the_layouts_at_once(
+    answerer, plugin
+):
+    signal = plugin.routes_built.layout_changes
+    before = signal.generation
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+    assert signal.generation == before + 1
+    layouts = {topic.name: topic for topic in plugin.topics()}[PlanBuilderTopic.LAYOUTS]
+    assert layouts.read() == catalog(answerer).layouts
+    send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.LAYOUT_RESET,
+        json.dumps(LayoutReset(environment="lab").to_json()).encode(),
+    )
+    assert signal.generation == before + 2
 
 
 def test_a_saved_layout_replaces_the_kept_one_as_a_whole(answerer):
