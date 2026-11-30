@@ -111,6 +111,7 @@ export const DomEvent = Object.freeze({
   MOUSE_DOWN: 'mousedown',
   BLUR: 'blur',
   DRAG_START: 'dragstart',
+  DRAG_ENTER: 'dragenter',
   DRAG_OVER: 'dragover',
   DRAG_LEAVE: 'dragleave',
   DROP: 'drop',
@@ -156,6 +157,62 @@ export function showChildren(parent, children) {
   const current = [...(parent.childNodes ?? parent.children)];
   if (current.length === children.length && children.every((child, index) => child.isEqualNode(current[index]))) return;
   parent.replaceChildren(...children);
+}
+
+/**
+ * Children of an element that are dragged or clicked, with the listeners they own, shown
+ * again only when they changed. The page shows itself again whenever a poll finds the
+ * live world changed; a palette entry replaced between the press on it and the move
+ * that starts the drag, or the release that clicks it, takes the drag or the click with
+ * it, in Firefox and Chrome alike.
+ */
+export class SteadyChildren {
+  /**
+   * The element holding the children.
+   * @type {HTMLElement}
+   */
+  #parent;
+
+  /**
+   * Owns the listeners of the shown children.
+   * @type {Elements}
+   */
+  #shown;
+
+  /**
+   * @param {HTMLElement} parent The element holding the children.
+   * @param {Document} document The document the children belong to.
+   */
+  constructor(parent, document) {
+    this.#parent = parent;
+    this.#shown = new Elements(document);
+  }
+
+  /**
+   * Show the children `build` makes, unless the shown ones equal them: then the shown
+   * ones stay, with their listeners, and the new ones' listeners are removed.
+   * @param {function(Elements): Array<HTMLElement>} build Makes the children with the
+   *   elements given, which own their listeners.
+   */
+  show(build) {
+    const elements = new Elements(this.#shown.document);
+    const children = build(elements);
+    const current = [...this.#parent.children];
+    if (current.length === children.length && children.every((child, index) => child.isEqualNode(current[index]))) {
+      elements.dispose();
+      return;
+    }
+    this.#shown.dispose();
+    this.#shown = elements;
+    this.#parent.replaceChildren(...children);
+  }
+
+  /**
+   * Remove the listeners of the shown children.
+   */
+  dispose() {
+    this.#shown.dispose();
+  }
 }
 
 // %% drags
@@ -332,12 +389,40 @@ export class Elements {
    * @param {function(string, Event): void} onDrop Called with the drag's text.
    */
   dropTarget(element, highlight, onDrop) {
-    this.listen(element, DomEvent.DRAG_OVER, (event) => {
+    this.#listenToDrops(element, highlight, onDrop, (type, listener) => this.listen(element, type, listener));
+  }
+
+  /**
+   * A drop target that a render replaces while a drag rests over it: Chrome keeps
+   * sending that drag's `dragover` and `drop` to the replaced element until the pointer
+   * moves, so its listeners stay with it rather than being removed by `dispose`, and
+   * leave with the element.
+   * @param {HTMLElement} element An element palette entries can be dropped on.
+   * @param {string} highlight The class shown while a drag is over it.
+   * @param {function(string, Event): void} onDrop Called with the drag's text.
+   */
+  lastingDropTarget(element, highlight, onDrop) {
+    this.#listenToDrops(element, highlight, onDrop, (type, listener) => element.addEventListener(type, listener));
+  }
+
+  /**
+   * @param {HTMLElement} element An element palette entries can be dropped on.
+   * @param {string} highlight The class shown while a drag is over it.
+   * @param {function(string, Event): void} onDrop Called with the drag's text.
+   * @param {function(string, function(Event): void): void} listen Adds a listener to
+   *   the element.
+   */
+  #listenToDrops(element, highlight, onDrop, listen) {
+    // taking the drag as it enters, not only at its next dragover, lets a release in
+    // between drop, as on an element a render just put under the pointer
+    const accept = (event) => {
       event.preventDefault();
       element.classList.add(highlight);
-    });
-    this.listen(element, DomEvent.DRAG_LEAVE, () => element.classList.remove(highlight));
-    this.listen(element, DomEvent.DROP, (event) => {
+    };
+    listen(DomEvent.DRAG_ENTER, accept);
+    listen(DomEvent.DRAG_OVER, accept);
+    listen(DomEvent.DRAG_LEAVE, () => element.classList.remove(highlight));
+    listen(DomEvent.DROP, (event) => {
       event.preventDefault();
       event.stopPropagation?.();
       element.classList.remove(highlight);
