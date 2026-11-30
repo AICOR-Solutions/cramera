@@ -14,6 +14,7 @@ from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose, POSE_PRECISION
 from cramera_protocol.bundle.scene import PartRole, PartSide, RobotPart
 from cramera_protocol.live_messages import RobotInstance
+from cramera_bridge.holding import HeldObjects
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 
@@ -196,6 +197,7 @@ class RobotRoster:
                 self.world, self.description_root(robot)
             ).published(),
             joint_positions=self.joint_positions(robot),
+            held_objects=HeldObjects(self.world).of_robot(robot),
         )
 
     def description_root(self, robot: AbstractRobot) -> KinematicStructureEntity:

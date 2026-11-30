@@ -26,6 +26,7 @@ from coraplex.robot_plans.plan_transformations import (
 )
 from cramera_bridge.exceptions import StepNotGrounded, TaskFailed
 from cramera_bridge.execution import StartingPosture
+from cramera_bridge.holding import HeldObjects
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.performing import PlanPerformance, TaskContext
 from cramera_bridge.real_robot import ReportedPosture
@@ -363,17 +364,24 @@ class PlannedTaskDemo(RobotTaskDemo):
             at its start pose with its arms parked, as a physics run starts them and
             the real robot stands inside its workspaces, and the plan's objects: a robot
             whose arms stood out in its description's zero posture could start a run
-            inside an object, which collision avoidance refuses to move from.
+            inside an object, which collision avoidance refuses to move from. A robot
+            the plan gives a posture, as a plan continued from where a run left it
+            does, stands in it instead, its grippers holding the objects the plan says
+            they hold.
         """
         world = self.execution.reported_world()
-        if world is None:
+        built = world is None
+        if built:
             world = self.build_robots_world()
-            StartingPosture().apply(world)
+            StartingPosture.of_plan(self.plan).apply(world)
         else:
             self.robot_scene.selected_placement().name_reported_robot(world)
         self.bodies = PlannedObjects(
             self.plan.objects, grasp_closing_axis=self.document.grasp_closing_axis
         ).spawn(world)
+        if built:
+            for robot in self.plan.robots:
+                HeldObjects(world).hold(robot.held_objects)
         return world
 
     def build_robots_world(self) -> World:

@@ -52,6 +52,7 @@ from cramera_protocol.plan_builder import (
     PlanDocument,
     PlanKey,
     PlannedObjectKey,
+    PlannedRobot,
     PlannedRobotKey,
     PlanRecord,
     PlanRecordKey,
@@ -114,6 +115,25 @@ def test_a_plan_reads_its_robots_steps_and_objects(read_json):
     assert plan.objects[0].pose == Pose.from_json(
         data[PlanKey.OBJECTS][0][PlannedObjectKey.POSE]
     )
+
+
+def test_a_robot_reads_the_objects_its_grippers_hold_by_the_tool_frame_holding_each():
+    robot = PlannedRobot.from_json(
+        {
+            PlannedRobotKey.IDENTIFIER: "robot_1",
+            PlannedRobotKey.MODEL: "tracy",
+            PlannedRobotKey.LABEL: "Tracy",
+            PlannedRobotKey.POSE: [0, 0, 0, 0, 0, 0, 1],
+            PlannedRobotKey.HELD_OBJECTS: {"red_cube": "robot_1/l_gripper_tool_frame"},
+        }
+    )
+    assert robot.held_objects == {"red_cube": "robot_1/l_gripper_tool_frame"}
+    assert PlannedRobot.from_json(robot.to_json()) == robot
+
+
+def test_a_robot_of_an_earlier_plan_holds_nothing(read_json):
+    robot, standing = PlanDocument.from_json(read_json("plan_builder/plan.json")).robots
+    assert robot.held_objects == {} and standing.held_objects == {}
 
 
 def test_a_step_keeps_the_monitor_and_the_switch_its_constraints_compiled_to(

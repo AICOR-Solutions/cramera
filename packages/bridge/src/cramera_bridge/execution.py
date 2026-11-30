@@ -24,7 +24,7 @@ from types import FrameType, MappingProxyType
 import mujoco
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from typing_extensions import Iterator, Optional, Sequence, Type
+from typing_extensions import FrozenSet, Iterator, Optional, Sequence, Type
 
 from coraplex.plans.executors import (
     KinematicallySimulatedPlanExecutor,
@@ -43,6 +43,7 @@ from cramera_bridge.exceptions import (
     RealRobotNotReady,
     RealRunTerminated,
 )
+from cramera_bridge.holding import HeldObjects
 from cramera_bridge.real_robot import (
     ArmHalt,
     ArmStandstill,
@@ -54,7 +55,7 @@ from cramera_bridge.real_robot import (
 )
 from cramera_bridge.plans.robokudo_answers import RoboKudoAnswers
 from cramera_bridge.ros_node import SpinningNode
-from cramera_protocol.plan_builder import DemoDocument, RequiredTopic
+from cramera_protocol.plan_builder import DemoDocument, PlanDocument, RequiredTopic
 from cramera_protocol.robot_profile import BaseInPhysics, ExecutorKind
 from cramph.context import StatechartContext
 from cramph.executor import ExecutorExtension
@@ -92,7 +93,8 @@ class StartingPosture:
     """
     The posture the arms and the torso of every robot of a world start a run in, where
     they declare one; necks keep their default pose, so a head turns only when the plan
-    turns it.
+    turns it. A robot its plan gives a posture of its own, as a plan continued from
+    where a run left the robot does, keeps it.
     """
 
     posture: StaticJointState = StaticJointState.PARK
@@ -100,12 +102,32 @@ class StartingPosture:
     The posture, applied to every arm and torso that has one.
     """
 
+    posed_namespaces: FrozenSet[str] = frozenset()
+    """
+    The namespaces of the robots that keep the posture their plan gives them.
+    """
+
+    @classmethod
+    def of_plan(cls, plan: PlanDocument) -> StartingPosture:
+        """
+        :param plan: A plan.
+        :return: The parked posture for every robot of the plan but those it gives a
+            posture of their own.
+        """
+        return cls(
+            posed_namespaces=frozenset(
+                robot.identifier for robot in plan.robots if robot.joint_positions
+            )
+        )
+
     def apply(self, world: World) -> None:
         """
-        :param world: The world before the run starts, its arms and torsos put in
-            :attr:`posture`.
+        :param world: The world before the run starts, the arms and torsos of every
+            robot but those of :attr:`posed_namespaces` put in :attr:`posture`.
         """
         for robot in world.get_semantic_annotations_by_type(AbstractRobot):
+            if robot.root.name.prefix in self.posed_namespaces:
+                continue
             parts = [*robot.all_arms, robot.get_torso_if_specified()]
             for part in parts:
                 if part is not None and part.has_joint_state_of_type(self.posture):
@@ -303,6 +325,12 @@ class PhysicalExecution(PlanExecution):
     How the physics moves the base of a robot that walks on legs.
     """
 
+    posed_namespaces: FrozenSet[str] = frozenset()
+    """
+    The namespaces of the robots that start in the posture their plan gives them rather
+    than in :attr:`starting_posture`.
+    """
+
     simulation: Optional[MujocoSim] = field(default=None, init=False)
     """
     The running physics while plans are performed, else None.
@@ -312,11 +340,13 @@ class PhysicalExecution(PlanExecution):
     def from_document(cls, document: DemoDocument) -> PhysicalExecution:
         """
         Differs from :meth:`PlanExecution.from_document` in moving a walking robot's
-        base as the robot profile chooses.
+        base as the robot profile chooses, and in starting each robot the plan gives a
+        posture in it.
         """
+        posed = StartingPosture.of_plan(document.plan).posed_namespaces
         if document.base_in_physics is None:
-            return cls()
-        return cls(base_in_physics=document.base_in_physics)
+            return cls(posed_namespaces=posed)
+        return cls(base_in_physics=document.base_in_physics, posed_namespaces=posed)
 
     def performs_validated_grounding(self) -> bool:
         return True
@@ -344,8 +374,8 @@ class PhysicalExecution(PlanExecution):
     def running(self, world: World) -> Iterator[None]:
         """
         Put the arms in their starting posture, let the free objects be held by
-        friction, start the physics and let the objects settle; stop it when the block
-        ends.
+        friction, start the physics, close every gripper holding an object on it again
+        and let the objects settle; stop it when the block ends.
 
         :param world: The world the plans are performed in.
         """
@@ -361,6 +391,7 @@ class PhysicalExecution(PlanExecution):
             walking_mode=PhysicalBaseMode(self.base_in_physics),
         )
         simulation.start_stepped_simulation()
+        HeldObjects(world).keep_gripping()
         note = self.held_base_note()
         if simulation.walking and note is not None:
             print(note, flush=True)
@@ -374,13 +405,16 @@ class PhysicalExecution(PlanExecution):
 
     def prepare(self, world: World) -> None:
         """
-        Put every arm of every robot in :attr:`starting_posture`, where it has one, and
-        give every free graspable object the contact a gripper holds by friction, unless
-        its geometry declares its own.
+        Put every arm of every robot in :attr:`starting_posture`, where it has one,
+        unless the robot's plan gives it a posture, let go of every object hanging from
+        a gripper, which the fingers then hold by friction, and give every free
+        graspable object the contact a gripper holds by friction, unless its geometry
+        declares its own.
 
         :param world: The world before the physics starts.
         """
-        StartingPosture(self.starting_posture).apply(world)
+        StartingPosture(self.starting_posture, self.posed_namespaces).apply(world)
+        HeldObjects(world).let_friction_hold()
         ContactParameters.create_for_grasped_object().apply_to(
             graspable.root
             for graspable in world.get_semantic_annotations_by_type(IsGraspable)

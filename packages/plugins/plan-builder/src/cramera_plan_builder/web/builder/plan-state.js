@@ -536,6 +536,7 @@ export class PlanState {
     if (PlanPose.rounded(pose[PoseIndex.Z]) === PlanPose.rounded(this.standingHeight(robot[PlannedRobotKey.MODEL]))) pose[PoseIndex.Z] = this.standingHeight(modelName);
     robot[PlannedRobotKey.MODEL] = modelName;
     robot[PlannedRobotKey.JOINT_POSITIONS] = {};
+    robot[PlannedRobotKey.HELD_OBJECTS] = {};
     const offered = new Set(this.offeredActions(robot).map((schema) => schema[ActionSchemaKey.NAME]));
     const kept = robot[PlannedRobotKey.STEPS].filter((step) => offered.has(step[PlanStepKey.ACTION]));
     for (const step of kept) {
@@ -568,11 +569,34 @@ export class PlanState {
   }
 
   /**
+   * Give a robot the posture it starts in; what its grippers held stood in the old
+   * one, so it starts holding nothing.
    * @param {string} identifier The robot's identity.
    * @param {Object<string, number>} positions Its start posture by joint name.
    */
   setRobotPosture(identifier, positions) {
-    this.robot(identifier)[PlannedRobotKey.JOINT_POSITIONS] = { ...positions };
+    const robot = this.robot(identifier);
+    robot[PlannedRobotKey.JOINT_POSITIONS] = { ...positions };
+    robot[PlannedRobotKey.HELD_OBJECTS] = {};
+  }
+
+  /**
+   * @param {string} identifier The robot's identity.
+   * @param {Object<string, string>} held The objects its grippers hold when it starts:
+   *   the full name of the tool frame holding each, by the object's identity.
+   */
+  setRobotHeldObjects(identifier, held) {
+    this.robot(identifier)[PlannedRobotKey.HELD_OBJECTS] = { ...held };
+  }
+
+  /**
+   * Take an object out of every robot's grippers, as when it was moved or removed.
+   * @param {string} identifier The object's identity.
+   */
+  #letGo(identifier) {
+    for (const robot of this.robots()) {
+      if (robot[PlannedRobotKey.HELD_OBJECTS]?.[identifier] !== undefined) delete robot[PlannedRobotKey.HELD_OBJECTS][identifier];
+    }
   }
 
   // %% steps
@@ -888,6 +912,7 @@ export class PlanState {
   removeObject(identifier) {
     this.object(identifier);
     this.#plan[PlanKey.OBJECTS] = this.objects().filter((item) => item[PlannedObjectKey.IDENTIFIER] !== identifier);
+    this.#letGo(identifier);
     const replacement = this.objects()[0]?.[PlannedObjectKey.IDENTIFIER];
     for (const robot of this.robots()) {
       for (const step of robot[PlannedRobotKey.STEPS]) {
@@ -930,18 +955,27 @@ export class PlanState {
   /**
    * Take over the plan's objects as a scan of the scene found them.
    * @param {Array<Object>} objects The plan's objects after the scan: those it held,
-   *   moved, and the ones found new.
+   *   moved, and the ones found new. A robot lets go of an object the scan dropped.
    */
   replaceObjects(objects) {
     this.#plan[PlanKey.OBJECTS] = objects;
+    const kept = new Set(objects.map((item) => item[PlannedObjectKey.IDENTIFIER]));
+    for (const robot of this.robots()) {
+      for (const identifier of Object.keys(robot[PlannedRobotKey.HELD_OBJECTS] ?? {})) {
+        if (!kept.has(identifier)) this.#letGo(identifier);
+      }
+    }
   }
 
   /**
+   * Put an object where it starts; a robot holding it lets go of it, as it no longer
+   * stands where the gripper holds it.
    * @param {string} identifier The object's identity.
    * @param {Array<number>} pose Where it starts.
    */
   setObjectPose(identifier, pose) {
     this.object(identifier)[PlannedObjectKey.POSE] = pose;
+    this.#letGo(identifier);
   }
 
   /**

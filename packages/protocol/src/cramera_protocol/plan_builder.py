@@ -1345,6 +1345,11 @@ class PlannedRobotKey(StrEnum):
     The robot's start posture.
     """
 
+    HELD_OBJECTS = "heldObjects"
+    """
+    The objects the robot's grippers hold when it starts.
+    """
+
     STEPS = "steps"
     """
     The robot's plan.
@@ -1382,7 +1387,18 @@ class PlannedRobot(JsonDocument):
         PlannedRobotKey.JOINT_POSITIONS, default_factory=dict
     )
     """
-    Start values of the robot's joints by their full names.
+    Start values of the robot's joints by their full names. A robot given none starts
+    a simulated run with its arms parked; one given a posture, as a plan continued from
+    where a run left the robot is, starts in it.
+    """
+
+    held_objects: Dict[str, str] = document_field(
+        PlannedRobotKey.HELD_OBJECTS, default_factory=dict
+    )
+    """
+    The objects of the plan the robot's grippers hold when it starts, as a run that
+    picked them up left them: the full name of the tool frame each hangs from, by the
+    object's identity.
     """
 
     steps: List[PlanStep] = document_field(PlannedRobotKey.STEPS, default_factory=list)
@@ -2741,7 +2757,9 @@ class PlanBuilderCatalog(JsonDocument):
     Whether developer mode may run unvalidated plans on the real robot.
     """
 
-    twin: Optional[PlanDocument] = document_field(PlanBuilderCatalogKey.TWIN, default=None)
+    twin: Optional[PlanDocument] = document_field(
+        PlanBuilderCatalogKey.TWIN, default=None
+    )
     """
     The deployment's world as its plans start from it, which the viewer's scene page
     shows and a new plan copies: the profile's environment, its robot and, in

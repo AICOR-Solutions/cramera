@@ -30,6 +30,7 @@ import {
   PlanKey,
   PlannedObjectKey,
   PlannedRobotKey,
+  RobotInstanceKey,
   PlanRecordKey,
   PlanStepKey,
   RunMode,
@@ -1756,6 +1757,7 @@ test('live poses are captured into the plan and the surfaces offered', async () 
   const robot = page.state.activeRobot();
   assert.deepEqual(robot[PlannedRobotKey.POSE], live.world.robots.robots[0].pose);
   assert.deepEqual(robot[PlannedRobotKey.JOINT_POSITIONS], live.world.robots.robots[0].jointPositions);
+  assert.deepEqual(robot[PlannedRobotKey.HELD_OBJECTS], {});
   const table = live.world.surfaces.surfaces[0].type;
   page.state.setValue(page.state.steps()[0][PlanStepKey.IDENTIFIER], 'target_location', { [DestinationKey.PLACEMENT]: PlacementMode.SURFACE, [DestinationKey.SURFACE_TYPE]: table });
   page.render();
@@ -3861,6 +3863,18 @@ async function moveLiveMilk(opened, pose) {
 }
 
 /**
+ * Move the robot of the live world and let the page follow it.
+ * @param {Object} opened The opened page.
+ * @param {Object<string, *>} changes The robot's changed `RobotInstanceKey` entries.
+ */
+async function moveLiveRobot(opened, changes) {
+  const moved = structuredClone(opened.live.world);
+  Object.assign(moved.robots.robots[0], changes);
+  opened.live.world = moved;
+  await opened.timer.tickEvery(PollInterval.STATE);
+}
+
+/**
  * End the page's run in a state.
  * @param {Object} opened The opened page.
  * @param {string} state The `RunState` it ends in.
@@ -3983,18 +3997,116 @@ test('continuing leaves an object the live world shows no pose of where it was',
   assert.deepEqual(opened.page.state.objects()[1], other);
 });
 
-test('a run that leaves the objects where they were offers no continuing', async () => {
+test('a run that leaves the robot and the objects where they were offers no continuing', async () => {
   const opened = await runningWithMilk();
   const { root, page, window } = opened;
   byAction(root, PlanAction.SAVE)[0].click();
   await settled();
   await settled();
   await moveLiveMilk(opened, structuredClone(milkPose(page)));
+  const robot = page.state.robots()[0];
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: structuredClone(robot[PlannedRobotKey.POSE]), [RobotInstanceKey.JOINT_POSITIONS]: structuredClone(robot[PlannedRobotKey.JOINT_POSITIONS]) });
   page.report('');
   await endRun(opened, RunState.FINISHED);
   assert.equal(leavingAsks(window), false);
   assert.equal(message(root), '');
   assert.equal(continueButton(root).hidden, true);
+});
+
+// %% the robot after a run
+
+const LEFT_POSE = [0.9, 0.1, 0.0, 0.0, 0.0, 0.38268, 0.92388];
+const LEFT_POSTURE = { 'robot_1/torso_lift_joint': 0.25, 'robot_1/l_gripper_joint': 0.01 };
+const LEFT_HOLDING = { milk: 'robot_1/l_gripper_tool_frame' };
+
+/**
+ * End a simulated run that picked the milk up and holds it, the robot moved.
+ * @returns {Promise<Object>} The opened page.
+ */
+async function endedHoldingMilk() {
+  const opened = await runningWithMilk();
+  await moveLiveMilk(opened, STACKED);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE, [RobotInstanceKey.JOINT_POSITIONS]: LEFT_POSTURE, [RobotInstanceKey.HELD_OBJECTS]: LEFT_HOLDING });
+  await endRun(opened, RunState.FINISHED);
+  return opened;
+}
+
+const plannedRobot = (page) => page.state.robots()[0];
+const robotIdentity = (page) => plannedRobot(page)[PlannedRobotKey.IDENTIFIER];
+
+test('the 3D view shows the robot where the simulated run left it, the plan\'s robot unchanged', async () => {
+  const opened = await endedHoldingMilk();
+  const { page } = opened;
+  const shown = opened.scene().shown.live;
+  assert.deepEqual(shown.robots.get(robotIdentity(page)), LEFT_POSE);
+  assert.deepEqual(shown.postures.get(robotIdentity(page)), LEFT_POSTURE);
+  assert.notDeepEqual(plannedRobot(page)[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(plannedRobot(page)[PlannedRobotKey.JOINT_POSITIONS], {});
+});
+
+test('continuing starts the plan with the robot where the run left it, holding what it held, undone in one step', async () => {
+  const opened = await endedHoldingMilk();
+  const { root, page, storage } = opened;
+  const before = structuredClone(plannedRobot(page));
+  keepNoDraft(storage);
+  continueButton(root).click();
+  await settled();
+  const robot = plannedRobot(page);
+  assert.deepEqual(robot[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(robot[PlannedRobotKey.JOINT_POSITIONS], LEFT_POSTURE);
+  assert.deepEqual(robot[PlannedRobotKey.HELD_OBJECTS], LEFT_HOLDING);
+  assert.deepEqual(milkPose(page), STACKED);
+  undoButton(root).click();
+  assert.deepEqual(plannedRobot(page), before);
+});
+
+test('an object held at the run\'s end keeps its exact pose in the gripper, another is rounded', async () => {
+  const inHand = [1.23456, 0.25432, 1.10987, 0, 0, 0, 1];
+  const opened = await runningWithMilk();
+  await moveLiveMilk(opened, inHand);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE, [RobotInstanceKey.HELD_OBJECTS]: LEFT_HOLDING });
+  await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
+  assert.deepEqual(milkPose(opened.page), inHand);
+  const dropped = await runningWithMilk();
+  await moveLiveMilk(dropped, inHand);
+  await endRun(dropped, RunState.FINISHED);
+  continueButton(dropped.root).click();
+  await settled();
+  assert.deepEqual(milkPose(dropped.page), inHand.map(PlanPose.rounded));
+});
+
+test('the plan continued from a run shows its robot in the posture it starts in', async () => {
+  const opened = await endedHoldingMilk();
+  continueButton(opened.root).click();
+  await settled();
+  const shown = opened.scene().shown.live;
+  assert.deepEqual(shown.postures.get(robotIdentity(opened.page)), LEFT_POSTURE);
+  assert.equal(shown.robots.size, 0);
+});
+
+test('a run that moved only the robot offers continuing from where it left it', async () => {
+  const opened = await runningWithMilk();
+  await moveLiveMilk(opened, structuredClone(milkPose(opened.page)));
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE });
+  await endRun(opened, RunState.FINISHED);
+  assert.equal(continueButton(opened.root).hidden, false);
+  continueButton(opened.root).click();
+  await settled();
+  assert.deepEqual(plannedRobot(opened.page)[PlannedRobotKey.POSE], LEFT_POSE);
+});
+
+test('a plan continued from a run runs from where the run left the robot', async () => {
+  const opened = await endedHoldingMilk();
+  continueButton(opened.root).click();
+  await settled();
+  byAction(opened.root, PlanAction.SIMULATE)[0].click();
+  await settled();
+  const ran = opened.api.runs.at(-1).plan[PlanKey.ROBOTS][0];
+  assert.deepEqual(ran[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(ran[PlannedRobotKey.JOINT_POSITIONS], LEFT_POSTURE);
+  assert.deepEqual(ran[PlannedRobotKey.HELD_OBJECTS], LEFT_HOLDING);
 });
 
 test('an edit after a simulated run shows the plan\'s objects again', async () => {
