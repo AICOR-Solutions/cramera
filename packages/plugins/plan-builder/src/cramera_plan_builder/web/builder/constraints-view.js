@@ -4,7 +4,7 @@
  */
 
 import { ConstraintRuleKey, PlanBuilderCatalogKey, StepConstraintKey } from '../../../protocol.js';
-import { DragKind, DragText, DomEvent, Elements, PlanAction } from './elements.js';
+import { DragKind, DragText, DomEvent, Elements, PlanAction, SteadyChildren } from './elements.js';
 
 /**
  * What the field to write a sentence suggests: a sentence for no particular object.
@@ -137,8 +137,9 @@ export class ConstraintsView {
   #sentences;
 
   /**
-   * Owns the listeners of the shown cards, replaced on every render.
-   * @type {Elements}
+   * The cards of the sentences, kept while they stay the same, so a drag started on one
+   * outlives a render.
+   * @type {SteadyChildren}
    */
   #shown;
 
@@ -164,10 +165,10 @@ export class ConstraintsView {
     this.#editor = editor;
     this.#sentences = sentences;
     this.#frame = new Elements(document);
-    this.#shown = new Elements(document);
     const elements = this.#frame;
     this.element = elements.create('div', 'constraints');
     this.#cards = elements.create('ul', 'sentences');
+    this.#shown = new SteadyChildren(this.#cards, document);
     const input = elements.input('text', PlanAction.CONSTRAINT_TEXT, () => {});
     input.placeholder = CONSTRAINT_PLACEHOLDER;
     const add = () => this.#add(input);
@@ -184,31 +185,31 @@ export class ConstraintsView {
    * Show the sentences, each draggable onto a step.
    */
   render() {
-    this.#shown.dispose();
-    this.#shown = new Elements(this.#frame.document);
-    const elements = this.#shown;
-    if (this.#sentences.all().length === 0 && !this.#sentences.writable) {
-      this.#cards.replaceChildren(elements.create('li', 'no-sentences', NO_SENTENCES));
-      return;
-    }
-    this.#cards.replaceChildren(
-      ...this.#sentences.all().map((sentence) => {
-        const text = sentence[StepConstraintKey.TEXT];
-        const card = elements.create('li', 'sentence');
-        elements.draggable(card, DragText.of(DragKind.CONSTRAINT, text));
-        const badge = elements.create('span', sentence[StepConstraintKey.MONITOR_TYPE] ? 'badge' : 'badge unmatched', sentence[StepConstraintKey.MONITOR_TYPE] ?? NO_RULE);
-        card.append(elements.create('span', 'sentence-text', text), badge);
-        if (this.#sentences.isOwn(text)) {
-          card.append(
-            elements.button('×', PlanAction.REMOVE_CONSTRAINT, () => {
-              this.#sentences.remove(text);
-              this.render();
-            }),
-          );
-        }
-        return card;
-      }),
-    );
+    this.#shown.show((elements) => this.#cardsOf(elements));
+  }
+
+  /**
+   * @param {Elements} elements Make the cards and own their listeners.
+   * @returns {Array<HTMLElement>} The sentences' cards, or the note that none is offered.
+   */
+  #cardsOf(elements) {
+    if (this.#sentences.all().length === 0 && !this.#sentences.writable) return [elements.create('li', 'no-sentences', NO_SENTENCES)];
+    return this.#sentences.all().map((sentence) => {
+      const text = sentence[StepConstraintKey.TEXT];
+      const card = elements.create('li', 'sentence');
+      elements.draggable(card, DragText.of(DragKind.CONSTRAINT, text));
+      const badge = elements.create('span', sentence[StepConstraintKey.MONITOR_TYPE] ? 'badge' : 'badge unmatched', sentence[StepConstraintKey.MONITOR_TYPE] ?? NO_RULE);
+      card.append(elements.create('span', 'sentence-text', text), badge);
+      if (this.#sentences.isOwn(text)) {
+        card.append(
+          elements.button('×', PlanAction.REMOVE_CONSTRAINT, () => {
+            this.#sentences.remove(text);
+            this.render();
+          }),
+        );
+      }
+      return card;
+    });
   }
 
   /**

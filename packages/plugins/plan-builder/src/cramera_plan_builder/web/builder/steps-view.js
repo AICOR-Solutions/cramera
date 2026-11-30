@@ -24,7 +24,7 @@ import {
   StepVerdict,
   ZoneKey,
 } from '../../../protocol.js';
-import { DomEvent, DragKind, DragText, Elements, PlanAction, POSITION_AXES, PoseAxis } from './elements.js';
+import { DomEvent, DragKind, DragText, Elements, PlanAction, POSITION_AXES, PoseAxis, SteadyChildren } from './elements.js';
 import { PlanState } from './plan-state.js';
 import { PlanPose } from './poses.js';
 import { seenImageFigures } from './seen-images.js';
@@ -281,10 +281,17 @@ export class StepsView {
   #frame;
 
   /**
-   * Owns the listeners of the shown palette and steps, replaced on every render.
+   * Owns the listeners of the shown steps, replaced on every render.
    * @type {Elements}
    */
   #shown;
+
+  /**
+   * The palette's entries, kept while they stay the same, so a drag or click started
+   * on one outlives a render.
+   * @type {SteadyChildren}
+   */
+  #paletteEntries;
 
   /**
    * The folded parts the person unfolded, kept unfolded across renders: the steps
@@ -312,6 +319,7 @@ export class StepsView {
     this.#frame = new Elements(document);
     this.#shown = new Elements(document);
     this.palette = this.#frame.create('div', ViewClass.PALETTE);
+    this.#paletteEntries = new SteadyChildren(this.palette, document);
     this.list = this.#frame.create('ol', ViewClass.LIST);
     this.#frame.dropTarget(this.list, ViewClass.DRAG_OVER, (text) => this.#dropped(text, this.#editor.state.steps().length));
   }
@@ -329,7 +337,7 @@ export class StepsView {
   render(statuses = [], observations = [], validations = new Map()) {
     this.#shown.dispose();
     this.#shown = new Elements(this.#frame.document);
-    this.palette.replaceChildren(...this.#paletteEntries());
+    this.#paletteEntries.show((elements) => this.#paletteEntriesOf(elements));
     const steps = this.#editor.state.steps();
     if (steps.length === 0) {
       this.list.replaceChildren(this.#shown.create('li', ViewClass.DROP, 'Drag actions here, or click them, to build the plan.'));
@@ -343,11 +351,11 @@ export class StepsView {
   // %% palette
 
   /**
+   * @param {Elements} elements Make the entries and own their listeners.
    * @returns {Array<HTMLElement>} The offered actions by group, the actions the robot
    *   cannot take with why, and the action modules that failed to import.
    */
-  #paletteEntries() {
-    const elements = this.#shown;
+  #paletteEntriesOf(elements) {
     const state = this.#editor.state;
     const robot = state.activeRobot();
     const entries = [];
@@ -361,7 +369,7 @@ export class StepsView {
     if (state.curated()) {
       const section = elements.create('div', ViewClass.GROUP);
       section.dataset.group = 'skills';
-      section.append(...state.offeredSkills(robot).map((skill) => this.#skillBlock(skill)));
+      section.append(...state.offeredSkills(robot).map((skill) => this.#skillBlock(elements, skill)));
       entries.push(section);
       return entries;
     }
@@ -375,7 +383,7 @@ export class StepsView {
       }
       const group = schema[ActionSchemaKey.GROUP];
       if (!groups.has(group)) groups.set(group, []);
-      groups.get(group).push(this.#block(schema));
+      groups.get(group).push(this.#block(elements, schema));
     }
     for (const [group, blocks] of groups) {
       const section = elements.create('div', ViewClass.GROUP);
@@ -383,48 +391,50 @@ export class StepsView {
       section.append(elements.create('h3', '', group), ...blocks);
       entries.push(section);
     }
-    if (refused.length > 0) entries.push(this.#refused(refused));
+    if (refused.length > 0) entries.push(this.#refused(elements, refused));
     return entries;
   }
 
   /**
+   * @param {Elements} elements Make the entry and own its listeners.
    * @param {Object} schema An action the robot can take.
    * @returns {HTMLElement} Its palette entry, clicked or dragged into the plan.
    */
-  #block(schema) {
+  #block(elements, schema) {
     const name = schema[ActionSchemaKey.NAME];
-    const block = this.#shown.button(schema[ActionSchemaKey.LABEL], PlanAction.ADD_STEP, () => this.#add(name, this.#editor.state.steps().length));
+    const block = elements.button(schema[ActionSchemaKey.LABEL], PlanAction.ADD_STEP, () => this.#add(name, this.#editor.state.steps().length));
     block.className = ViewClass.BLOCK;
     block.dataset.name = name;
     block.dataset.palette = String(actionPalette(name));
     block.title = schema[ActionSchemaKey.DOCUMENTATION] || name;
-    this.#shown.draggable(block, DragText.of(DragKind.STEP, name));
+    elements.draggable(block, DragText.of(DragKind.STEP, name));
     return block;
   }
 
   /**
+   * @param {Elements} elements Make the entry and own its listeners.
    * @param {Object} skill A skill of the robot profile the robot can take.
    * @returns {HTMLElement} Its palette entry, clicked or dragged into the plan.
    */
-  #skillBlock(skill) {
+  #skillBlock(elements, skill) {
     const identifier = skill[SkillKey.IDENTIFIER];
     const action = skill[SkillKey.ACTION];
-    const block = this.#shown.button(skill[SkillKey.LABEL], PlanAction.ADD_SKILL, () => this.#addSkill(identifier, this.#editor.state.steps().length));
+    const block = elements.button(skill[SkillKey.LABEL], PlanAction.ADD_SKILL, () => this.#addSkill(identifier, this.#editor.state.steps().length));
     block.className = ViewClass.BLOCK;
     block.dataset.skill = identifier;
     block.dataset.palette = String(actionPalette(action));
     block.title = skill[SkillKey.DOCUMENTATION] || skill[SkillKey.LABEL];
-    this.#shown.draggable(block, DragText.of(DragKind.SKILL, identifier));
+    elements.draggable(block, DragText.of(DragKind.SKILL, identifier));
     return block;
   }
 
   /**
+   * @param {Elements} elements Make the list and own its listeners.
    * @param {Array<[Object, string]>} refused The actions the robot cannot take, with why.
    * @returns {HTMLElement} A folded list of them, greyed, each with its reason.
    */
-  #refused(refused) {
-    const elements = this.#shown;
-    const details = this.#foldable(ViewClass.UNAVAILABLE, ViewClass.UNAVAILABLE);
+  #refused(elements, refused) {
+    const details = this.#foldable(ViewClass.UNAVAILABLE, ViewClass.UNAVAILABLE, elements);
     details.append(elements.create('summary', '', `Not available (${refused.length})`));
     const list = elements.create('ul');
     for (const [schema, refusal] of refused) {
@@ -524,12 +534,14 @@ export class StepsView {
   /**
    * @param {string} className The folded part's class.
    * @param {string} key What the part is remembered by across renders.
+   * @param {Elements=} elements Make the part and own its listener; the shown steps'
+   *   by default.
    * @returns {HTMLDetailsElement} A folded part, unfolded when the person left it so.
    */
-  #foldable(className, key) {
-    const details = this.#shown.create('details', className);
+  #foldable(className, key, elements = this.#shown) {
+    const details = elements.create('details', className);
     details.open = this.#unfolded.has(key);
-    this.#shown.listen(details, DomEvent.TOGGLE, () => {
+    elements.listen(details, DomEvent.TOGGLE, () => {
       if (details.open) this.#unfolded.add(key);
       else this.#unfolded.delete(key);
     });
@@ -908,6 +920,7 @@ export class StepsView {
    * Remove every listener.
    */
   dispose() {
+    this.#paletteEntries.dispose();
     this.#shown.dispose();
     this.#frame.dispose();
   }

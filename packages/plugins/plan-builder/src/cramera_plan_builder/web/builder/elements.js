@@ -158,6 +158,62 @@ export function showChildren(parent, children) {
   parent.replaceChildren(...children);
 }
 
+/**
+ * Children of an element that are dragged or clicked, with the listeners they own, shown
+ * again only when they changed. The page shows itself again whenever a poll finds the
+ * live world changed; a palette entry replaced between the press on it and the move
+ * that starts the drag, or the release that clicks it, takes the drag or the click with
+ * it, in Firefox and Chrome alike.
+ */
+export class SteadyChildren {
+  /**
+   * The element holding the children.
+   * @type {HTMLElement}
+   */
+  #parent;
+
+  /**
+   * Owns the listeners of the shown children.
+   * @type {Elements}
+   */
+  #shown;
+
+  /**
+   * @param {HTMLElement} parent The element holding the children.
+   * @param {Document} document The document the children belong to.
+   */
+  constructor(parent, document) {
+    this.#parent = parent;
+    this.#shown = new Elements(document);
+  }
+
+  /**
+   * Show the children `build` makes, unless the shown ones equal them: then the shown
+   * ones stay, with their listeners, and the new ones' listeners are removed.
+   * @param {function(Elements): Array<HTMLElement>} build Makes the children with the
+   *   elements given, which own their listeners.
+   */
+  show(build) {
+    const elements = new Elements(this.#shown.document);
+    const children = build(elements);
+    const current = [...this.#parent.children];
+    if (current.length === children.length && children.every((child, index) => child.isEqualNode(current[index]))) {
+      elements.dispose();
+      return;
+    }
+    this.#shown.dispose();
+    this.#shown = elements;
+    this.#parent.replaceChildren(...children);
+  }
+
+  /**
+   * Remove the listeners of the shown children.
+   */
+  dispose() {
+    this.#shown.dispose();
+  }
+}
+
 // %% drags
 
 export class DragText {
