@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from cramera.http.messages import HttpMethod
+from cramera.http.messages import HttpMethod, json_body
 from cramera.http.server import RequestAnswerer
 from cramera.http.messages import Response
 from cramera_plan_builder.demos import DemoTemplate
@@ -45,6 +45,7 @@ from cramera_protocol.geometry import FloorRectangle, Pose
 from cramera_protocol.goal_editors import GoalEditorRoute, GoalGeneration
 from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
+    PlanBuilderCatalogKey,
     PlanBuilderRoute,
     PlanBuilderTopic,
     PlanBuilderVariable,
@@ -201,7 +202,9 @@ def test_a_kept_or_reset_layout_reaches_the_pages_that_follow_the_layouts_at_onc
     save(answerer, Table__table=standing(x=1.0, y=0.3))
     assert signal.generation == before + 1
     layouts = {topic.name: topic for topic in plugin.topics()}[PlanBuilderTopic.LAYOUTS]
-    assert layouts.read() == catalog(answerer).layouts
+    assert json.loads(json_body(layouts.read())) == json.loads(
+        send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body
+    )[PlanBuilderCatalogKey.LAYOUTS]
     send(
         answerer,
         HttpMethod.POST,

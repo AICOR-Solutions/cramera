@@ -464,11 +464,19 @@ class PlanBuilderRoutes:
             ),
             Topic(
                 name=PlanBuilderTopic.LAYOUTS,
-                read=lambda: [] if self.layout_store is None else self.layout_store.layouts(),
+                read=self.layouts_json,
                 interval=LAYOUTS_TOPIC_INTERVAL,
                 signal=self.layout_changes,
             ),
         ]
+
+    def layouts_json(self) -> List[Any]:
+        """
+        :return: The kept layouts as JSON, as the catalog lists them.
+        """
+        if self.layout_store is None:
+            return []
+        return [layout.to_json() for layout in self.layout_store.layouts()]
 
     # %% catalog
 
