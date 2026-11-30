@@ -70,3 +70,48 @@ test('disposing removes the listeners of every shown child', () => {
   children.dispose();
   assert.equal(parent.children[0].listenerCount(DomEvent.CLICK), 0);
 });
+
+/**
+ * @param {Object} parent The fake parent.
+ * @returns {Array<Object>} Every child the parent moved or let go, as it happens.
+ */
+function watchMoves(parent) {
+  const moved = [];
+  const insertBefore = parent.insertBefore.bind(parent);
+  parent.insertBefore = (child, reference) => {
+    moved.push(child);
+    return insertBefore(child, reference);
+  };
+  for (const child of parent.children) {
+    const remove = child.remove.bind(child);
+    child.remove = () => {
+      moved.push(child);
+      remove();
+    };
+  }
+  return moved;
+}
+
+test('a kept child is never taken out of the page, whichever sibling changes', () => {
+  for (const changed of ['a', 'b', 'c']) {
+    const { parent, children } = list();
+    children.show(['a', 'b', 'c'].map((key) => ({ key, build: item(key, []) })));
+    const shown = [...parent.children];
+    const moved = watchMoves(parent);
+    children.show(['a', 'b', 'c'].map((key) => ({ key, build: item(key === changed ? `${key}!` : key, []) })));
+    const kept = shown.filter((child) => child.textContent !== changed);
+    assert.deepEqual(moved.filter((child) => kept.includes(child)), [], `changing ${changed} moved a kept sibling`);
+    assert.equal(parent.children.length, 3);
+    assert.equal(parent.children[['a', 'b', 'c'].indexOf(changed)].textContent, `${changed}!`);
+  }
+});
+
+test('a child no longer shown leaves without moving the kept ones', () => {
+  const { parent, children } = list();
+  children.show(['a', 'b', 'c'].map((key) => ({ key, build: item(key, []) })));
+  const [, b, c] = parent.children;
+  const moved = watchMoves(parent);
+  children.show(['b', 'c'].map((key) => ({ key, build: item(key, []) })));
+  assert.deepEqual(parent.children, [b, c]);
+  assert.deepEqual(moved.filter((child) => child === b || child === c), []);
+});

@@ -317,11 +317,14 @@ export class KeyedChildren {
     });
     for (const [key, shown] of this.#shown) if (next.get(key) !== shown) shown.elements.dispose();
     this.#shown = next;
+    // the children not shown any more leave first, so a kept one is moved only when
+    // the order changed: moving it would end a drag or the focus on it
     const parent = this.#parent;
+    const wanted = new Set(children);
+    for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
     children.forEach((child, index) => {
       if (parent.children[index] !== child) parent.insertBefore(child, parent.children[index] ?? null);
     });
-    while (parent.children.length > children.length) parent.children[parent.children.length - 1].remove();
   }
 
   /**
