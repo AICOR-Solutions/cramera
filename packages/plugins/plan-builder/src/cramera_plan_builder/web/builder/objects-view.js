@@ -73,8 +73,9 @@ export class ObjectsView {
    *   the live world), `turnObject(identifier, steps)` (turns an object by turn steps
    *   where it stands), `select(selection)`, `freePlace()` (the edited robot's
    *   `FreePlace`), `objectExtent(model)` (answers a model's `bottom` and `radius`, as
-   *   `PlanScene.modelExtent`) and `surfaceSpot(model, taken)` (answers a pose on a
-   *   free spot of a surface ahead of the robot, or null).
+   *   `PlanScene.modelExtent`), `reachKnown()` (settles once what the robot reaches is
+   *   known) and `surfaceSpot(model, taken)` (answers a pose on a free spot of a
+   *   surface ahead of the robot, or null).
    * @param {import('./object-pictures.js').ObjectPictures} pictures The object models'
    *   pictures.
    * @param {{button: HTMLElement|null, confirm: HTMLElement|null}=} sync The page's sync
@@ -169,6 +170,7 @@ export class ObjectsView {
    * @returns {Promise<void>} Settles once the object is added.
    */
   async #add(model) {
+    await this.#editor.reachKnown();
     const state = this.#editor.state;
     const [extent, ...extents] = await Promise.all([model, ...state.objects().map((item) => item[PlannedObjectKey.MODEL])].map((each) => this.#editor.objectExtent(each)));
     const taken = state.objects().map((item, index) => ({ position: PlanPose.position(item[PlannedObjectKey.POSE]), radius: extents[index]?.radius ?? 0 }));

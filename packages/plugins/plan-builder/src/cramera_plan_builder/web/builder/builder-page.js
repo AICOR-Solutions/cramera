@@ -755,6 +755,13 @@ export class BuilderPage {
   #reaches = new Map();
 
   /**
+   * Each robot model's question of what it reaches, by the model's name, settled once
+   * answered or failed.
+   * @type {Map<string, Promise<void>>}
+   */
+  #reachAsked = new Map();
+
+  /**
    * The handle of the polling, or null.
    * @type {*}
    */
@@ -1652,7 +1659,7 @@ export class BuilderPage {
     const model = this.state.activeRobot()?.[PlannedRobotKey.MODEL];
     if (!model || this.#reaches.has(model) || !this.#environment.api.reach) return;
     this.#reaches.set(model, null);
-    this.#environment.api.reach(model).then(
+    const asked = this.#environment.api.reach(model).then(
       (reach) => {
         this.#reaches.set(model, reach);
         this.render();
@@ -1660,6 +1667,17 @@ export class BuilderPage {
       // without a measured reach, markers keep their height and colour
       () => {},
     );
+    this.#reachAsked.set(model, asked);
+  }
+
+  /**
+   * @returns {Promise<void>} Settles once what the edited robot's model reaches is
+   *   answered or failed, at once when it was not asked: a new object goes onto its
+   *   table only once the table is known.
+   */
+  reachKnown() {
+    const model = this.state.activeRobot()?.[PlannedRobotKey.MODEL];
+    return (model && this.#reachAsked.get(model)) || Promise.resolve();
   }
 
   /**

@@ -159,6 +159,7 @@ class FakeApi {
 
   async reach(model) {
     this.reached.push(model);
+    if (this.reachLater) await this.reachLater;
     return structuredClone(this.reachAnswer ?? TRACY_REACH);
   }
 
@@ -1485,6 +1486,18 @@ test('a new object at a robot without a table rests on the free spot the 3D view
   assert.equal(asked.model, 'milk.stl');
   assert.deepEqual(asked.robotPose, page.state.activeRobot()[PlannedRobotKey.POSE]);
   assert.equal(asked.reaches(PlanPose.of(50, 0, 0, 0)), false);
+});
+
+test('a new object waits for what the robot reaches before it is put down on its table', async () => {
+  let answer = null;
+  const { root, page, scene } = await openPage('', ({ api }) => (api.reachLater = new Promise((resolve) => (answer = resolve))));
+  await settled();
+  await pickObject(root, 'milk.stl');
+  assert.deepEqual(page.state.objects(), []);
+  answer();
+  await settled();
+  assert.equal(PlanPose.position(page.state.objects()[0][PlannedObjectKey.POSE])[2], TRACY_REACH.table.height);
+  assert.equal(scene().spotsAsked, undefined);
 });
 
 test('a new object goes onto the robot\'s own table without asking the 3D view', async () => {
