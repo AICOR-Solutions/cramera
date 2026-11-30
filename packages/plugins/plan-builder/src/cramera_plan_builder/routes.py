@@ -1013,6 +1013,7 @@ class PlanBuilderRoutes:
                 ]
             store.keep(saved)
         self.gate.close()
+        self.restage_twin()
         return Response.of_json(LayoutSaving(layout=saved))
 
     def answer_layout_reset(self, request: Request) -> Response:
@@ -1032,7 +1033,19 @@ class PlanBuilderRoutes:
         with self.layout_store.lock:
             self.layout_store.keep(emptied)
         self.gate.close()
+        self.restage_twin()
         return Response.of_json(emptied)
+
+    def restage_twin(self) -> None:
+        """
+        Stage the profile's twin anew, with its furniture and the objects on it as the
+        kept layout has them now, while the twin is staged: the plan builder's live view
+        and the scene page follow the staged world, which otherwise keeps its objects
+        where the furniture stood.
+        """
+        twin = self.profile.twin()
+        if twin is not None:
+            self.runner.restage_if_staged(self.runnable(twin))
 
     def refuse_layout_change_while_running(self) -> None:
         """

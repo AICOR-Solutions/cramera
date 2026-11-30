@@ -302,6 +302,60 @@ def test_a_staged_twin_is_staged_again_once_the_furniture_moved(answerer):
     assert demo.environment_layout.bodies == [moved_table()]
 
 
+def running_demo(answerer: RequestAnswerer):
+    """
+    :return: The demo the plan builder runs now, after stopping it.
+    """
+    status = RunStatus.from_json(
+        json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
+    )
+    send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
+    return status, demo_document(Path(status.path).read_text("utf-8"))
+
+
+def test_the_staged_twin_is_staged_anew_as_soon_as_the_layout_is_kept(answerer):
+    """
+    The plan builder's live view follows the staged twin: once the table moved, the
+    twin's cup stands on it there, not in the air where the table stood.
+    """
+    staged(answerer)
+
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+
+    status, demo = running_demo(answerer)
+    assert status.mode is RunMode.STAGE
+    assert demo.environment_layout.bodies == [moved_table()]
+    poses = {planned.identifier: planned.pose for planned in demo.plan.objects}
+    assert poses["cup"].to_json() == pytest.approx([1.0, 0.3, 0.85, 0, 0, 0, 1])
+
+
+def test_the_staged_twin_is_staged_anew_once_the_layout_is_reset(answerer):
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+    staged(answerer)
+
+    send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.LAYOUT_RESET,
+        json.dumps(LayoutReset(environment="lab").to_json()).encode(),
+    )
+
+    status, demo = running_demo(answerer)
+    assert status.mode is RunMode.STAGE
+    assert demo.environment_layout is None
+    poses = {planned.identifier: planned.pose for planned in demo.plan.objects}
+    assert poses["cup"].to_json()[:2] == pytest.approx([1.0, 0.0])
+
+
+def test_keeping_a_layout_stages_nothing_where_no_twin_is_staged(answerer):
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+
+    status = RunStatus.from_json(
+        json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
+    )
+    assert status.mode is None or status.path is None, status
+
+
 def test_a_run_of_a_plan_in_the_environment_uses_the_layout(answerer, plan):
     save(answerer, Table__table=standing(x=1.0, y=0.3))
     in_lab = catalog(answerer).twin

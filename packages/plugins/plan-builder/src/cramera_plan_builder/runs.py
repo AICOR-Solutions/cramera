@@ -879,6 +879,24 @@ class DemoRunner:
             self.staged_twin = self.template.render(demo).source
             return status
 
+    def restage_if_staged(self, demo: DemoDocument) -> None:
+        """
+        Stage a world anew while a staged world of another demo runs, such as one whose
+        environment's layout changed since; with no staged world running, nothing is
+        started, and a run is never replaced.
+
+        :param demo: The world to stage, as a plan without steps.
+        :raises DemoNotStarted: When the operating system cannot start it.
+        """
+        current = self.current
+        if (
+            current is None
+            or current.mode is not RunMode.STAGE
+            or current.process.poll() is not None
+        ):
+            return
+        self.stage_unless_running(demo)
+
     def write_grounding(self, source: DemoSource, grounding: ValidatedGrounding) -> str:
         """
         :param source: The demo the grounding is handed to.
