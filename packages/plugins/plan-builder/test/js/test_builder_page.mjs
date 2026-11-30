@@ -335,6 +335,11 @@ class FakeScene {
     this.environments.push(name);
   }
 
+  arrange(name, before, after) {
+    this.arranged = [...(this.arranged ?? []), { name, before, after }];
+    return this.environments.at(-1) === name;
+  }
+
   show(state, live, overlay) {
     this.shown = { document: state.document, live, overlay };
   }
@@ -4937,7 +4942,10 @@ test('furniture another page moved is shown where it now stands', async () => {
   stream().send(BuilderTopic.LAYOUTS, page.state.catalog[PlanBuilderCatalogKey.LAYOUTS] ?? []);
   await settled();
   assert.equal(scene().environments.length, shown);
-  stream().send(BuilderTopic.LAYOUTS, [{ environment, bodies: [{ body: 'Table__table', pose: [1, 0.3, 0, 0, 0, 0, 1] }] }]);
+  const moved = { environment, bodies: [{ body: 'Table__table', pose: [1, 0.3, 0, 0, 0, 0, 1] }] };
+  stream().send(BuilderTopic.LAYOUTS, [moved]);
   await settled();
-  assert.equal(scene().environments.length, shown + 1);
+  // the shown environment's furniture moves in place, nothing is loaded again
+  assert.equal(scene().environments.length, shown);
+  assert.deepEqual(scene().arranged.at(-1), { name: environment, before: null, after: moved });
 });

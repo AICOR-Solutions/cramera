@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import URDFLoader from 'urdf-loader';
 
-import { PerceptionReportKey, PlannedObjectKey, PlannedRobotKey, PlanStepKey, ReportedObjectKey, ReportedObjectVerdict } from '../../../protocol.js';
+import { PerceptionReportKey, PlacedBodyKey, PlannedObjectKey, PlannedRobotKey, PlanStepKey, ReportedObjectKey, ReportedObjectVerdict } from '../../../protocol.js';
 import { Bounds } from '../../../scene/bounds.js';
 import { MeshLoading } from '../../../scene/mesh-loading.js';
 import { SceneLighting } from '../../../scene/scene-lighting.js';
@@ -608,6 +608,12 @@ export class PlanScene {
   #environment = null;
 
   /**
+   * The name of the shown environment, or null.
+   * @type {string|null}
+   */
+  #environmentName = null;
+
+  /**
    * Cancels loading an environment another one replaced.
    * @type {AbortController|null}
    */
@@ -818,6 +824,7 @@ export class PlanScene {
     this.#loading?.abort();
     this.#environment?.dispose();
     this.#environment = null;
+    this.#environmentName = null;
     if (name === null) {
       this.#view.content.clear();
       this.#showFloor();
@@ -830,9 +837,29 @@ export class PlanScene {
     });
     if (!loaded || loading.signal.aborted) return;
     this.#environment = loaded;
+    this.#environmentName = name;
     const missing = missingBodies(layout, name, applyLayout(loaded.models.environmentModels(), layout));
     if (missing.length) this.#listeners.onError(new Error(`The moved furniture ${missing.join(', ')} is not in ${name}; reset the layout in Scene.`));
     this.#view.requestRender();
+  }
+
+  /**
+   * Move the furniture of the shown environment from one layout to another, in place:
+   * the bodies the first moved go back where the bundle places them, then the second's
+   * stand where it keeps them.
+   * @param {string} name The environment's bundle.
+   * @param {Object|null} before The layout it is shown with, or null.
+   * @param {Object|null} after The layout to show it with, or null.
+   * @returns {boolean} Whether that environment is shown, so its furniture moved; else
+   *   it has to be shown anew.
+   */
+  arrange(name, before, after) {
+    if (this.#environment === null || this.#environmentName !== name) return false;
+    const models = this.#environment.models.environmentModels();
+    applyLayout(models, before, PlacedBodyKey.ORIGINAL);
+    applyLayout(models, after);
+    this.#view.requestRender();
+    return true;
   }
 
   /**

@@ -1105,10 +1105,12 @@ export class BuilderPage {
     const catalog = this.state?.catalog;
     if (!catalog) return;
     const environment = this.state.field(PlanKey.ENVIRONMENT) || null;
-    const shown = JSON.stringify(layoutOf(catalog[PlanBuilderCatalogKey.LAYOUTS] ?? [], environment));
+    const before = layoutOf(catalog[PlanBuilderCatalogKey.LAYOUTS] ?? [], environment);
+    const after = layoutOf(layouts, environment);
     catalog[PlanBuilderCatalogKey.LAYOUTS] = layouts;
-    if (JSON.stringify(layoutOf(layouts, environment)) === shown) return;
-    // shown anew with the moved furniture
+    if (environment === null || JSON.stringify(after) === JSON.stringify(before)) return;
+    // the shown furniture moves in place; an environment still loading is shown anew
+    if (environment === this.#shownEnvironment && this.#scene?.arrange(environment, before, after)) return;
     this.#shownEnvironment = undefined;
     this.#showScene();
   }
