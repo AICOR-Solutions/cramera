@@ -11,6 +11,7 @@ stopped updating is never shown as where the robot stands.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 import threading
@@ -112,6 +113,31 @@ class PostureMirror:
             arms=[self.aged(arm, waited, running) for arm in latest.arms],
             mirrored=True,
         )
+
+    def shown_posture(self) -> RobotPosture:
+        """
+        :return: The posture as a page shows it: :meth:`posture` without the age of a
+            live arm, which the page does not show, and with a silent arm's age in
+            whole seconds, rounded up as the page tells it, so it changes only when
+            the joints, an arm's liveness or a silence's seconds do, not at every read.
+        """
+        posture = self.posture()
+        return replace(
+            posture,
+            arms=[self.shown(arm) for arm in posture.arms],
+        )
+
+    @staticmethod
+    def shown(arm: ArmReport) -> ArmReport:
+        """
+        :param arm: An arm as of now.
+        :return: The arm as a page shows it.
+        """
+        if arm.live:
+            return replace(arm, age_seconds=None)
+        if arm.age_seconds is None:
+            return arm
+        return replace(arm, age_seconds=float(math.ceil(arm.age_seconds)))
 
     @staticmethod
     def aged(arm: ArmReport, waited: float, running: bool) -> ArmReport:

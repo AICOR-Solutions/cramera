@@ -1529,6 +1529,36 @@ def test_an_arm_reads_as_live_only_while_its_driver_reported_within_a_second(
     )
 
 
+def test_the_posture_topic_changes_only_when_what_the_page_shows_does(
+    serve, output, workspace_loader
+):
+    clock = StoppedClock()
+    plugin = mirroring_plugin(
+        output, workspace_loader, RobotConnection.REAL, clock=clock
+    )
+    mirrored_posture(serve(plugin))
+    posture = {topic.name: topic for topic in plugin.topics()}[PlanBuilderTopic.POSTURE]
+
+    def read() -> bytes:
+        return json_body(posture.read())
+
+    live = read()
+    clock.now += 0.3
+    still_live = read()
+    clock.now += STALE_AFTER_SECONDS + 0.5
+    silent = read()
+    clock.now += 0.2
+    still_silent = read()
+    plugin.close()
+
+    # the page counts an arm's silence in whole seconds and ignores a live arm's age
+    assert still_live == live
+    assert still_silent == silent != live
+    assert RobotPosture.from_json(json.loads(silent)).arms[0] == ArmReport(
+        arm="left_arm", age_seconds=2.0
+    )
+
+
 def test_no_arm_reads_as_live_once_the_mirror_ended(serve, output, workspace_loader):
     plugin = mirroring_plugin(
         output, workspace_loader, RobotConnection.REAL, clock=StoppedClock()

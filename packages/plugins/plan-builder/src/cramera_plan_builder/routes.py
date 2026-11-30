@@ -458,7 +458,7 @@ class PlanBuilderRoutes:
             ),
             Topic(
                 name=PlanBuilderTopic.POSTURE,
-                read=self.mirror.posture,
+                read=self.mirror.shown_posture,
                 interval=POSTURE_TOPIC_INTERVALS[0],
                 resting_interval=POSTURE_TOPIC_INTERVALS[1],
             ),
