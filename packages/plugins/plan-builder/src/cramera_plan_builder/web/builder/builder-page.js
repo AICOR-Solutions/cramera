@@ -56,9 +56,11 @@ import {
   SurfacesKey,
   GoalEditorKey,
   GoalEditorListKey,
+  LiveRoute,
 } from '../../../protocol.js';
 import { PageStatus } from '../../../core/page-status.js';
-import { RequestRefused } from './builder-api.js';
+import { liveTopic } from '../../../core/updates.js';
+import { BuilderTopic, RequestRefused } from './builder-api.js';
 import { seenImageFigures } from './seen-images.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { layoutOf } from './environment-layout.js';
@@ -95,6 +97,13 @@ export const POLL_INTERVAL = 1000;
  * once, so it asks rarely, for a run started from elsewhere, such as the scene page.
  */
 export const IDLE_POLL_INTERVAL = 5000;
+
+/**
+ * The reads of the live world the page follows while a run publishes one: the parts
+ * besides the 3D view, read with the run, and the robots and objects the 3D view moves.
+ */
+const WORLD_PARTS = Object.freeze([LiveRoute.INFO, LiveRoute.OBJECTS, LiveRoute.PLAN, LiveRoute.SURFACES]);
+const MOVING_PARTS = Object.freeze([LiveRoute.ROBOTS, LiveRoute.CAPTURED_OBJECTS]);
 
 /**
  * The longest wait, in milliseconds, between two polls of a plan builder that does not
@@ -488,6 +497,8 @@ export function viewMode(facts) {
 /**
  * What the page needs of the browser.
  */
+export { BuilderTopic };
+
 export class BuilderEnvironment {
   /**
    * @param {Object} parts The parts, by name: `document`, `api` (a `PlanBuilderApi`),
@@ -501,7 +512,8 @@ export class BuilderEnvironment {
    *   `snapshot` (renders an object model's picture as a PNG data URL, or null when the
    *   browser cannot render; null by default), `importModule` (imports a browser module
    *   by its URL, a goal editor's; `import()` by default) and `sdk` (the plugin SDK a
-   *   goal editor is handed; empty by default).
+   *   goal editor is handed; empty by default) and `updates` (the viewer's update
+   *   stream, `UpdateStream`; null by default, which asks for every change).
    */
   constructor(parts) {
     /**
@@ -570,6 +582,12 @@ export class BuilderEnvironment {
      * @type {Object}
      */
     this.sdk = parts.sdk ?? {};
+    /**
+     * The viewer's update stream, which delivers the run, the posture, the layouts
+     * and a run's live world as they change; null to ask for them by their routes.
+     * @type {import('../../../core/updates.js').UpdateStream|null}
+     */
+    this.updates = parts.updates ?? null;
   }
 }
 
@@ -819,6 +837,20 @@ export class BuilderPage {
   #polled = false;
 
   /**
+   * Whether the stream delivered something while a poll was answered, so the poll
+   * runs again once it is answered.
+   * @type {boolean}
+   */
+  #pollAgain = false;
+
+  /**
+   * Whether the stream delivered a moved robot or object while the live world was
+   * asked for, so it is followed again once answered.
+   * @type {boolean}
+   */
+  #followAgain = false;
+
+  /**
    * Whether a validation, a scan or the start of a run waits for its answer, during
    * which no other of them starts.
    * @type {boolean}
@@ -1022,18 +1054,81 @@ export class BuilderPage {
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#turnKey(event));
     }
+    this.#listenToUpdates();
     this.#schedulePolls();
-    this.#following = this.#environment.timer.repeat(() => this.#follow(), PollInterval.STATE);
     // the run and the posture are known at once, not only after the first interval
     await this.#poll();
   }
 
   /**
+   * Follow the run, the posture, the layouts and a run's live world in the viewer's
+   * update stream, which shows each change as it arrives; while the stream is not
+   * open, the page asks for them as before.
+   */
+  #listenToUpdates() {
+    const updates = this.#environment.updates;
+    if (!updates) return;
+    updates.on(BuilderTopic.RUN, () => this.#poll());
+    for (const route of WORLD_PARTS) updates.on(liveTopic(BuilderTopic.LIVE, route), () => this.#poll());
+    for (const route of MOVING_PARTS) updates.on(liveTopic(BuilderTopic.LIVE, route), () => this.#follow());
+    updates.on(BuilderTopic.POSTURE, () => this.#follow());
+    updates.on(BuilderTopic.LAYOUTS, (layouts) => this.#takeLayouts(layouts));
+    updates.onState(() => this.#schedulePolls());
+    updates.follow(this.#followedTopics());
+    updates.start();
+  }
+
+  /**
+   * @returns {Array<string>} The topics the page follows now: the run, the posture and
+   *   the layouts, and the live world while a run publishes one the page shows.
+   */
+  #followedTopics() {
+    const world = this.#publishes(this.#run) && !this.#quietTwin() ? [...WORLD_PARTS, ...MOVING_PARTS].map((route) => liveTopic(BuilderTopic.LIVE, route)) : [];
+    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, ...world];
+  }
+
+  /**
+   * @param {string} topic A topic of the update stream.
+   * @param {function(): Promise<*>} ask Reads it by its route.
+   * @returns {Promise<*>} What the open stream delivered last, else the route's answer.
+   */
+  #read(topic, ask) {
+    const updates = this.#environment.updates;
+    return updates ? updates.read(topic, ask) : ask();
+  }
+
+  /**
+   * Show the furniture of the plan's environment where another page moved it.
+   * @param {Array<Object>} layouts The kept `EnvironmentLayout`s.
+   */
+  #takeLayouts(layouts) {
+    const catalog = this.state?.catalog;
+    if (!catalog) return;
+    const environment = this.state.field(PlanKey.ENVIRONMENT) || null;
+    const shown = JSON.stringify(layoutOf(catalog[PlanBuilderCatalogKey.LAYOUTS] ?? [], environment));
+    catalog[PlanBuilderCatalogKey.LAYOUTS] = layouts;
+    if (JSON.stringify(layoutOf(layouts, environment)) === shown) return;
+    // shown anew with the moved furniture
+    this.#shownEnvironment = undefined;
+    this.#showScene();
+  }
+
+  /**
    * Ask for the run every `POLL_INTERVAL` while the page follows one (or waits for its
    * own request, or for a plan builder that does not answer), else every
-   * `IDLE_POLL_INTERVAL`.
+   * `IDLE_POLL_INTERVAL`, and for the live robots and objects as often as the scene
+   * page did; nothing while the update stream is open.
    */
   #schedulePolls() {
+    const timer = this.#environment.timer;
+    if (this.#environment.updates?.open) {
+      // the stream delivers each change; nothing is asked meanwhile
+      for (const handle of [this.#polling, this.#following]) if (handle !== null) timer.cancel(handle);
+      this.#polling = null;
+      this.#following = null;
+      return;
+    }
+    if (this.#following === null) this.#following = timer.repeat(() => this.#follow(), PollInterval.STATE);
     const interval = this.#followsRun() ? POLL_INTERVAL : IDLE_POLL_INTERVAL;
     if (this.#polling !== null && this.#pollInterval === interval) return;
     if (this.#polling !== null) this.#environment.timer.cancel(this.#polling);
@@ -2123,10 +2218,28 @@ export class BuilderPage {
   // %% live world
 
   /**
-   * Ask the demo process and, while it runs, its live world for their state.
+   * Ask the demo process and, while it runs, its live world for their state; a poll
+   * asked for while one is answered, as when the stream delivers a change meanwhile,
+   * runs once that one is answered.
    * @returns {Promise<void>} Settles once both answered.
    */
   async #poll() {
+    if (this.#polled) {
+      this.#pollAgain = true;
+      return;
+    }
+    await this.#pollOnce();
+    if (!this.#pollAgain) return;
+    this.#pollAgain = false;
+    await this.#poll();
+  }
+
+  /**
+   * Ask the demo process and, while it runs, its live world for their state; read from
+   * the update stream while it is open.
+   * @returns {Promise<void>} Settles once both answered.
+   */
+  async #pollOnce() {
     if (this.#polled || !this.state) return;
     if (this.#unanswered !== null && this.#environment.clock() < this.#retry.at) {
       this.#showFlowStatus();
@@ -2135,7 +2248,7 @@ export class BuilderPage {
     this.#polled = true;
     const validation = this.#validation;
     let answered = false;
-    const run = await this.#environment.api.runStatus().then(
+    const run = await this.#read(BuilderTopic.RUN, () => this.#environment.api.runStatus()).then(
       (answer) => {
         answered = true;
         this.#unanswered = null;
@@ -2169,6 +2282,7 @@ export class BuilderPage {
     this.#noteRunObjects();
     this.#noteSceneChange();
     this.#schedulePolls();
+    this.#environment.updates?.follow(this.#followedTopics());
     // without a world to follow, the posture of a robot not mirrored is asked with this poll
     if (!this.#world.published && !this.#postureFollowed()) await this.#followPosture();
     if (changed) this.render();
@@ -2295,9 +2409,16 @@ export class BuilderPage {
    */
   async #readWorld() {
     const live = this.#live;
-    const info = await live.info();
+    const read = (route, ask) => this.#read(liveTopic(BuilderTopic.LIVE, route), ask);
+    const info = await read(LiveRoute.INFO, () => live.info());
     if (!info[LiveInfoKey.RUNNING]) return PageWorld.empty();
-    const [catalog, captured, roster, plan, surfaces] = await Promise.all([live.objects(), live.capturedObjects(), live.robots(), live.plan(), live.surfaces()]);
+    const [catalog, captured, roster, plan, surfaces] = await Promise.all([
+      read(LiveRoute.OBJECTS, () => live.objects()),
+      read(LiveRoute.CAPTURED_OBJECTS, () => live.capturedObjects()),
+      read(LiveRoute.ROBOTS, () => live.robots()),
+      read(LiveRoute.PLAN, () => live.plan()),
+      read(LiveRoute.SURFACES, () => live.surfaces()),
+    ]);
     const keys = LiveNames.objectKeys(catalog);
     const nodes = LiveNames.stepNodes(plan);
     const statuses = this.state.steps().map((step, index) => nodes[index]?.[LivePlanNodeKey.STATUS] ?? null);
@@ -2320,13 +2441,31 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the live world answered.
    */
   async #follow() {
+    if (this.#followed) {
+      this.#followAgain = true;
+      return;
+    }
+    await this.#followOnce();
+    if (!this.#followAgain) return;
+    this.#followAgain = false;
+    await this.#follow();
+  }
+
+  /**
+   * Move the robots and objects of a published live world in the 3D view once.
+   * @returns {Promise<void>} Settles once the live world answered.
+   */
+  async #followOnce() {
     if (this.#followed || this.#unanswered !== null) return;
     if (!this.#world.published) return this.#postureFollowed() ? this.#followPosture() : undefined;
     // nothing moves in the twin staged in simulation for the scene page
     if (this.#quietTwin()) return;
     this.#followed = true;
     const live = this.#live;
-    const answer = await Promise.all([live.robots(), live.capturedObjects()]).catch(() => null);
+    const answer = await Promise.all([
+      this.#read(liveTopic(BuilderTopic.LIVE, LiveRoute.ROBOTS), () => live.robots()),
+      this.#read(liveTopic(BuilderTopic.LIVE, LiveRoute.CAPTURED_OBJECTS), () => live.capturedObjects()),
+    ]).catch(() => null);
     this.#followed = false;
     if (!answer || !this.#world.published || !this.state) return;
     this.#world.move(...answer, this.#robotIdentities());
@@ -2342,7 +2481,7 @@ export class BuilderPage {
    */
   async #followPosture() {
     this.#followed = true;
-    const answer = await this.#environment.api.posture().catch((error) => error);
+    const answer = await this.#read(BuilderTopic.POSTURE, () => this.#environment.api.posture()).catch((error) => error);
     this.#followed = false;
     if (this.#world.published || !this.state) return;
     if (answer instanceof Error) {
@@ -3344,6 +3483,7 @@ export class BuilderPage {
    * Stop polling and release every part, the 3D view and the listeners.
    */
   dispose() {
+    this.#environment.updates?.stop();
     for (const handle of [this.#polling, this.#following]) if (handle !== null) this.#environment.timer.cancel(handle);
     this.#polling = null;
     this.#following = null;

@@ -216,6 +216,123 @@ export class SteadyChildren {
   }
 }
 
+/**
+ * The classes drop targets show while a drag is over them, which a comparison of what
+ * an element shows leaves out.
+ * @type {Set<string>}
+ */
+const DROP_HIGHLIGHTS = new Set();
+
+/**
+ * The tags of the elements whose state the person changes without changing an
+ * attribute.
+ */
+const STATEFUL_TAGS = Object.freeze(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON']);
+
+/**
+ * @param {HTMLElement} element An element.
+ * @returns {Array<HTMLElement>} The element, if it is a control, and every control
+ *   below it, in document order.
+ */
+function statefulIn(element) {
+  const own = STATEFUL_TAGS.includes(element.tagName) ? [element] : [];
+  return [...own, ...[...(element.children ?? [])].flatMap((child) => statefulIn(child))];
+}
+
+/**
+ * @param {HTMLElement} shown An element shown.
+ * @param {HTMLElement} built An element built to show in its place.
+ * @returns {boolean} Whether both show the same: equal nodes, as `isEqualNode` compares
+ *   them, whose controls also hold the same value, check, enabled state and title, which
+ *   `isEqualNode` does not compare once a script set them.
+ */
+export function showsTheSame(shown, built) {
+  // a drop target a drag rests over is highlighted only while it does
+  const highlighted = [shown, ...(shown.findAll?.(() => true) ?? shown.querySelectorAll?.('*') ?? [])].flatMap((element) => [...DROP_HIGHLIGHTS].filter((name) => element.classList?.contains(name)).map((name) => [element, name]));
+  for (const [element, name] of highlighted) element.classList.remove(name);
+  const equal = shown.isEqualNode(built);
+  for (const [element, name] of highlighted) element.classList.add(name);
+  if (!equal) return false;
+  const before = statefulIn(shown);
+  const after = statefulIn(built);
+  return before.length === after.length && before.every((control, index) => ['value', 'checked', 'disabled', 'title'].every((name) => control[name] === after[index][name]));
+}
+
+/**
+ * Children of an element shown by key, each kept, with its listeners and the person's
+ * focus, while it shows the same: the page shows itself again whenever the run or the
+ * live world changes, and a child replaced between the press on it and the move that
+ * starts a drag, or the release that clicks it, takes the drag or the click with it. Only
+ * the children that changed are replaced, and the others stay in place.
+ */
+export class KeyedChildren {
+  /**
+   * The element holding the children.
+   * @type {HTMLElement}
+   */
+  #parent;
+
+  /**
+   * The document the children belong to.
+   * @type {Document}
+   */
+  #document;
+
+  /**
+   * The shown children with the elements owning their listeners, by key.
+   * @type {Map<string, {element: HTMLElement, elements: Elements}>}
+   */
+  #shown = new Map();
+
+  /**
+   * @param {HTMLElement} parent The element holding the children.
+   * @param {Document} document The document the children belong to.
+   */
+  constructor(parent, document) {
+    this.#parent = parent;
+    this.#document = document;
+  }
+
+  /**
+   * Show the children the entries build, in order: a child whose key was shown and that
+   * shows the same stays, and the new one's listeners are removed; any other replaces
+   * the one shown under its key, whose listeners are removed.
+   * @param {Array<{key: string, build: function(Elements): HTMLElement}>} entries Each
+   *   child's key, unique among them, and what builds it with the elements given, which
+   *   own its listeners; a build may answer an element the caller keeps, shown as it is.
+   */
+  show(entries) {
+    const next = new Map();
+    const children = entries.map(({ key, build }) => {
+      const elements = new Elements(this.#document);
+      const built = build(elements);
+      const shown = this.#shown.get(key);
+      if (shown && (shown.element === built || showsTheSame(shown.element, built))) {
+        if (shown.elements !== elements) elements.dispose();
+        next.set(key, shown);
+        return shown.element;
+      }
+      next.set(key, { element: built, elements });
+      return built;
+    });
+    for (const [key, shown] of this.#shown) if (next.get(key) !== shown) shown.elements.dispose();
+    this.#shown = next;
+    const parent = this.#parent;
+    children.forEach((child, index) => {
+      if (parent.children[index] !== child) parent.insertBefore(child, parent.children[index] ?? null);
+    });
+    while (parent.children.length > children.length) parent.children[parent.children.length - 1].remove();
+  }
+
+  /**
+   * Remove the listeners of the shown children.
+   */
+  dispose() {
+    for (const shown of this.#shown.values()) shown.elements.dispose();
+    this.#shown.clear();
+  }
+}
+
 // %% drags
 
 export class DragText {
@@ -414,6 +531,7 @@ export class Elements {
    *   the element.
    */
   #listenToDrops(element, highlight, onDrop, listen) {
+    DROP_HIGHLIGHTS.add(highlight);
     // taking the drag as it enters, not only at its next dragover, lets a release in
     // between drop, as on an element a render just put under the pointer
     const accept = (event) => {

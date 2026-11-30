@@ -57,12 +57,14 @@ import {
   PlanTemplateKey,
   ZoneKey,
   SceneBuilderName,
+  LiveRoute,
 } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
+import { StreamState, UpdateStream, liveTopic } from 'cramera-viewer/core/updates.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { BuilderEnvironment, BuilderPage, BuilderTopic, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { CONSTRAINT_PLACEHOLDER, NO_SENTENCES, SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
@@ -435,7 +437,7 @@ class FakeTimer {
  * @param {{robot: boolean, pageShown: function(string): boolean}} options Whether to add
  *   a robot once the page started, and which pages the top bar links.
  */
-async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined, importModule = undefined } = {}) {
+async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined, importModule = undefined, updates = undefined } = {}) {
   const document = new FakeDocument();
   const api = new FakeApi();
   const live = new FakeLive();
@@ -458,6 +460,7 @@ async function openPage(query = '', prepare = () => {}, { robot = true, pageShow
     pageShown,
     importModule,
     sdk: { SDK_VERSION: 'test' },
+    updates,
   });
   const root = document.createElement('div');
   document.body.append(root);
@@ -693,6 +696,24 @@ test('a drag or click started on the palette or a sentence outlives the page sho
   assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.ACTION]), ['park_arms', 'park_arms']);
 });
 
+test('a step card is replaced only when what it shows changed, and the others stay in place', async () => {
+  const { root, page } = await openPage();
+  await pickObject(root);
+  block(root, 'pick_up').click();
+  chooseFirstObject(root, page);
+  block(root, 'park_arms').click();
+  const list = root.findAll((element) => element.className === 'steps')[0];
+  const [first, second, end] = list.children;
+  const listeners = first.listenerCount(DomEvent.DROP);
+  page.render();
+  assert.deepEqual(list.children, [first, second, end]);
+  assert.equal(first.listenerCount(DomEvent.DROP), listeners);
+  page.edit(() => page.state.removeStep(page.state.steps()[0][PlanStepKey.IDENTIFIER]));
+  assert.equal(list.children.length, 2);
+  assert.notEqual(list.children[0], first);
+  assert.equal(list.children[1], end);
+});
+
 test('a drop on a step or below the last one lands after the page showed itself again', async () => {
   const { root, page } = await openPage();
   await pickObject(root);
@@ -700,10 +721,11 @@ test('a drop on a step or below the last one lands after the page showed itself 
   chooseFirstObject(root, page);
   const list = root.findAll((element) => element.className === 'steps')[0];
   const [card, end] = list.children;
-  // the browser keeps sending a drag that rests over an element to it after a render
-  // replaced it
+  // a render that changes nothing of them keeps the step and the place below it, with
+  // the drag that rests over them
   page.render();
-  assert.ok(list.children[1] !== end, 'the steps were not shown again');
+  assert.equal(list.children[0], card);
+  assert.equal(list.children[1], end);
   // a drag entering the new element is taken at once, not only at its next dragover:
   // a release in between would otherwise be refused
   let accepted = 0;
@@ -4744,4 +4766,178 @@ test('an object out of view in the next look keeps its last-seen time and is dra
   assert.equal(red[PlannedObjectKey.LAST_SEEN], '2026-11-28T14:02:00.000Z');
   assert.deepEqual([...scene().shown.live.unseen].sort(), ['red_cube', 'yellow_cube']);
   assert.deepEqual([...unseenInLatestLook(page.state.objects())].sort(), ['red_cube', 'yellow_cube']);
+});
+
+// %% the update stream
+
+/**
+ * An `EventSource` the test drives as the viewer's update stream.
+ */
+class FakeSource extends EventTarget {
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = 0;
+    this.closed = false;
+  }
+
+  opened() {
+    this.readyState = 1;
+    this.dispatchEvent(new Event('open'));
+  }
+
+  send(topic, value) {
+    this.dispatchEvent(new MessageEvent(topic, { data: JSON.stringify(value) }));
+  }
+
+  dropped() {
+    this.readyState = 0;
+    this.dispatchEvent(new Event('error'));
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+/**
+ * Open the page with an update stream the test drives, and open the stream.
+ * @returns {Promise<Object>} The opened page, with `sources` (every stream the page
+ *   connected, the newest last) and `asked` (how often each route was asked for).
+ */
+async function openStreamedPage() {
+  const sources = [];
+  const updates = new UpdateStream({ open: (url) => { const source = new FakeSource(url); sources.push(source); return source; }, timers: { setTimeout: () => 0, clearTimeout: () => {} }, base: 'http://viewer/' });
+  const asked = { run: 0, posture: 0, robots: 0 };
+  const opened = await openPage('', ({ api }) => {
+    const runStatus = api.runStatus.bind(api);
+    const posture = api.posture.bind(api);
+    api.runStatus = async () => { asked.run += 1; return runStatus(); };
+    api.posture = async () => { asked.posture += 1; return posture(); };
+  }, { updates });
+  const robots = opened.live.robots.bind(opened.live);
+  opened.live.robots = async () => { asked.robots += 1; return robots(); };
+  const stream = () => sources.at(-1);
+  const result = { ...opened, updates, sources, stream, asked };
+  await connected(result);
+  return result;
+}
+
+/**
+ * Open the page's newest stream and send what the viewer sends at once: the run, the
+ * posture and the layouts.
+ * @param {Object} opened The opened page.
+ */
+async function connected(opened) {
+  const { api, stream, page } = opened;
+  stream().opened();
+  stream().send(BuilderTopic.RUN, api.status);
+  stream().send(BuilderTopic.POSTURE, { [RobotPostureKey.JOINT_POSITIONS]: {} });
+  stream().send(BuilderTopic.LAYOUTS, page.state.catalog[PlanBuilderCatalogKey.LAYOUTS] ?? []);
+  await settled();
+}
+
+/**
+ * Push what the test's live world holds now, as the viewer does once a run publishes.
+ * @param {Object} opened The opened page.
+ */
+async function pushWorld(opened) {
+  const { live, stream } = opened;
+  const answers = { [LiveRoute.INFO]: live.world.info, [LiveRoute.OBJECTS]: live.world.objects, [LiveRoute.CAPTURED_OBJECTS]: live.world.captured, [LiveRoute.ROBOTS]: live.world.robots, [LiveRoute.PLAN]: live.planAnswer, [LiveRoute.SURFACES]: live.world.surfaces };
+  for (const [route, value] of Object.entries(answers)) stream().send(liveTopic(BuilderTopic.LIVE, route), value);
+  await settled();
+}
+
+test('with the update stream open, the page asks for nothing and shows each run as it is pushed', async () => {
+  const opened = await openStreamedPage();
+  const { root, timer, api, asked, stream } = opened;
+  assert.equal(opened.updates.state, StreamState.OPEN);
+  assert.equal(timer.callbacks.size, 0);
+  assert.match(stream().url, /plan-builder%2Frun/);
+  assert.doesNotMatch(stream().url, /plan-builder%2Flive/);
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.match(headline(root), /^Simulation: /);
+  // the run publishes its world, which the page follows in a stream of its own
+  await connected(opened);
+  await pushWorld(opened);
+  const before = { ...asked };
+  api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.doesNotMatch(headline(root), /^Simulation: /);
+  await connected(opened);
+  assert.deepEqual(asked, before);
+  assert.equal(timer.callbacks.size, 0);
+});
+
+test('when the update stream drops, the page asks again until it is open again', async () => {
+  const { timer, stream } = await openStreamedPage();
+  stream().dropped();
+  assert.deepEqual(pollIntervals(timer), [IDLE_POLL_INTERVAL]);
+  assert.ok([...timer.intervals.values()].includes(PollInterval.STATE));
+  stream().opened();
+  assert.equal(timer.callbacks.size, 0);
+});
+
+test('while a run publishes its world, the page follows the world in the stream and moves what is pushed', async () => {
+  const opened = await openStreamedPage();
+  const { root, page, api, live, asked, stream, sources, scene } = opened;
+  await addMilk(root);
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  // the page follows the run's world from now on, in a stream of its own
+  assert.equal(sources.length, 2);
+  assert.match(stream().url, /plan-builder%2Flive%2Frobots/);
+  await connected(opened);
+  await pushWorld(opened);
+  const robotsAsked = asked.robots;
+  const moved = structuredClone(live.world);
+  moved.robots.robots[0].jointPositions = { 'robot_1/torso_lift_joint': 0.1 };
+  stream().send(liveTopic(BuilderTopic.LIVE, LiveRoute.ROBOTS), moved.robots);
+  await settled();
+  const robot = page.state.activeRobot()[PlannedRobotKey.IDENTIFIER];
+  assert.deepEqual(scene().shown.live.postures.get(robot), moved.robots.robots[0].jointPositions);
+  assert.equal(asked.robots, robotsAsked);
+  // the run over, the world is no longer followed
+  api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.doesNotMatch(stream().url, /plan-builder%2Flive/);
+});
+
+test('a run pushed while the page reads the one before is shown once that one is read', async () => {
+  const opened = await openStreamedPage();
+  const { root, api, stream } = opened;
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  // two values in a row, the second while the first is still being shown
+  const running = api.status;
+  api.status = { ...running, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, running);
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  await settled();
+  assert.doesNotMatch(headline(root), /^Simulation: /);
+});
+
+test('furniture another page moved is shown where it now stands', async () => {
+  const opened = await openStreamedPage();
+  const { page, stream, scene } = opened;
+  const environment = page.state.field(PlanKey.ENVIRONMENT);
+  const shown = scene().environments.length;
+  stream().send(BuilderTopic.LAYOUTS, page.state.catalog[PlanBuilderCatalogKey.LAYOUTS] ?? []);
+  await settled();
+  assert.equal(scene().environments.length, shown);
+  stream().send(BuilderTopic.LAYOUTS, [{ environment, bodies: [{ body: 'Table__table', pose: [1, 0.3, 0, 0, 0, 0, 1] }] }]);
+  await settled();
+  assert.equal(scene().environments.length, shown + 1);
 });

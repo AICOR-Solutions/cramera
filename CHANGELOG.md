@@ -26,6 +26,17 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **Pushed updates instead of polling.** The viewer streams what its pages follow as
+  server-sent events, `GET /api/updates?topics=...` (`cramera.updates`, no new
+  dependency): the live publisher's observations, and plugin topics
+  (`ViewerPlugin.topics()`, plugin API 1.4), such as the plan builder's run, the real
+  robot's posture, the kept layouts and its own publisher's observations. Each topic is
+  read by one thread while a page follows it, more rarely while it rests, and sent only
+  when it changed; streams are bounded in number, send heartbeats and end when their
+  page leaves. The scene page and the plan builder ask nothing while their stream is
+  open and fall back to polling while it is not, or while the page is hidden. The plan
+  builder keeps step cards, object entries and the robots' parts that show the same
+  across renders (`KeyedChildren`), so a drag or click outlives a pushed change.
 - **Moving the twin's furniture on the scene page.** A robot profile names the bodies
   of its environment a person may move with `movableBodies`, shell-style patterns of
   their link names. *Move furniture* beside *Build a plan* then highlights such a body

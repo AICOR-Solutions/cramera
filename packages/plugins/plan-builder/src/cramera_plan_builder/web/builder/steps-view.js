@@ -24,7 +24,7 @@ import {
   StepVerdict,
   ZoneKey,
 } from '../../../protocol.js';
-import { DomEvent, DragKind, DragText, Elements, PlanAction, POSITION_AXES, PoseAxis, SteadyChildren } from './elements.js';
+import { DomEvent, DragKind, DragText, Elements, KeyedChildren, PlanAction, POSITION_AXES, PoseAxis, SteadyChildren } from './elements.js';
 import { PlanState } from './plan-state.js';
 import { PlanPose } from './poses.js';
 import { seenImageFigures } from './seen-images.js';
@@ -281,10 +281,17 @@ export class StepsView {
   #frame;
 
   /**
-   * Owns the listeners of the shown steps, replaced on every render.
+   * Owns the listeners of the step card being built.
    * @type {Elements}
    */
   #shown;
+
+  /**
+   * The shown step cards and the drop place below them, by step, each kept while it
+   * shows the same, so a drag or click started on one outlives a render.
+   * @type {KeyedChildren}
+   */
+  #cards;
 
   /**
    * The palette's entries, kept while they stay the same, so a drag or click started
@@ -321,6 +328,7 @@ export class StepsView {
     this.palette = this.#frame.create('div', ViewClass.PALETTE);
     this.#paletteEntries = new SteadyChildren(this.palette, document);
     this.list = this.#frame.create('ol', ViewClass.LIST);
+    this.#cards = new KeyedChildren(this.list, document);
     this.#frame.dropTarget(this.list, ViewClass.DRAG_OVER, (text) => this.#dropped(text, this.#editor.state.steps().length));
   }
 
@@ -335,22 +343,42 @@ export class StepsView {
    *   as it stands is not validated.
    */
   render(statuses = [], observations = [], validations = new Map()) {
-    this.#shown.dispose();
-    this.#shown = new Elements(this.#frame.document);
     this.#paletteEntries.show((elements) => this.#paletteEntriesOf(elements));
     const steps = this.#editor.state.steps();
     // a drop on the place below the last step, or on the hint of an empty plan, comes
     // last in the plan as it is when it lands
     const last = (text) => this.#dropped(text, this.#editor.state.steps().length);
+    const place = (className, text) => (elements) => {
+      const item = elements.create('li', className, text);
+      elements.lastingDropTarget(item, ViewClass.DRAG_OVER, last);
+      return item;
+    };
     if (steps.length === 0) {
-      const hint = this.#shown.create('li', ViewClass.DROP, 'Drag actions here, or click them, to build the plan.');
-      this.#shown.lastingDropTarget(hint, ViewClass.DRAG_OVER, last);
-      this.list.replaceChildren(hint);
+      this.#cards.show([{ key: ViewClass.DROP, build: place(ViewClass.DROP, 'Drag actions here, or click them, to build the plan.') }]);
       return;
     }
-    const end = this.#shown.create('li', ViewClass.END_DROP, END_DROP_HINT);
-    this.#shown.lastingDropTarget(end, ViewClass.DRAG_OVER, last);
-    this.list.replaceChildren(...steps.map((step, index) => this.#card(step, index, statuses[index] ?? null, observations[index] ?? new Map(), validations.get(step[PlanStepKey.IDENTIFIER]) ?? null)), end);
+    // a card is kept only for the same step at the same place, so its listeners act on
+    // what it shows
+    this.#cards.show([
+      ...steps.map((step, index) => ({
+        key: `${index}:${JSON.stringify(step)}`,
+        build: (elements) => this.#building(elements, () => this.#card(step, index, statuses[index] ?? null, observations[index] ?? new Map(), validations.get(step[PlanStepKey.IDENTIFIER]) ?? null)),
+      })),
+      { key: ViewClass.END_DROP, build: place(ViewClass.END_DROP, END_DROP_HINT) },
+    ]);
+  }
+
+  /**
+   * @param {Elements} elements Owns the listeners of what is built.
+   * @param {function(): HTMLElement} build Builds a step card with `this.#shown`.
+   * @returns {HTMLElement} The card.
+   */
+  #building(elements, build) {
+    const outer = this.#shown;
+    this.#shown = elements;
+    const card = build();
+    this.#shown = outer;
+    return card;
   }
 
   // %% palette
@@ -637,10 +665,10 @@ export class StepsView {
     const regions = kinds.map((kind) => ({ value: kind, label: REGION_LABELS[kind] ?? kind }));
     const region = StepsView.#value(step, field) ?? {};
     const current = region[DetectionRegionKey.KIND] ?? RegionKind.TABLE;
-    const select = this.#shown.select(PlanAction.STEP_PARAMETER, regions, current, (kind) => this.#edit(() => state.setRegion(identifier, name, kind)));
+    const select = this.#shown.select(PlanAction.STEP_PARAMETER, regions, current, (kind) => this.#edit(() => this.#editor.state.setRegion(identifier, name, kind)));
     const controls = [this.#labelled(step, field, select)];
     if (current === RegionKind.ZONE) controls.push(this.#zonePicker(region[DetectionRegionKey.ZONE], DetectionRegionKey.ZONE, (zone) => this.#set(step, field, { ...region, [DetectionRegionKey.ZONE]: zone })));
-    if (current === RegionKind.MARKER) controls.push(this.#markerRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => state.setTarget(identifier, name, pose))));
+    if (current === RegionKind.MARKER) controls.push(this.#markerRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose))));
     return controls;
   }
 
@@ -787,10 +815,10 @@ export class StepsView {
     const placement = destination[DestinationKey.PLACEMENT] ?? PlacementMode.POSE;
     const offered = Object.values(PlacementMode).filter((mode) => mode !== PlacementMode.ZONE || state.zones().length > 0);
     const modes = offered.map((mode) => ({ value: mode, label: PLACEMENT_LABELS[mode] }));
-    const controls = [this.#labelled(step, field, elements.select(PlanAction.STEP_PARAMETER, modes, placement, (value) => this.#edit(() => state.setPlacement(identifier, name, value))))];
+    const controls = [this.#labelled(step, field, elements.select(PlanAction.STEP_PARAMETER, modes, placement, (value) => this.#edit(() => this.#editor.state.setPlacement(identifier, name, value))))];
     const update = (changes) => this.#set(step, field, { ...destination, ...changes });
     if (placement === PlacementMode.POSE) return [...controls, this.#poseRow(destination[DestinationKey.POSE], (pose) => update({ [DestinationKey.POSE]: pose }))];
-    if (placement === PlacementMode.MARKER) return [...controls, this.#markerRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => state.setTarget(identifier, name, pose)))];
+    if (placement === PlacementMode.MARKER) return [...controls, this.#markerRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)))];
     if (placement === PlacementMode.ZONE) return [...controls, this.#zonePicker(destination[DestinationKey.ZONE], DestinationKey.ZONE, (zone) => update({ [DestinationKey.ZONE]: zone }))];
     if (placement === PlacementMode.ON_TOP_OF) {
       const supports = state.supportChoices(identifier);
@@ -926,6 +954,7 @@ export class StepsView {
    */
   dispose() {
     this.#paletteEntries.dispose();
+    this.#cards.dispose();
     this.#shown.dispose();
     this.#frame.dispose();
   }
