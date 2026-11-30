@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from dataclasses import dataclass, field, replace
 from time import monotonic
@@ -60,8 +61,36 @@ Milliseconds the browser waits before it connects again to a stream that dropped
 
 TopicReader = Callable[[], Any]
 """
-Reads a topic's value: a protocol value, or a JSON-serializable value.
+Reads a topic's value: a protocol value, a JSON-serializable value, or
+:class:`JsonText`.
 """
+
+LINE_BREAK = re.compile(rb"\r\n|\r|\n")
+"""
+What ends a line of an event's data.
+"""
+
+
+@dataclass(frozen=True)
+class JsonText:
+    """
+    A value someone else wrote as JSON, such as a live publisher's answer, sent as it
+    is: the viewer neither reads nor checks it, so a malformed one reaches the page,
+    which says so, and stops no reader.
+    """
+
+    text: bytes
+    """
+    The JSON text.
+    """
+
+
+def encoded(value: Any) -> bytes:
+    """
+    :param value: A topic's value.
+    :return: The value as the stream sends it.
+    """
+    return value.text if isinstance(value, JsonText) else json_body(value)
 
 # %% topics
 
@@ -374,7 +403,7 @@ class UpdateHub:
                         feed.reader = None
                         feed.data = None
                         break
-                data = json_body(topic.read())
+                data = encoded(topic.read())
                 now = monotonic()
                 with self.condition:
                     changed = data != feed.data
@@ -430,10 +459,12 @@ class UpdateHub:
 def event_text(name: str, data: bytes) -> bytes:
     """
     :param name: The event's name.
-    :param data: Its data, one line of JSON.
+    :param data: Its data, JSON; each of its lines is a data line, which the browser
+        joins again.
     :return: The event as the stream writes it.
     """
-    return b"event: " + name.encode("utf-8") + b"\ndata: " + data + b"\n\n"
+    lines = b"".join(b"data: " + line + b"\n" for line in LINE_BREAK.split(data))
+    return b"event: " + name.encode("utf-8") + b"\n" + lines + b"\n"
 
 
 HEARTBEAT = b":\n\n"

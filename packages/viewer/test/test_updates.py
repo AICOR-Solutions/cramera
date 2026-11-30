@@ -25,6 +25,7 @@ from cramera.live_relay import LIVE_TOPICS, LiveRelay
 from cramera.plugins import ViewerPlugin
 from cramera.updates import (
     REST_AFTER,
+    JsonText,
     Topic,
     UpdateHub,
     UpdateSignal,
@@ -443,12 +444,53 @@ def test_each_read_the_scene_page_follows_is_a_live_topic():
     assert f"{TopicPrefix.LIVE}{LiveRoute.STATE}" == "live/state"
 
 
+def live_topic(relay: LiveRelay, route: LiveRoute) -> Topic:
+    """
+    :return: The relay's topic of the route.
+    """
+    return {topic.name: topic for topic in relay.topics()}[f"{TopicPrefix.LIVE}{route}"]
+
+
 def test_a_live_topic_follows_the_publisher(publisher):
     relay = LiveRelay(port=publisher.bound_port())
-    state = {
-        topic.name: topic for topic in relay.topics()
-    }[f"{TopicPrefix.LIVE}{LiveRoute.STATE}"]
-    assert state.read()["route"] == LiveRoute.STATE
+    state = live_topic(relay, LiveRoute.STATE).read()
+    assert json.loads(state.text)["route"] == LiveRoute.STATE
+
+
+def test_a_publishers_answer_is_passed_on_as_it_is_so_a_malformed_one_stops_no_reader():
+    router = Router()
+    router.add(
+        ExactRoute(
+            HttpMethod.GET,
+            LiveRoute.STATE,
+            lambda request: Response(body=b'{"broken": \n', media_type=MediaType.JSON),
+        )
+    )
+    with HttpServer(RequestAnswerer(router=router, policy=OriginPolicy())) as server:
+        state = live_topic(LiveRelay(port=server.bound_port()), LiveRoute.STATE)
+        assert state.read() == JsonText(b'{"broken": \n')
+    # each line of a value is a line of the event's data, which the browser joins
+    assert event_text("live/state", b'{"a":\n1}') == b'event: live/state\ndata: {"a":\ndata: 1}\n\n'
+
+
+def test_the_query_steps_are_read_whole_only_when_their_revision_changed():
+    asked = []
+    whole = {"revision": 3, "unchanged": False, "steps": [{"query": "x"}]}
+
+    def query_steps(request: Request) -> Response:
+        asked.append(request.query)
+        if request.parameters().get("revision") == ["3"]:
+            return Response.of_json({"revision": 3, "unchanged": True})
+        return Response.of_json(whole)
+
+    router = Router()
+    router.add(ExactRoute(HttpMethod.GET, LiveRoute.QUERY_STEPS, query_steps))
+    with HttpServer(RequestAnswerer(router=router, policy=OriginPolicy())) as server:
+        steps = live_topic(LiveRelay(port=server.bound_port()), LiveRoute.QUERY_STEPS)
+        first, second = steps.read(), steps.read()
+    assert asked == ["", "revision=3"]
+    assert json.loads(first.text) == whole
+    assert second == first
 
 
 def test_a_live_topic_is_null_while_no_publisher_answers(closed_port):

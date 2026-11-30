@@ -13,7 +13,7 @@ runs.
 
 from __future__ import annotations
 
-import json
+import re
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -28,7 +28,7 @@ from cramera.exceptions import LivePublisherUnreachable, UnknownLiveRead
 from cramera.http.addresses import url_of
 from cramera.http.messages import Header, HttpMethod, MediaType, Request, Response
 from cramera.http.routing import ExactRoute, PrefixRoute, Route
-from cramera.updates import Topic, UpdateSignal
+from cramera.updates import JsonText, Topic, UpdateSignal
 from cramera_protocol.live import LIVE_HOST, LIVE_PORT, LiveRoute
 from cramera_protocol.live_messages import LiveParameter
 from cramera_protocol.viewer import TopicPrefix, ViewerRoute
@@ -128,6 +128,22 @@ TOPIC_TIMEOUT = 5.0
 """
 Seconds to wait for the publisher's answer to a read of a followed topic, so a publisher
 that hangs holds the topic back only that long.
+"""
+
+UNCHANGED_STEPS = re.compile(rb'"unchanged"\s*:\s*true')
+"""
+How the publisher says that the query steps' revision named is the newest.
+"""
+
+STEPS_REVISION = re.compile(rb'"revision"\s*:\s*(\d+)')
+"""
+Where the query steps name their revision.
+"""
+
+UNCHANGED_LIMIT = 256
+"""
+The most bytes an answer that the query steps are unchanged takes: it names only
+their revision.
 """
 
 MEDIA_TYPES: Mapping[str, MediaType] = {
@@ -304,10 +320,15 @@ class LiveRelay:
             rest together.
         """
         signal = UpdateSignal()
+        steps = QueryStepsReads(relay=self)
         return [
             Topic(
                 name=f"{TopicPrefix.LIVE}{route}",
-                read=partial(self.observe, route),
+                read=(
+                    steps.read
+                    if route is LiveRoute.QUERY_STEPS
+                    else partial(self.observe, route)
+                ),
                 interval=interval,
                 resting_interval=resting_interval,
                 signal=signal,
@@ -315,17 +336,68 @@ class LiveRelay:
             for route, (interval, resting_interval) in LIVE_TOPICS.items()
         ]
 
-    def observe(self, route: LiveRoute) -> Any:
+    def observe(self, target: str) -> Optional[JsonText]:
         """
-        :param route: A read of :data:`LIVE_TOPICS`.
-        :return: The publisher's answer to it, or None while no live publisher answers
-            it.
+        :param target: A read of :data:`LIVE_TOPICS`, with its query.
+        :return: The publisher's answer to it as it gave it, which the page reads, or
+            None while no live publisher answers it with JSON.
         """
-        answer = self.exchange(HttpMethod.GET, route, timeout=TOPIC_TIMEOUT).response
+        answer = self.exchange(HttpMethod.GET, target, timeout=TOPIC_TIMEOUT).response
         if (
             answer is None
             or answer.status is not HTTPStatus.OK
             or answer.media_type is not MediaType.JSON
         ):
             return None
-        return json.loads(answer.body)
+        return JsonText(answer.body)
+
+
+@dataclass
+class QueryStepsReads:
+    """
+    Reads the publisher's query steps naming the revision read last, as the scene page
+    did, so steps that did not change are not sent whole four times a second. The
+    revision is found in the answer's text, not by reading it, so a malformed answer
+    is read whole each time and stops nothing.
+    """
+
+    relay: LiveRelay
+    """
+    Reads the publisher.
+    """
+
+    revision: Optional[bytes] = None
+    """
+    The revision of :attr:`whole`, or None.
+    """
+
+    whole: Optional[JsonText] = None
+    """
+    The steps read whole last, or None.
+    """
+
+    def read(self) -> Optional[JsonText]:
+        """
+        :return: The newest query steps, whole; None while no publisher answers.
+        """
+        target = (
+            LiveRoute.QUERY_STEPS
+            if self.revision is None
+            else f"{LiveRoute.QUERY_STEPS}?"
+            f"{urlencode({LiveParameter.REVISION: self.revision.decode('ascii')})}"
+        )
+        answer = self.relay.observe(target)
+        if answer is None:
+            # another publisher may number its steps anew
+            self.revision = None
+            self.whole = None
+            return None
+        unchanged = len(answer.text) <= UNCHANGED_LIMIT and UNCHANGED_STEPS.search(
+            answer.text
+        )
+        if unchanged and self.whole is not None:
+            return self.whole
+        found = STEPS_REVISION.search(answer.text)
+        self.revision = None if found is None else found.group(1)
+        self.whole = answer
+        return answer
