@@ -60,6 +60,7 @@ export const PlanAction = Object.freeze({
   CLOSE_OBJECTS: 'close-objects',
   SELECT_OBJECT: 'select-object',
   REMOVE_OBJECT: 'remove-object',
+  TURN_OBJECT: 'turn-object',
   CONSTRAINT_TEXT: 'constraint-text',
   ADD_CONSTRAINT: 'add-constraint',
   REMOVE_CONSTRAINT: 'remove-constraint',

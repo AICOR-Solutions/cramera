@@ -7,7 +7,9 @@
  *
  * A free-place marker slides over the surface below it and turns about the vertical
  * only; while it is dragged, the page tells whether an arm may reach it, which tints it
- * green or red.
+ * green or red. Once the page asks for it, a dragged object rests on the surface under
+ * the pointer: the environment's furniture and floor, the robot's table or another
+ * object; otherwise it slides over the horizontal plane through it.
  */
 
 import * as THREE from 'three';
@@ -23,6 +25,7 @@ import { SceneView } from '../../../scene/scene-view.js';
 import { applyLayout } from './environment-layout.js';
 import { PlanPose } from './poses.js';
 import { SceneAxes } from './scene-axes.js';
+import { Footprint, ObjectGrip, STEP_UP, Surfaces } from './surface-place.js';
 
 /**
  * What a marker stands for.
@@ -176,6 +179,12 @@ const STALE_OPACITY = 0.35;
 const UNSEEN_OPACITY = 0.55;
 
 /**
+ * How opaque the picked object is drawn through what hides it, such as furniture it
+ * sinks into, so it can be found and dragged out.
+ */
+const XRAY_OPACITY = 0.45;
+
+/**
  * Segments of the round markers.
  */
 const SEGMENTS = 32;
@@ -223,6 +232,17 @@ export const PressTarget = Object.freeze({ HANDLE: 'handle', MARKER: 'marker', C
 export function pressTarget(onHandle, marker) {
   if (onHandle) return PressTarget.HANDLE;
   return marker === null ? PressTarget.CAMERA : PressTarget.MARKER;
+}
+
+/**
+ * @param {Array<Selection>} hits The markers under the pointer, nearest first.
+ * @param {Selection|null} picked The picked marker, or null.
+ * @returns {Selection|null} The marker a press grabs: the picked one wherever it lies
+ *   along the pointer, else the nearest object or target, else the nearest robot, so
+ *   that a robot's arm in front of an object does not hide the object; null for none.
+ */
+export function preferredMarker(hits, picked) {
+  return hits.find((hit) => hit.equals(picked)) ?? hits.find((hit) => hit.kind !== MarkerKind.ROBOT) ?? hits[0] ?? null;
 }
 
 /**
@@ -274,9 +294,18 @@ export class MarkerDrag {
    *   pointer has not left the distance of a click yet.
    */
   follow(point, pointer) {
-    this.#moved ||= Math.hypot(pointer.x - this.#press.x, pointer.y - this.#press.y) > CLICK_DISTANCE;
-    if (!this.#moved) return null;
+    if (!this.leftClick(pointer)) return null;
     return [point[0] + this.#offset[0], point[1] + this.#offset[1]];
+  }
+
+  /**
+   * @param {{x: number, y: number}} pointer Where the pointer is, in pixels.
+   * @returns {boolean} Whether the pointer left the distance of a click since the
+   *   press, now or before.
+   */
+  leftClick(pointer) {
+    this.#moved ||= Math.hypot(pointer.x - this.#press.x, pointer.y - this.#press.y) > CLICK_DISTANCE;
+    return this.#moved;
   }
 
   /**
@@ -689,10 +718,36 @@ export class PlanScene {
 
   /**
    * The marker pressed and dragged right now, with the height of the plane it moves
-   * in, or null.
-   * @type {{drag: MarkerDrag, height: number}|null}
+   * in, or, for an object, its grip on the surfaces it rests on; null while none is.
+   * @type {{drag: MarkerDrag, height: number, grip: (ObjectGrip|null)}|null}
    */
   #drag = null;
+
+  /**
+   * Whether a dragged object rests on the surface under the pointer, rather than
+   * sliding over the horizontal plane through it.
+   * @type {boolean}
+   */
+  #onSurfaces = false;
+
+  /**
+   * The tops the page says hold objects besides the shown meshes, such as the robot's
+   * own table, as meshes that are not drawn.
+   * @type {Array<THREE.Mesh>}
+   */
+  #supports = [];
+
+  /**
+   * Settles once the environment shown last is loaded or failed.
+   * @type {Promise<void>}
+   */
+  #environmentShown = Promise.resolve();
+
+  /**
+   * The see-through copy of the picked object drawn over everything, or null.
+   * @type {THREE.Group|null}
+   */
+  #xray = null;
 
   /**
    * The canvas listeners, to remove them again.
@@ -748,7 +803,17 @@ export class PlanScene {
    * @param {Object|null=} layout The bundle's `EnvironmentLayout`, or null.
    * @returns {Promise<void>} Settles once the environment is shown or failed.
    */
-  async showEnvironment(name, layout = null) {
+  showEnvironment(name, layout = null) {
+    this.#environmentShown = this.#showEnvironment(name, layout);
+    return this.#environmentShown;
+  }
+
+  /**
+   * @param {string|null} name The bundle's name, or null.
+   * @param {Object|null} layout The bundle's `EnvironmentLayout`, or null.
+   * @returns {Promise<void>} Settles once the environment is shown or failed.
+   */
+  async #showEnvironment(name, layout) {
     this.#loading?.abort();
     this.#environment?.dispose();
     this.#environment = null;
@@ -860,6 +925,9 @@ export class PlanScene {
   select(selection) {
     this.#selection = selection;
     const marker = selection && this.#byKey.get(selection.key);
+    if (marker && selection.kind === MarkerKind.OBJECT && !marker.userData.ghost) {
+      if (this.#xray?.userData.marker !== marker) this.#showXray(marker);
+    } else this.#hideXray();
     if (!marker || this.#fixed.has(selection.key)) {
       this.#handles.detach();
       this.#view.requestRender();
@@ -1115,12 +1183,16 @@ export class PlanScene {
     const group = new THREE.Group();
     const placeholder = new THREE.Mesh(new THREE.BoxGeometry(MarkerSize.PLACEHOLDER, MarkerSize.PLACEHOLDER, MarkerSize.PLACEHOLDER), paint.material);
     group.add(placeholder);
+    group.userData.ghost = ghost;
+    group.userData.footprint = Footprint.of(placeholder.clone());
     this.#mesh(model)
       .then((mesh) => {
         const copy = mesh.clone();
         paint.paint(copy);
         group.remove(placeholder);
         group.add(copy);
+        group.userData.footprint = Footprint.of(mesh);
+        if (this.#xray?.userData.marker === group) this.#showXray(group);
         // the loaded meshes take the fading the placeholder had
         group.userData.faded = false;
         PlanScene.#fade(group);
@@ -1139,11 +1211,75 @@ export class PlanScene {
    */
   modelExtent(model) {
     return this.#mesh(model).then((mesh) => {
-      const box = new THREE.Box3().setFromObject(mesh);
-      if (box.isEmpty()) return { bottom: 0, radius: 0 };
-      const reach = (low, high) => Math.max(Math.abs(low), Math.abs(high));
-      return { bottom: Math.max(-box.min.z, 0), radius: Math.hypot(reach(box.min.x, box.max.x), reach(box.min.y, box.max.y)) };
+      const footprint = Footprint.of(mesh);
+      return { bottom: footprint.bottom, radius: footprint.radius };
     });
+  }
+
+  /**
+   * Let a dragged object rest on the surface under the pointer from now on: the shown
+   * environment, the tops named by {@link setSupports} and the other objects.
+   */
+  restOnSurfaces() {
+    this.#onSurfaces = true;
+  }
+
+  /**
+   * @param {Array<{corners: Array<Array<number>>}>} supports The tops that hold objects
+   *   besides the shown meshes, such as the robot's own table: each one's corners in
+   *   world coordinates, in order around it.
+   */
+  setSupports(supports) {
+    this.#supports = supports.map(({ corners }) => {
+      const [a, b, c, d] = corners.map((corner) => new THREE.Vector3(...corner));
+      const top = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([a, b, c, a, c, d]), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      top.geometry.computeVertexNormals();
+      top.updateMatrixWorld(true);
+      return top;
+    });
+  }
+
+  /**
+   * @param {Array<number>} robotPose Where the robot stands.
+   * @param {string} model The new object's model.
+   * @param {Array<{position: Array<number>, radius: number}>} taken The plan's objects.
+   * @param {function(Array<number>): (boolean|null)} reaches Whether an arm may reach
+   *   a pose.
+   * @returns {Promise<Array<number>|null>} A pose for a new object of the model resting
+   *   on a free spot of a surface ahead of the robot, once the environment is shown
+   *   (see `Surfaces.freeSpot`); null when there is none.
+   */
+  async freeSpot(robotPose, model, taken, reaches) {
+    await this.#environmentShown;
+    const footprint = Footprint.of(await this.#mesh(model));
+    return this.#surfaces(null).freeSpot(robotPose, footprint, taken, reaches);
+  }
+
+  /**
+   * @param {Selection} selection An object's marker.
+   * @param {Array<number>} pose A pose for it, such as it turned where it stands.
+   * @returns {Array<number>} The pose resting on what holds it there, so a turned long
+   *   object does not sink into it; the pose itself without its marker.
+   */
+  rested(selection, pose) {
+    const marker = this.#byKey.get(selection.key);
+    const footprint = marker?.userData.footprint;
+    if (!footprint) return pose;
+    const [x, y, z] = PlanPose.position(pose);
+    const height = this.#surfaces(marker).rest(x, y, PlanPose.yaw(pose), footprint, z - footprint.bottom + STEP_UP);
+    return PlanPose.moved(pose, [x, y, PlanPose.rounded(height)]);
+  }
+
+  /**
+   * @param {THREE.Object3D|null} left The marker left out, as the one dragged, or null.
+   * @returns {Surfaces} What an object rests on: the shown environment, the tops the
+   *   page named and the plan's objects, but put-down targets.
+   */
+  #surfaces(left) {
+    const shown = this.#environment ? [...this.#environment.models.environmentModels(), this.#environment.objects.group] : [];
+    const objects = [...this.#byKey.values()].filter((marker) => marker !== left && marker.userData[SELECTION_DATA].kind === MarkerKind.OBJECT && !marker.userData.ghost);
+    this.#view.scene.updateMatrixWorld(true);
+    return new Surfaces([...shown, ...this.#supports, ...objects]);
   }
 
   /**
@@ -1179,6 +1315,41 @@ export class PlanScene {
   #showFloor() {
     this.#lighting.showStudio(this.#view.renderer, this.#view.scene, FLOOR_REGION);
     this.#view.frame(FLOOR_REGION);
+  }
+
+  /**
+   * Draw the picked object once more over everything, see-through, so it shows where
+   * furniture or the robot hides it.
+   * @param {THREE.Object3D} marker The picked object's marker.
+   */
+  #showXray(marker) {
+    this.#hideXray();
+    const xray = new THREE.Group();
+    xray.userData.marker = marker;
+    const material = new THREE.MeshBasicMaterial({ color: MarkerColor.SELECTION, transparent: true, opacity: XRAY_OPACITY, depthTest: false, depthWrite: false });
+    marker.updateMatrixWorld(true);
+    marker.traverse((child) => {
+      if (!child.isMesh) return;
+      const copy = new THREE.Mesh(child.geometry, material);
+      copy.matrixAutoUpdate = false;
+      copy.matrix.copy(marker.matrixWorld.clone().invert().multiply(child.matrixWorld));
+      copy.renderOrder = 2;
+      xray.add(copy);
+    });
+    marker.add(xray);
+    this.#xray = xray;
+    this.#view.requestRender();
+  }
+
+  /**
+   * Stop drawing the picked object over everything.
+   */
+  #hideXray() {
+    if (!this.#xray) return;
+    this.#xray.children[0]?.material.dispose();
+    this.#xray.removeFromParent();
+    this.#xray = null;
+    this.#view.requestRender();
   }
 
   // %% handles
@@ -1341,9 +1512,16 @@ export class PlanScene {
     const marker = this.#byKey.get(selection.key);
     if (!marker || this.#fixed.has(selection.key)) return;
     const height = marker.position.z;
+    const pointer = { x: event.clientX, y: event.clientY };
+    if (this.#onSurfaces && selection.kind === MarkerKind.OBJECT && !marker.userData.slides) {
+      const grip = new ObjectGrip(marker.position.toArray(), this.#ray(event).ray, this.#surfaces(marker));
+      this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], [marker.position.x, marker.position.y], pointer), height, grip };
+      this.#view.controls.enabled = false;
+      return;
+    }
     const grip = this.#planePoint(event, height);
     if (!grip) return;
-    this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], grip, { x: event.clientX, y: event.clientY }), height };
+    this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], grip, pointer), height, grip: null };
     this.#view.controls.enabled = false;
   }
 
@@ -1354,6 +1532,10 @@ export class PlanScene {
    */
   #dragTo(event) {
     if (!this.#drag) return;
+    if (this.#drag.grip) {
+      this.#dragObject(event);
+      return;
+    }
     const point = this.#planePoint(event, this.#drag.height);
     const position = point && this.#drag.drag.follow(point, { x: event.clientX, y: event.clientY });
     const marker = this.#byKey.get(this.#drag.drag.selection.key);
@@ -1361,6 +1543,24 @@ export class PlanScene {
     marker.position.x = position[0];
     marker.position.y = position[1];
     this.#moved();
+    this.#view.requestRender();
+  }
+
+  /**
+   * Move the pressed object with the pointer, resting on the surface under it; the page
+   * may still say where it rests.
+   * @param {PointerEvent} event The pointer's move.
+   */
+  #dragObject(event) {
+    const { drag, grip } = this.#drag;
+    const marker = this.#byKey.get(drag.selection.key);
+    if (!marker || !drag.leftClick({ x: event.clientX, y: event.clientY })) return;
+    const yaw = new THREE.Euler().setFromQuaternion(marker.quaternion, 'ZYX').z;
+    const position = grip.follow(this.#ray(event).ray, marker.userData.footprint ?? new Footprint(), yaw);
+    if (!position) return;
+    marker.position.set(...position);
+    const answer = this.#listeners.onMove(drag.selection, [...marker.position.toArray(), ...marker.quaternion.toArray()]);
+    if (answer) this.#pose(marker, answer.pose);
     this.#view.requestRender();
   }
 
@@ -1389,13 +1589,19 @@ export class PlanScene {
 
   /**
    * @param {PointerEvent} event A pointer event over the canvas.
-   * @returns {Selection|null} The marker under the pointer, or null.
+   * @returns {Selection|null} The marker under the pointer a press grabs (see
+   *   {@link preferredMarker}), or null.
    */
   #markerAt(event) {
-    const hit = this.#ray(event).intersectObjects([...this.#byKey.values()], true)[0];
-    let current = hit?.object ?? null;
-    while (current && current.userData[SELECTION_DATA] === undefined) current = current.parent;
-    return current ? current.userData[SELECTION_DATA] : null;
+    const hits = this.#ray(event)
+      .intersectObjects([...this.#byKey.values()], true)
+      .map((hit) => {
+        let current = hit.object;
+        while (current && current.userData[SELECTION_DATA] === undefined) current = current.parent;
+        return current ? current.userData[SELECTION_DATA] : null;
+      })
+      .filter(Boolean);
+    return preferredMarker(hits, this.#selection);
   }
 
   /**

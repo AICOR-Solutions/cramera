@@ -215,6 +215,8 @@ details.more-options summary { cursor: pointer; font-size: 12px; color: var(--te
 .object.selected { border-color: var(--accent); }
 .object-head { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .object-head button:first-child { font-weight: 600; }
+.object .hint { margin: 6px 0 4px; font-size: 12px; color: var(--text-muted); }
+.object .button-row button { font-size: 12px; padding: 3px 8px; }
 .last-seen { display: block; margin-top: 4px; font-size: 11px; color: var(--text-muted); }
 .sync-confirm { margin-top: 6px; padding: 8px; border: 1px solid var(--warning); border-radius: 8px; background: var(--surface-sunken); font-size: 12px; color: var(--text); }
 .sync-confirm[hidden] { display: none; }

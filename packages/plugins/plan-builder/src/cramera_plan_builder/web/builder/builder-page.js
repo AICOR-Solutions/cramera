@@ -64,6 +64,8 @@ import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { layoutOf } from './environment-layout.js';
 import { DomEvent, Elements, PlanAction, showText } from './elements.js';
 import { FreePlace } from './free-place.js';
+import { turnedBy } from './surface-place.js';
+import { TurnKey } from '../furniture-arranger.js';
 import { GoalEditorChooser } from './goal-chooser.js';
 import { GoalMode, GoalModeText, stepCount } from './goal-mode.js';
 import { LiveNames } from './live-client.js';
@@ -1011,6 +1013,7 @@ export class BuilderPage {
     if (this.#environment.window) {
       this.#elements.listen(this.#environment.window, DomEvent.BEFORE_UNLOAD, (event) => this.#beforeLeaving(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
+      this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#turnKey(event));
     }
     this.#schedulePolls();
     this.#following = this.#environment.timer.repeat(() => this.#follow(), PollInterval.STATE);
@@ -1192,6 +1195,22 @@ export class BuilderPage {
     if (travel === null || editsText(event.target)) return;
     event.preventDefault();
     this.#travel(travel);
+  }
+
+  /**
+   * Turn the picked object about the vertical on Q (counter-clockwise) or E, as
+   * furniture turns on Scene, except while a field or a list has the keyboard.
+   * @param {KeyboardEvent} event The key pressed.
+   */
+  #turnKey(event) {
+    if (event.ctrlKey || event.metaKey || event.altKey || editsText(event.target) || event.target?.tagName === 'SELECT') return;
+    const selection = this.#selection();
+    if (selection?.kind !== MarkerKind.OBJECT) return;
+    const key = event.key?.toLowerCase();
+    const steps = key === TurnKey.LEFT ? 1 : key === TurnKey.RIGHT ? -1 : 0;
+    if (steps === 0) return;
+    event.preventDefault();
+    this.turnObject(selection.identifier, steps);
   }
 
   /**
@@ -2358,7 +2377,7 @@ export class BuilderPage {
       this.edit(() => this.state.setTarget(selection.identifier, selection.field, pose));
       return;
     }
-    this.placeObject(selection.identifier, pose);
+    this.placeObject(selection.identifier, this.#rested(selection, pose));
   }
 
   /**
@@ -2502,6 +2521,45 @@ export class BuilderPage {
     }
     this.#applySync(pending.result);
     this.#announce(Tone.SUCCESS, SyncText.applied(pending.result));
+  }
+
+  /**
+   * Turn an object about the vertical where it stands, resting on what holds it there.
+   * @param {string} identifier The object's identity.
+   * @param {number} steps How many turn steps, positive counter-clockwise seen from
+   *   above.
+   */
+  turnObject(identifier, steps) {
+    const turned = turnedBy(this.state.object(identifier)[PlannedObjectKey.POSE], steps);
+    this.placeObject(identifier, this.#rested(new Selection(MarkerKind.OBJECT, identifier), turned));
+  }
+
+  /**
+   * @param {Selection} selection An object's marker.
+   * @param {Array<number>} pose A pose for the object.
+   * @returns {Array<number>} The pose resting on what holds the object there, as the 3D
+   *   view finds it; the pose itself without a 3D view.
+   */
+  #rested(selection, pose) {
+    return this.#scene ? this.#scene.rested(selection, pose) : pose;
+  }
+
+  /**
+   * @param {string} model An object model's identifier.
+   * @param {Array<{position: Array<number>, radius: number}>} taken The plan's objects.
+   * @returns {Promise<Array<number>|null>} A pose for a new object of the model on a
+   *   free spot of a surface ahead of the edited robot, as the 3D view finds it; null
+   *   without a 3D view, without such a spot, or when the model does not load, which
+   *   the console is told.
+   */
+  surfaceSpot(model, taken) {
+    if (!this.#scene) return Promise.resolve(null);
+    const robotPose = this.state.activeRobot()?.[PlannedRobotKey.POSE] ?? PlanPose.of(0, 0, 0, 0);
+    const place = this.freePlace();
+    return this.#scene.freeSpot(robotPose, model, taken, (pose) => place.reaches(pose)).catch((error) => {
+      console.warn(`No free spot on a surface was found for ${model}; it is put ahead of the robot:`, error);
+      return null;
+    });
   }
 
   /**
@@ -2747,6 +2805,8 @@ export class BuilderPage {
    */
   #showScene() {
     if (!this.#scene) return;
+    // the robot's own table holds dragged objects, as the environment's furniture does
+    this.#scene.setSupports(this.freePlace().supports());
     if (this.#goalMode && this.#showGoalScene()) return;
     const environment = this.state.field(PlanKey.ENVIRONMENT) || null;
     if (environment !== this.#shownEnvironment) {
@@ -3157,6 +3217,8 @@ export class BuilderPage {
           },
         ),
       );
+      // an object is put down by dragging it onto a table, a shelf or another object
+      this.#scene.restOnSurfaces();
     } else {
       stage.append(elements.create('p', 'empty', 'This browser cannot show the 3D view; the plan can still be composed.'));
     }

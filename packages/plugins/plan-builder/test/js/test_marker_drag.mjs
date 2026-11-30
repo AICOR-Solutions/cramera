@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MarkerDrag, MarkerKind, PressTarget, Selection, pressTarget } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
+import { MarkerDrag, MarkerKind, PressTarget, Selection, preferredMarker, pressTarget } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
 
 const target = new Selection(MarkerKind.TARGET, 'step-1', 'target_location');
 
@@ -40,4 +40,24 @@ test('a marker once dragged follows the pointer back near where it was pressed',
   const drag = new MarkerDrag(target, [1, 2], [1, 2], { x: 100, y: 100 });
   drag.follow([2, 2], { x: 150, y: 100 });
   assert.deepEqual(drag.follow([1.01, 2], { x: 101, y: 100 }), [1.01, 2]);
+});
+
+// %% what a press grabs among the markers under the pointer
+
+const robot = new Selection(MarkerKind.ROBOT, 'robot_1');
+const cube = new Selection(MarkerKind.OBJECT, 'cube');
+const milk = new Selection(MarkerKind.OBJECT, 'milk');
+
+test('an object behind the robot\'s arm is grabbed, not the robot', () => {
+  assert.equal(preferredMarker([robot, cube], null), cube);
+});
+
+test('the picked marker is grabbed wherever it lies under the pointer', () => {
+  assert.equal(preferredMarker([robot, milk, cube], cube), cube);
+  assert.equal(preferredMarker([robot, cube], robot), robot);
+});
+
+test('the robot is grabbed where nothing else is, and nothing beside every marker', () => {
+  assert.equal(preferredMarker([robot], cube), robot);
+  assert.equal(preferredMarker([], cube), null);
 });

@@ -96,3 +96,14 @@ test('the free spot moves with the robot, and is not known without its table', (
   assert.equal(new FreePlace(null, AT_ORIGIN).freeSpot([]), null);
   assert.equal(new FreePlace({ ...TRACY_REACH, table: null }, AT_ORIGIN).freeSpot([]), null);
 });
+
+// %% the table's top as a support
+
+test('the table\'s top holds objects at its height, with the robot', () => {
+  const [top] = new FreePlace(TRACY_REACH, PlanPose.of(1, 0, 0, 0)).supports();
+  assert.equal(top.corners.length, 4);
+  close(top.corners[0], [1, -0.8, 0.88]);
+  close(top.corners[2], [2.18, 0.8, 0.88]);
+  assert.deepEqual(new FreePlace(null, AT_ORIGIN).supports(), []);
+  assert.deepEqual(new FreePlace({ ...TRACY_REACH, table: null }, AT_ORIGIN).supports(), []);
+});

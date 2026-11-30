@@ -60,8 +60,13 @@ cramera
   repository; only this machine may write it). The picked model is added resting on
   the edited robot's table, at the free spot nearest the middle 0.7 m ahead of the
   robot that an arm may reach, clear of the plan's objects by their size as the 3D
-  view measures it, and is selected; without a known table it lands ahead of the
-  robot as before. Undo takes it back.
+  view measures it, and is selected. A robot without a table of its own, such as a
+  mobile one, gets the free spot the 3D view finds on a surface of the environment
+  nearest 0.7 m ahead of it: a raised one, such as a table, holding the whole object
+  with room above it and not out of reach, else the floor in the open. Rays cast at
+  the shown meshes find these surfaces, scanned and moved furniture included
+  (`surface-place.js`), so a new object never lands inside furniture or the floor.
+  Undo takes it back.
 - **CRAM** is reached through `cramera-bridge` only (the `bridge` extra); the plugin
   imports nothing of the CRAM workspace. `cramera_bridge.plans.workspace` hands the
   catalog over as the protocol's `RobotModel`, `ObjectModel` and `ActionCatalog`
@@ -104,10 +109,17 @@ cramera
   whose origin is the environment's: x, y and z in metres, and the heading as
   "rotation (°)" around the vertical axis, 0° facing along the world's x axis. Each
   input says so as its tooltip.
-- **The 3D view.** Pressing on a robot, object or target and dragging moves it over
-  the horizontal plane through it, picked before or not; a click picks it and puts
-  the handles on it, which move it (an object also in height) or turn it ("Turn"). Pressing beside
-  every marker turns the camera. A label in its top left corner says what it shows:
+- **The 3D view.** Pressing on a robot, object or target and dragging moves it,
+  picked before or not; a click picks it and puts the handle on it, which turns it.
+  A dragged object rests on the surface under the pointer: a table, a shelf, the
+  floor, the robot's own table or the top of another object; pointing at a side
+  puts it on what is in front of that side. It never sinks into what is below it, so
+  its height needs no typing, and an object stuck inside furniture is dragged out the
+  same way. A robot, a target or a free-place marker moves over the horizontal plane
+  through it. A press on an object hidden by a robot's arm grabs the object; the
+  picked object is drawn see-through over everything that hides it, and its entry
+  says how to place it, with Turn buttons, as the Q and E keys turn it by 15° where
+  it stands. Pressing beside every marker turns the camera. A label in its top left corner says what it shows:
   "Plan (not running)" (adding that the robot stands as the real robot does while
   the plan builder mirrors its posture), "Simulation (live)", "Simulation (live
   scene)" for a staged scene, or "Real robot (live)" during a run on the real robot.

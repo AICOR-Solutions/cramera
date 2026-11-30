@@ -69,6 +69,8 @@ import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } f
 import { LEGEND, MarkerKind, Selection } from '../../src/cramera_plan_builder/web/builder/plan-scene.js';
 import { PlanPose } from '../../src/cramera_plan_builder/web/builder/poses.js';
 import { OBJECT_GAP } from '../../src/cramera_plan_builder/web/builder/free-place.js';
+import { TURN_STEP } from '../../src/cramera_plan_builder/web/builder/surface-place.js';
+import { PlaceText } from '../../src/cramera_plan_builder/web/builder/objects-view.js';
 import { EMPTY_FOLDER, EnvironmentNote, REAL_ROBOT_POSE, RobotTag, RobotsNote, UrdfButtonTitle } from '../../src/cramera_plan_builder/web/builder/robots-view.js';
 import { END_DROP_HINT, NOT_SET, REASON_TEXTS, STEP_PALETTE_SIZE, noAnnotation, stepParameters } from '../../src/cramera_plan_builder/web/builder/steps-view.js';
 import { GoalModeText } from '../../src/cramera_plan_builder/web/builder/goal-mode.js';
@@ -157,7 +159,7 @@ class FakeApi {
 
   async reach(model) {
     this.reached.push(model);
-    return structuredClone(TRACY_REACH);
+    return structuredClone(this.reachAnswer ?? TRACY_REACH);
   }
 
   async scan(plan, region) {
@@ -340,6 +342,24 @@ class FakeScene {
 
   async modelExtent(model) {
     return this.extents?.[model] ?? { bottom: 0, radius: 0 };
+  }
+
+  async freeSpot(robotPose, model, taken, reaches) {
+    this.spotsAsked = [...(this.spotsAsked ?? []), { robotPose, model, taken, reaches }];
+    return this.spot ?? null;
+  }
+
+  setSupports(supports) {
+    this.supports = supports;
+  }
+
+  restOnSurfaces() {
+    this.onSurfaces = true;
+  }
+
+  rested(selection, pose) {
+    this.restedFor = selection;
+    return this.rest === undefined ? pose : PlanPose.moved(pose, [...PlanPose.position(pose).slice(0, 2), this.rest]);
   }
 
   setMode(mode) {
@@ -1452,6 +1472,101 @@ test('a new object rests on a free spot of the robot\'s table, apart from the ob
   const height = TRACY_REACH.table.height;
   assert.deepEqual([first[2], second[2]], [PlanPose.rounded(height + 0.025), height]);
   assert.ok(Math.hypot(first[0] - second[0], first[1] - second[1]) >= 0.2 + 0.05 + OBJECT_GAP - 1e-9);
+});
+
+test('a new object at a robot without a table rests on the free spot the 3D view finds ahead of it', async () => {
+  const { root, page, scene } = await openPage('', ({ api }) => (api.reachAnswer = { ...TRACY_REACH, table: null }));
+  await settled();
+  scene().spot = PlanPose.of(1.1, 0.2, 0.775, 0);
+  await pickObject(root, 'milk.stl');
+  const [added] = page.state.objects();
+  assert.deepEqual(added[PlannedObjectKey.POSE], scene().spot);
+  const [asked] = scene().spotsAsked;
+  assert.equal(asked.model, 'milk.stl');
+  assert.deepEqual(asked.robotPose, page.state.activeRobot()[PlannedRobotKey.POSE]);
+  assert.equal(asked.reaches(PlanPose.of(50, 0, 0, 0)), false);
+});
+
+test('a new object goes onto the robot\'s own table without asking the 3D view', async () => {
+  const { root, page, scene } = await openPage();
+  await settled();
+  await pickObject(root, 'milk.stl');
+  assert.equal(PlanPose.position(page.state.objects()[0][PlannedObjectKey.POSE])[2], TRACY_REACH.table.height);
+  assert.equal(scene().spotsAsked, undefined);
+});
+
+test('the robot\'s table holds the objects dragged in the 3D view onto its surfaces', async () => {
+  const { scene } = await openPage();
+  await settled();
+  assert.equal(scene().onSurfaces, true);
+  assert.equal(scene().supports.length, 1);
+  assert.ok(scene().supports[0].corners.every((corner) => corner[2] === TRACY_REACH.table.height));
+});
+
+test('an object dropped in the 3D view rests where the view says it rests', async () => {
+  const { root, page, scene } = await openPage();
+  await settled();
+  await pickObject(root, 'milk.stl');
+  const milk = page.state.objects()[0][PlannedObjectKey.IDENTIFIER];
+  scene().rest = 0.95;
+  scene().listeners.onPlace(new Selection(MarkerKind.OBJECT, milk), PlanPose.of(0.6, 0.1, 0.3, 0));
+  assert.deepEqual(PlanPose.position(page.state.objects()[0][PlannedObjectKey.POSE]), [0.6, 0.1, 0.95]);
+});
+
+/**
+ * @param {Object} window The page's window.
+ * @param {string} key The key pressed.
+ * @param {Object=} target What has the keyboard focus.
+ */
+const pressKey = (window, key, target = null) => window.dispatch(DomEvent.KEY_DOWN, { key, target });
+
+test('Q and E turn the picked object about the vertical by one step, resting it again, and undo', async () => {
+  const { root, page, scene, window } = await openPage();
+  await settled();
+  await pickObject(root, 'milk.stl');
+  const pose = () => page.state.objects()[0][PlannedObjectKey.POSE];
+  const before = PlanPose.yaw(pose());
+  scene().rest = 0.9;
+  pressKey(window, 'q');
+  assert.ok(Math.abs(PlanPose.yaw(pose()) - (before + TURN_STEP)) < 1e-9);
+  assert.equal(PlanPose.position(pose())[2], 0.9);
+  assert.equal(scene().restedFor.identifier, page.state.objects()[0][PlannedObjectKey.IDENTIFIER]);
+  pressKey(window, 'E');
+  pressKey(window, 'e');
+  assert.ok(Math.abs(PlanPose.yaw(pose()) - (before - TURN_STEP)) < 1e-9);
+  byAction(root, PlanAction.UNDO)[0].click();
+  assert.ok(Math.abs(PlanPose.yaw(pose()) - before) < 1e-9);
+});
+
+test('a key typed into a field or with no object picked turns nothing', async () => {
+  const { root, page, scene, window } = await openPage();
+  await settled();
+  await pickObject(root, 'milk.stl');
+  const pose = structuredClone(page.state.objects()[0][PlannedObjectKey.POSE]);
+  pressKey(window, 'q', { tagName: 'INPUT', type: 'text' });
+  pressKey(window, 'q', { tagName: 'INPUT', type: 'number' });
+  assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
+  scene().listeners.onPick(null);
+  pressKey(window, 'e');
+  assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
+});
+
+test('the picked object\'s entry says how to place it and offers both turns', async () => {
+  const { root, page } = await openPage();
+  await settled();
+  await pickObject(root, 'milk.stl');
+  const entry = root.findAll((element) => element.className === 'object selected')[0];
+  assert.ok(entry.findAll((element) => element.textContent === PlaceText.HINT).length === 1);
+  const pose = () => page.state.objects()[0][PlannedObjectKey.POSE];
+  const before = PlanPose.yaw(pose());
+  const turn = (index) => byAction(root.findAll((element) => element.className === 'object selected')[0], PlanAction.TURN_OBJECT)[index];
+  assert.deepEqual([turn(0).textContent, turn(1).textContent], [PlaceText.TURN_LEFT, PlaceText.TURN_RIGHT]);
+  turn(0).click();
+  turn(0).click();
+  turn(1).click();
+  assert.ok(Math.abs(PlanPose.yaw(pose()) - (before + TURN_STEP)) < 1e-9);
+  const others = root.findAll((element) => element.className === 'object');
+  assert.ok(others.every((other) => byAction(other, PlanAction.TURN_OBJECT).length === 0));
 });
 
 test('an empty catalog says it offers no object models', async () => {

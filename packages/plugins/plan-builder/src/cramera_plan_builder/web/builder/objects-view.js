@@ -1,7 +1,8 @@
 /**
  * The plan's free objects: adding copies of object models through the object picker,
- * syncing them with what an attached robot sees, where each starts and when it was last
- * seen, and removing them.
+ * each resting on a free spot of a surface ahead of the robot, syncing them with what an
+ * attached robot sees, where each starts and when it was last seen, turning the picked
+ * one, and removing them.
  */
 
 import { PlanBuilderCatalogKey, PlannedObjectKey } from '../../../protocol.js';
@@ -9,11 +10,21 @@ import { Elements, PlanAction, POSITION_AXES, PoseAxis } from './elements.js';
 import { ObjectPicker } from './object-picker.js';
 import { lastSeenText } from './object-sync.js';
 import { PlanPose } from './poses.js';
+import { TurnKey } from '../furniture-arranger.js';
 
 /**
  * Said in place of the Add object button when the catalog offers no object models.
  */
 export const NO_OBJECT_MODELS = 'The CRAM workspace offers no object models here.';
+
+/**
+ * What the picked object's entry says and labels, in the person's words.
+ */
+export const PlaceText = Object.freeze({
+  HINT: `Drag it in the 3D view onto a table, a shelf or another object. Turn, or the ${TurnKey.LEFT.toUpperCase()} and ${TurnKey.RIGHT.toUpperCase()} keys, turn it.`,
+  TURN_LEFT: '⟲ Turn',
+  TURN_RIGHT: '⟳ Turn',
+});
 
 // %% view
 
@@ -59,9 +70,11 @@ export class ObjectsView {
    * @param {Document} document The page's document.
    * @param {Object} editor The page: `state` (the `PlanState`), `edit(change)`,
    *   `placeObject(identifier, pose)` (moves an object in the plan and, while live, in
-   *   the live world), `select(selection)`, `freePlace()` (the edited robot's
-   *   `FreePlace`) and `objectExtent(model)` (answers a model's `bottom` and
-   *   `radius`, as `PlanScene.modelExtent`).
+   *   the live world), `turnObject(identifier, steps)` (turns an object by turn steps
+   *   where it stands), `select(selection)`, `freePlace()` (the edited robot's
+   *   `FreePlace`), `objectExtent(model)` (answers a model's `bottom` and `radius`, as
+   *   `PlanScene.modelExtent`) and `surfaceSpot(model, taken)` (answers a pose on a
+   *   free spot of a surface ahead of the robot, or null).
    * @param {import('./object-pictures.js').ObjectPictures} pictures The object models'
    *   pictures.
    * @param {{button: HTMLElement|null, confirm: HTMLElement|null}=} sync The page's sync
@@ -131,6 +144,14 @@ export class ObjectsView {
       elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(pose)), PlanAction.POSE, (value) => this.#editor.placeObject(identifier, PlanPose.turned(pose, PlanPose.radians(value)))),
     );
     entry.append(head, row);
+    if (identifier === selected) {
+      const turns = elements.create('div', 'button-row');
+      turns.append(
+        elements.button(PlaceText.TURN_LEFT, PlanAction.TURN_OBJECT, () => this.#editor.turnObject(identifier, 1)),
+        elements.button(PlaceText.TURN_RIGHT, PlanAction.TURN_OBJECT, () => this.#editor.turnObject(identifier, -1)),
+      );
+      entry.append(elements.create('p', 'hint', PlaceText.HINT), turns);
+    }
     const seen = item[PlannedObjectKey.LAST_SEEN];
     if (seen) {
       const note = elements.create('span', 'last-seen', lastSeenText(seen, this.#clock()));
@@ -141,8 +162,9 @@ export class ObjectsView {
   }
 
   /**
-   * Add a copy of a model resting on a free spot of the edited robot's table, or ahead
-   * of the robot while the table is not known, and select it.
+   * Add a copy of a model resting on a free spot of the edited robot's table, else of a
+   * surface ahead of the robot the 3D view finds, such as a table of the environment,
+   * else ahead of the robot, and select it.
    * @param {string} model The picked model's identifier.
    * @returns {Promise<void>} Settles once the object is added.
    */
@@ -151,7 +173,7 @@ export class ObjectsView {
     const [extent, ...extents] = await Promise.all([model, ...state.objects().map((item) => item[PlannedObjectKey.MODEL])].map((each) => this.#editor.objectExtent(each)));
     const taken = state.objects().map((item, index) => ({ position: PlanPose.position(item[PlannedObjectKey.POSE]), radius: extents[index]?.radius ?? 0 }));
     const free = this.#editor.freePlace().freeSpot(taken, extent.radius);
-    const spot = free === null ? null : PlanPose.moved(free, PlanPose.position(free).map((value, axis) => (axis === 2 ? value + extent.bottom : value)));
+    const spot = free === null ? await this.#editor.surfaceSpot(model, taken) : PlanPose.moved(free, PlanPose.position(free).map((value, axis) => (axis === 2 ? value + extent.bottom : value)));
     let added = null;
     this.#editor.edit(() => {
       added = state.addObject(model, spot);

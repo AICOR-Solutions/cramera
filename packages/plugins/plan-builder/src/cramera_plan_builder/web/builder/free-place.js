@@ -181,6 +181,25 @@ export class FreePlace {
   }
 
   /**
+   * @returns {Array<{corners: Array<Array<number>>}>} The top of the robot's table, its
+   *   corners in world coordinates in order around it, which holds the objects put on
+   *   it; none while the robot's reach and table are not known.
+   */
+  supports() {
+    const table = this.#reach?.[RobotReachKey.TABLE];
+    if (!table) return [];
+    const area = table[TableTopKey.AREA];
+    const [minX, maxX, minY, maxY] = [area[RectangleKey.MIN_X], area[RectangleKey.MAX_X], area[RectangleKey.MIN_Y], area[RectangleKey.MAX_Y]];
+    const corners = [
+      [minX, minY],
+      [maxX, minY],
+      [maxX, maxY],
+      [minX, maxY],
+    ].map(([x, y]) => this.#frame.toWorld([x, y, table[TableTopKey.HEIGHT]]));
+    return [{ corners }];
+  }
+
+  /**
    * @param {Array<Object>} zones The robot profile's `Zone`s.
    * @returns {Array<{identifier: string, label: string, corners: Array<Array<number>>}>}
    *   Each zone's corners in world coordinates, in order around it, just above the
