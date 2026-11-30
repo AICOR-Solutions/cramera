@@ -1,7 +1,7 @@
 """
-Checking a move of an environment's body in the twin before the plan builder keeps it:
-the body is stood at its new pose, the objects standing on it moving along, and
-everything it then touches that it did not touch before is named.
+Checking a proposed layout of an environment in the twin before the plan builder keeps
+it: every moved body is stood at its new pose at once, the objects standing on each
+moving along, and everything each then touches that it did not touch before is named.
 
 Run as ``python -m cramera_bridge.plans.arranging <order.json> <answer.json>``, it reads
 an :class:`~cramera_protocol.arrangement.ArrangementOrder` and writes the
@@ -19,8 +19,13 @@ from cramera_bridge.geometry import NumericPose
 from cramera_bridge.plans.demo import PlannedTaskDemo
 from cramera_bridge.plans.order_command import OrderCommand
 from cramera_bridge.scenes.layout import EnvironmentBody
-from cramera_protocol.arrangement import ArrangementCheck, ArrangementOrder
+from cramera_protocol.arrangement import (
+    ArrangementCheck,
+    ArrangementOrder,
+    CheckedBody,
+)
 from cramera_protocol.environment_layout import RigidMotion
+from cramera_protocol.geometry import Pose
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import (
@@ -70,84 +75,109 @@ class ObstacleNames:
 @dataclass(frozen=True, kw_only=True)
 class ArrangementInspection:
     """
-    Checks the move of an order in the twin its demo builds.
+    Checks the layout of an order in the twin its demo builds.
     """
 
     order: ArrangementOrder
     """
-    The twin, the body and its new pose.
+    The twin and every moved body at its new pose.
     """
 
     def check(self) -> ArrangementCheck:
         """
-        :return: Where the bundle places the body, its top there and what it would run
-            into at its new pose.
-        :raises UnknownLayoutBody: When the environment has no body of that name.
-        :raises UnmovableLayoutBody: When the body is not fixed to its parent.
+        :return: For each body of the order, where the bundle places it, its top there
+            and what it runs into once every body of the order stands at its new pose.
+        :raises UnknownLayoutBody: When the environment has no body of a name.
+        :raises UnmovableLayoutBody: When a body is not fixed to its parent.
         """
         demo = PlannedTaskDemo.of_document(self.order.demo, port=0)
         world = demo.build_world()
-        moved = EnvironmentBody.from_name(
-            world=world, bodies=demo.environment.links, name=self.order.body
-        )
-        now = moved.world_pose()
         layout = self.order.demo.environment_layout
-        placed = None if layout is None else layout.placed_body(self.order.body)
-        original = now if placed is None else placed.original
-        moved.place(original)
-        support = moved.support()
-        moved.place(now)
-        touched_before = moved.touched_bodies()
-        carried = self.carry_standing_objects(
-            world=world, moved=moved, objects=demo.bodies
-        )
-        moved.place(self.order.pose)
+        moved = [
+            EnvironmentBody.from_name(
+                world=world, bodies=demo.environment.links, name=body_pose.body
+            )
+            for body_pose in self.order.bodies
+        ]
+        now = [body.world_pose() for body in moved]
+        originals = []
+        supports = []
+        for body, body_pose, pose in zip(moved, self.order.bodies, now):
+            placed = None if layout is None else layout.placed_body(body_pose.body)
+            originals.append(pose if placed is None else placed.original)
+            body.place(originals[-1])
+            supports.append(body.support())
+            body.place(pose)
+        touched_before = [body.touched_bodies() for body in moved]
+        carried = [
+            self.carry_standing_objects(
+                world=world, moved=body, target=body_pose.pose, objects=demo.bodies
+            )
+            for body, body_pose in zip(moved, self.order.bodies)
+        ]
+        for body, body_pose in zip(moved, self.order.bodies):
+            body.place(body_pose.pose)
         names = ObstacleNames(
             objects=demo.bodies,
             robots={robot.identifier for robot in self.order.demo.plan.robots},
         )
-        obstacles = {
-            names.name(body)
-            for body in moved.touched_bodies() - touched_before
-            if body not in carried
-        }
         return ArrangementCheck(
-            body=self.order.body,
-            original=original,
-            support=support,
-            obstacles=sorted(obstacles),
+            bodies=[
+                CheckedBody(
+                    body=body_pose.body,
+                    original=original,
+                    support=support,
+                    obstacles=sorted(
+                        {
+                            names.name(touched)
+                            for touched in body.touched_bodies() - before
+                            if touched not in own_carried
+                        }
+                    ),
+                )
+                for body, body_pose, original, support, before, own_carried in zip(
+                    moved,
+                    self.order.bodies,
+                    originals,
+                    supports,
+                    touched_before,
+                    carried,
+                )
+            ]
         )
 
+    @staticmethod
     def carry_standing_objects(
-        self, *, world: World, moved: EnvironmentBody, objects: dict[str, Body]
+        *, world: World, moved: EnvironmentBody, target: Pose, objects: dict[str, Body]
     ) -> set[Body]:
         """
-        Move every object standing on the body along with the order's move.
+        Move every object standing on the body along with the body's move.
 
         :param world: The twin.
         :param moved: The body about to move, where it stands now.
+        :param target: Where the body is to stand.
         :param objects: The plan's objects' bodies by their identities.
         :return: The bodies of the moved objects, with every body below them.
         """
         support = moved.support()
         if support is None:
             return set()
-        motion = RigidMotion(start=moved.world_pose(), end=self.order.pose)
+        motion = RigidMotion(start=moved.world_pose(), end=target)
         carried: set[Body] = set()
         for body in objects.values():
             pose = NumericPose.of_entity(world, body).published()
             if not support.holds(pose):
                 continue
-            target = motion.moved_pose(pose)
+            along = motion.moved_pose(pose)
             body.parent_connection.origin = (
                 HomogeneousTransformationMatrix.from_xyz_quaternion(
-                    target.x,
-                    target.y,
-                    target.z,
-                    target.qx,
-                    target.qy,
-                    target.qz,
-                    target.qw,
+                    along.x,
+                    along.y,
+                    along.z,
+                    along.qx,
+                    along.qy,
+                    along.qz,
+                    along.qw,
                     reference_frame=world.root,
                 )
             )
@@ -162,7 +192,7 @@ class ArrangementInspection:
 @dataclass(frozen=True)
 class ArrangementCommand(OrderCommand):
     """
-    Checks the move an order file names and writes the check into a file.
+    Checks the layout an order file names and writes the check into a file.
     """
 
     def answer(self, order: Any) -> ArrangementCheck:

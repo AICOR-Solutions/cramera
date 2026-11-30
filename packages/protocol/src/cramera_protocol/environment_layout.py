@@ -400,14 +400,9 @@ class BodyLabel:
 # %% requests
 
 
-class LayoutMoveKey(StrEnum):
+class BodyPoseKey(StrEnum):
     """
-    The keys of a request moving a body of an environment.
-    """
-
-    ENVIRONMENT = "environment"
-    """
-    The environment bundle's name.
+    The keys of a body of an environment at a pose.
     """
 
     BODY = "body"
@@ -422,22 +417,17 @@ class LayoutMoveKey(StrEnum):
 
 
 @dataclass(kw_only=True)
-class LayoutMove(JsonDocument):
+class BodyPose(JsonDocument):
     """
-    Asks to move a body of an environment.
-    """
-
-    environment: str = document_field(LayoutMoveKey.ENVIRONMENT)
-    """
-    The environment bundle's name.
+    A body of an environment and where its frame is to stand.
     """
 
-    body: str = document_field(LayoutMoveKey.BODY)
+    body: str = document_field(BodyPoseKey.BODY)
     """
     The body's link name.
     """
 
-    pose: Pose = document_field(LayoutMoveKey.POSE)
+    pose: Pose = document_field(BodyPoseKey.POSE)
     """
     Where the body's frame is to stand, in world coordinates.
     """
@@ -446,10 +436,118 @@ class LayoutMove(JsonDocument):
         if not all(math.isfinite(number) for number in self.pose.to_json()):
             raise InvalidDocumentValue(
                 type(self).__name__,
-                LayoutMoveKey.POSE,
+                BodyPoseKey.POSE,
                 self.pose.to_json(),
                 "finite numbers",
             )
+
+
+class LayoutProposalKey(StrEnum):
+    """
+    The keys of a layout a person proposes for an environment.
+    """
+
+    ENVIRONMENT = "environment"
+    """
+    The environment bundle's name.
+    """
+
+    BODIES = "bodies"
+    """
+    Every body that stands elsewhere than its bundle places it.
+    """
+
+
+@dataclass(kw_only=True)
+class LayoutProposal(JsonDocument):
+    """
+    Where a person arranged an environment's furniture, to be checked and kept as a
+    whole: every body it does not name stands where the bundle places it.
+    """
+
+    environment: str = document_field(LayoutProposalKey.ENVIRONMENT)
+    """
+    The environment bundle's name.
+    """
+
+    bodies: list[BodyPose] = document_field(
+        LayoutProposalKey.BODIES, default_factory=list
+    )
+    """
+    The moved bodies at their new poses, each once.
+    """
+
+
+class BodyCollisionKey(StrEnum):
+    """
+    The keys of a moved body that runs into something.
+    """
+
+    BODY = "body"
+    """
+    The body's name.
+    """
+
+    OBSTACLES = "obstacles"
+    """
+    What it runs into.
+    """
+
+
+@dataclass(kw_only=True)
+class BodyCollision(JsonDocument):
+    """
+    A moved body of a proposed layout that runs into something it did not touch before.
+    """
+
+    body: str = document_field(BodyCollisionKey.BODY)
+    """
+    The body's link name.
+    """
+
+    obstacles: list[str] = document_field(
+        BodyCollisionKey.OBSTACLES, default_factory=list
+    )
+    """
+    What it runs into, each as a person is told of it, such as ``the workbench``.
+    """
+
+
+class LayoutSavingKey(StrEnum):
+    """
+    The keys of the answer to saving a proposed layout.
+    """
+
+    LAYOUT = "layout"
+    """
+    The environment's layout as kept now.
+    """
+
+    COLLISIONS = "collisions"
+    """
+    The moved bodies that run into something.
+    """
+
+
+@dataclass(kw_only=True)
+class LayoutSaving(JsonDocument):
+    """
+    How saving a proposed layout went: kept when no moved body runs into anything, else
+    the layout kept before stays and the collisions say why.
+    """
+
+    layout: EnvironmentLayout = document_field(LayoutSavingKey.LAYOUT)
+    """
+    The environment's layout as kept now.
+    """
+
+    collisions: list[BodyCollision] = document_field(
+        LayoutSavingKey.COLLISIONS, default_factory=list
+    )
+    """
+    The moved bodies that run into something, in the proposal's order; none when the
+    proposal was kept.
+    """
 
 
 class LayoutResetKey(StrEnum):

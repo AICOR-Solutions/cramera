@@ -35,7 +35,6 @@ from cramera_plan_builder.exceptions import (
     UnsupportedByCatalog,
     BodyNotMovable,
     LayoutChangeWhileRunning,
-    MoveRunsIntoObstacles,
 )
 from cramera_plan_builder.layouts import EnvironmentArrangements, LayoutStore
 from cramera_plan_builder.mirroring import PostureMirror
@@ -54,7 +53,9 @@ from cramera_protocol.detection import ScanRequest
 from cramera_protocol.environment_layout import (
     BodyLabel,
     EnvironmentLayout,
-    LayoutMove,
+    BodyCollision,
+    LayoutProposal,
+    LayoutSaving,
     LayoutReset,
     PlacedBody,
 )
@@ -382,7 +383,7 @@ class PlanBuilderRoutes:
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.CHECK, self.answer_check),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.REACH, self.answer_reach),
             PluginRoute(
-                HttpMethod.POST, PlanBuilderRoute.LAYOUT_MOVE, self.answer_layout_move
+                HttpMethod.POST, PlanBuilderRoute.LAYOUT_SAVE, self.answer_layout_save
             ),
             PluginRoute(
                 HttpMethod.POST, PlanBuilderRoute.LAYOUT_RESET, self.answer_layout_reset
@@ -954,54 +955,69 @@ class PlanBuilderRoutes:
 
     # %% environment layouts
 
-    def answer_layout_move(self, request: Request) -> Response:
+    def answer_layout_save(self, request: Request) -> Response:
         """
-        Move a body of the profile's environment once the twin shows it runs into
-        nothing it did not touch before; the objects standing on it move along.
+        Keep a proposed layout of the profile's environment once the twin shows that no
+        moved body runs into anything it did not touch before, every moved body at its
+        new pose at once; the objects standing on each move along.
 
-        :param request: A request whose body is a :class:`LayoutMove`.
-        :return: The environment's layout with the body moved.
+        :param request: A request whose body is a :class:`LayoutProposal`.
+        :return: The :class:`LayoutSaving`: the proposal kept, or the layout kept before
+            with what each colliding body runs into.
         :raises NoTwin: When no robot profile is configured.
-        :raises BodyNotMovable: When the profile does not let a person move the body.
+        :raises BodyNotMovable: When the profile does not let a person move a body.
         :raises LayoutChangeWhileRunning: While a plan runs.
-        :raises MoveRunsIntoObstacles: When the body would run into something.
         """
-        move = LayoutMove.from_json(self.body(request))
+        proposal = LayoutProposal.from_json(self.body(request))
         twin = self.configured_profile.twin()
         if twin is None or self.layout_store is None:
             raise NoTwin()
-        label = BodyLabel(body=move.body).text()
         movable = self.configured_profile.profile.movable_environment_bodies()
-        if move.environment != twin.environment or not movable.is_movable(move.body):
-            raise BodyNotMovable(label)
+        for body_pose in proposal.bodies:
+            if proposal.environment != twin.environment or not movable.is_movable(
+                body_pose.body
+            ):
+                raise BodyNotMovable(BodyLabel(body=body_pose.body).text())
         self.refuse_layout_change_while_running()
         self.warm_ups.release()
         store = self.layout_store
         with store.lock:
-            layout = store.layout(move.environment)
-            arranged_twin = self.configured_profile.arranged(layout).twin()
-            check = self.arrangements.check(
-                ArrangementOrder(
-                    demo=self.demo_document(self.translated(arranged_twin), layout),
-                    body=move.body,
-                    pose=move.pose,
+            kept = store.layout(proposal.environment)
+            saved = EnvironmentLayout(environment=proposal.environment)
+            if proposal.bodies:
+                arranged_twin = self.configured_profile.arranged(kept).twin()
+                check = self.arrangements.check(
+                    ArrangementOrder(
+                        demo=self.demo_document(self.translated(arranged_twin), kept),
+                        bodies=proposal.bodies,
+                    )
                 )
-            )
-            if check.obstacles:
-                raise MoveRunsIntoObstacles(
-                    label, self.obstacle_labels(arranged_twin, check.obstacles)
-                )
-            moved = layout.including(
-                PlacedBody(
-                    body=move.body,
-                    pose=move.pose,
-                    original=check.original,
-                    support=check.support,
-                )
-            )
-            store.keep(moved)
+                collisions = [
+                    BodyCollision(
+                        body=checked.body,
+                        obstacles=self.obstacle_labels(
+                            arranged_twin, checked.obstacles
+                        ),
+                    )
+                    for checked in check.bodies
+                    if checked.obstacles
+                ]
+                if collisions:
+                    return Response.of_json(
+                        LayoutSaving(layout=kept, collisions=collisions)
+                    )
+                saved.bodies = [
+                    PlacedBody(
+                        body=checked.body,
+                        pose=body_pose.pose,
+                        original=checked.original,
+                        support=checked.support,
+                    )
+                    for checked, body_pose in zip(check.bodies, proposal.bodies)
+                ]
+            store.keep(saved)
         self.gate.close()
-        return Response.of_json(moved)
+        return Response.of_json(LayoutSaving(layout=saved))
 
     def answer_layout_reset(self, request: Request) -> Response:
         """

@@ -9,10 +9,17 @@ import math
 
 import pytest
 
-from cramera_protocol.arrangement import ArrangementCheck, ArrangementOrder
+from cramera_protocol.arrangement import (
+    ArrangementCheck,
+    ArrangementOrder,
+    CheckedBody,
+)
 from cramera_protocol.environment_layout import (
+    BodyCollision,
+    BodyPose,
     EnvironmentLayout,
-    LayoutMove,
+    LayoutProposal,
+    LayoutSaving,
     MovableBodies,
     PlacedBody,
     Support,
@@ -93,13 +100,26 @@ def test_including_a_body_moved_first_adds_it_last():
     assert layout.including(chair).bodies == [moved_table(), chair]
 
 
-def test_a_move_with_a_pose_that_is_not_finite_is_refused():
+def test_a_body_pose_that_is_not_finite_is_refused():
     with pytest.raises(InvalidDocumentValue):
-        LayoutMove(
-            environment="lab",
-            body="Seat__chair",
-            pose=Pose(math.nan, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
-        )
+        BodyPose(body="Seat__chair", pose=Pose(math.nan, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0))
+
+
+def test_a_proposal_and_its_saving_read_back_as_written():
+    proposal = LayoutProposal(
+        environment="lab",
+        bodies=[
+            BodyPose(
+                body="Seat__chair", pose=turned_about_z(x=1.0, y=2.0, z=0.0, angle=0.3)
+            )
+        ],
+    )
+    saving = LayoutSaving(
+        layout=EnvironmentLayout(environment="lab"),
+        collisions=[BodyCollision(body="Seat__chair", obstacles=["the wall"])],
+    )
+    assert LayoutProposal.from_json(proposal.to_json()) == proposal
+    assert LayoutSaving.from_json(saving.to_json()) == saving
 
 
 def test_a_demo_carries_its_environments_layout():
@@ -117,14 +137,25 @@ def test_the_catalog_lists_the_layouts():
 def test_an_arrangement_order_and_its_check_read_back_as_written():
     order = ArrangementOrder(
         demo=DemoDocument(plan=PlanDocument(name="twin")),
-        body="Seat__chair",
-        pose=turned_about_z(x=1.0, y=2.0, z=0.0, angle=0.3),
+        bodies=[
+            BodyPose(
+                body="Seat__chair", pose=turned_about_z(x=1.0, y=2.0, z=0.0, angle=0.3)
+            ),
+            BodyPose(
+                body="Table__table_1",
+                pose=turned_about_z(x=0.5, y=0.0, z=0.0, angle=0.0),
+            ),
+        ],
     )
     check = ArrangementCheck(
-        body="Seat__chair",
-        original=turned_about_z(x=1.0, y=1.0, z=0.0, angle=0.0),
-        support=moved_table().support,
-        obstacles=["robot_1"],
+        bodies=[
+            CheckedBody(
+                body="Seat__chair",
+                original=turned_about_z(x=1.0, y=1.0, z=0.0, angle=0.0),
+                support=moved_table().support,
+                obstacles=["robot_1"],
+            )
+        ]
     )
     assert ArrangementOrder.from_json(order.to_json()) == order
     assert ArrangementCheck.from_json(check.to_json()) == check

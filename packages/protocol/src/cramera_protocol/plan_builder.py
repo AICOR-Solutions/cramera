@@ -236,10 +236,11 @@ class PlanBuilderRoute(StrEnum):
     builder is attached to the real robot.
     """
 
-    LAYOUT_MOVE = "environment-layout/move"
+    LAYOUT_SAVE = "environment-layout/save"
     """
-    Moves a body of an environment once the twin shows it runs into nothing new; a
-    posted layout move answers with the environment's layout.
+    Keeps a proposed layout of an environment once the twin shows none of its moved
+    bodies runs into anything new; a posted layout proposal answers with the layout
+    saving.
     """
 
     LAYOUT_RESET = "environment-layout/reset"

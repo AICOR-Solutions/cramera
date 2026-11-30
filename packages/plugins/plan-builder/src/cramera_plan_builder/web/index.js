@@ -264,7 +264,7 @@ export async function offerArranging(context, document, api, catalog) {
   const next = context.actions?.querySelector?.('.next-step') ?? null;
   if (next) next.before(arranger.button);
   else context.actions?.append(arranger.button);
-  const show = (scene) => arranger.showModels(scene.models?.environmentModels?.() ?? []);
+  const show = (scene) => arranger.showModels(scene.models?.environmentModels?.() ?? [], (scene.objects?.keys?.() ?? []).map((key) => scene.objects.holderOf(key)));
   if (shown) show(shown);
   context.bus.subscribe(ViewerEvent.SCENE_LOADED, show);
   return arranger;

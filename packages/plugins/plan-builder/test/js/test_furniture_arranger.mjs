@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { EnvironmentLayoutKey, ErrorKey, LayoutMoveKey, LayoutResetKey, PlacedBodyKey, PlanBuilderCatalogKey, PlanBuilderName, PlanBuilderRoute, RobotProfileKey, ViewerEvent, ViewerRoute } from 'cramera-viewer/protocol.js';
+import { BodyCollisionKey, BodyPoseKey, EnvironmentLayoutKey, ErrorKey, LayoutProposalKey, LayoutResetKey, LayoutSavingKey, PlacedBodyKey, SupportKey, PlanBuilderCatalogKey, PlanBuilderName, PlanBuilderRoute, RobotProfileKey, ViewerEvent, ViewerRoute } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { FakeDocument } from 'cramera-testing/fake-document.mjs';
 import { applyLayout, bodyLabel, linkOf, linkPose, MovableBodies, movableLinks, placeLink, turnedPose } from '../../src/cramera_plan_builder/web/builder/environment-layout.js';
@@ -105,9 +105,12 @@ function arranging(answers = {}, kept = null) {
   const fetch = new FakeFetch(answers);
   const arranger = new FurnitureArranger(document, scene, new PlanBuilderApi(fetch.fetch, VIEWER), 'lab', new MovableBodies(PATTERNS), kept);
   const model = room();
-  arranger.showModels([model]);
+  const cube = new THREE.Object3D();
+  cube.position.set(1, 0, 0.85);
+  scene.scene.add(cube);
+  arranger.showModels([model], [cube]);
   arranger.setActive(true);
-  return { document, scene, fetch, arranger, model, canvas: scene.renderer.domElement };
+  return { document, scene, fetch, arranger, model, cube, canvas: scene.renderer.domElement };
 }
 
 /**
@@ -155,38 +158,108 @@ test('a pose turned about a point keeps its distance from it', () => {
   assertPoseClose(turnedPose(standing(1, 0), [0, 0], Math.PI / 2), standing(0, 1, Math.PI / 2));
 });
 
-// %% dragging
+// %% arranging in the page
 
-test('dragging a chair keeps it where it was dropped once the twin admits it', async () => {
-  const moved = layout([placed('Seat__chair', standing(2.5, 1), standing(3, 0))]);
-  const { fetch, arranger, model, canvas, scene } = arranging({ [route(PlanBuilderRoute.LAYOUT_MOVE)]: moved });
+const SAVE = () => route(PlanBuilderRoute.LAYOUT_SAVE);
+const TABLE_TOP = { [SupportKey.AREA]: { minX: 0.5, maxX: 1.5, minY: -1, maxY: 1 }, [SupportKey.TOP]: 0.8 };
+const saved = (layoutKept, collisions = []) => ({ [LayoutSavingKey.LAYOUT]: layoutKept, [LayoutSavingKey.COLLISIONS]: collisions });
+const tableAt = (pose) => ({ ...placed('Table__table', pose, standing(1, 0)), [PlacedBodyKey.SUPPORT]: TABLE_TOP });
+
+test('dragging and turning move the chair at once and ask the plan builder nothing', async () => {
+  const { fetch, model, canvas, scene, document } = arranging();
 
   drag(canvas, scene.camera, [3, 0], [2.5, 1]);
+  document.dispatch('keydown', { key: 'q' });
+  document.dispatch('keydown', { key: 'e' });
+  document.dispatch('keydown', { key: 'e' });
   await settled();
 
-  const [request] = fetch.sentTo(route(PlanBuilderRoute.LAYOUT_MOVE));
-  assert.equal(request.method, 'POST');
-  assert.equal(request.body[LayoutMoveKey.ENVIRONMENT], 'lab');
-  assert.equal(request.body[LayoutMoveKey.BODY], 'Seat__chair');
-  assertPoseClose(request.body[LayoutMoveKey.POSE], standing(2.5, 1));
-  assertPoseClose(linkPose(model.links.Seat__chair), standing(2.5, 1));
-  assert.deepEqual(arranger.layout, moved);
-  assert.equal(arranger.message, ArrangeText.moved('seat'));
+  assert.equal(fetch.requests.length, 0);
+  assertPoseClose(linkPose(model.links.Seat__chair), turnedPose(standing(2.5, 1), [2.5, 1], -TURN_STEP));
   assert.equal(scene.controls.enabled, true);
 });
 
-test('a move the twin refuses is put back and the page says why', async () => {
-  const reason = 'The seat would run into Tracy there, so it stays where it was.';
-  const { model, canvas, scene, arranger } = arranging({ [route(PlanBuilderRoute.LAYOUT_MOVE)]: new FakeRefusal(409, { [ErrorKey.ERROR]: reason }) });
-
+test('Done checks every moved body in one request and keeps the layout the twin admits', async () => {
+  const kept = layout([tableAt(standing(1, 0.5)), placed('Seat__chair', standing(2.5, 1), standing(3, 0))]);
+  const { fetch, arranger, canvas, scene, document } = arranging({ [SAVE()]: saved(kept) });
   drag(canvas, scene.camera, [3, 0], [2.5, 1]);
-  await settled();
+  document.dispatch('keydown', { key: 'q' });
+  placeLink(arranger.changedLinks()[0], standing(2.5, 1));
+  drag(canvas, scene.camera, [1, 0], [1, 0.5], 0.8);
 
-  assertPoseClose(linkPose(model.links.Seat__chair), standing(3, 0));
-  assert.equal(arranger.message, reason);
+  await arranger.finish();
+
+  const requests = fetch.sentTo(SAVE());
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body[LayoutProposalKey.ENVIRONMENT], 'lab');
+  const bodies = Object.fromEntries(requests[0].body[LayoutProposalKey.BODIES].map((body) => [body[BodyPoseKey.BODY], body[BodyPoseKey.POSE]]));
+  assert.deepEqual(Object.keys(bodies).sort(), ['Seat__chair', 'Table__table']);
+  assertPoseClose(bodies.Seat__chair, standing(2.5, 1));
+  assertPoseClose(bodies.Table__table, standing(1, 0.5));
+  assert.deepEqual(arranger.layout, kept);
+  assert.equal(arranger.active, false);
+  assert.equal(arranger.message, ArrangeText.SAVED);
+  assert.deepEqual(arranger.changedLinks(), []);
 });
 
-test('the floor is not grabbed: the camera keeps orbiting and nothing is asked', async () => {
+test('the cube on a kept table is drawn where the table took it right away', async () => {
+  const { arranger, canvas, scene, cube } = arranging({ [SAVE()]: saved(layout([tableAt(standing(1, 0.5))])) });
+  drag(canvas, scene.camera, [1, 0], [1, 0.5], 0.8);
+  assertPoseClose([cube.position.x, cube.position.y, cube.position.z], [1, 0, 0.85]);
+
+  await arranger.finish();
+
+  assertPoseClose([cube.position.x, cube.position.y, cube.position.z], [1, 0.5, 0.85]);
+});
+
+test('a layout with colliding bodies is not kept: they are marked, the bar says what each runs into, moving goes on', async () => {
+  const collisions = [{ [BodyCollisionKey.BODY]: 'Seat__chair', [BodyCollisionKey.OBSTACLES]: ['the table', 'Tracy'] }];
+  const { arranger, canvas, scene, model } = arranging({ [SAVE()]: saved(layout(), collisions) });
+  drag(canvas, scene.camera, [3, 0], [1.2, 0.2]);
+
+  await arranger.finish();
+
+  assert.equal(arranger.active, true);
+  assert.deepEqual(arranger.collidingBodies(), ['Seat__chair']);
+  assert.equal(arranger.message, ArrangeText.collisions([{ label: 'seat', obstacles: ['the table', 'Tracy'] }]));
+  assertPoseClose(linkPose(model.links.Seat__chair), standing(1.2, 0.2));
+  assert.equal(scene.scene.children.filter((child) => child.type === 'Box3Helper' && child.material.color.getHex() === 0xef4444).length, 1);
+});
+
+test('discarding changes puts every body back where it was kept', async () => {
+  const kept = layout([tableAt(standing(1, 0.5))]);
+  const { arranger, canvas, scene, model, fetch } = arranging({}, kept);
+  drag(canvas, scene.camera, [3, 0], [2.5, 1]);
+  drag(canvas, scene.camera, [1, 0.5], [1, 0.8], 0.8);
+
+  arranger.discardChanges();
+
+  assertPoseClose(linkPose(model.links.Seat__chair), standing(3, 0));
+  assertPoseClose(linkPose(model.links.Table__table), standing(1, 0.5));
+  assert.equal(arranger.message, ArrangeText.DISCARDED);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('Done without a moved body asks nothing and ends moving', async () => {
+  const { arranger, fetch } = arranging();
+  await arranger.finish();
+  assert.equal(fetch.requests.length, 0);
+  assert.equal(arranger.active, false);
+});
+
+test('a refused check keeps the moves and says why', async () => {
+  const reason = 'A plan is running. Stop it before moving furniture.';
+  const { arranger, canvas, scene, model } = arranging({ [SAVE()]: new FakeRefusal(409, { [ErrorKey.ERROR]: reason }) });
+  drag(canvas, scene.camera, [3, 0], [2.5, 1]);
+
+  await arranger.finish();
+
+  assert.equal(arranger.message, reason);
+  assert.equal(arranger.active, true);
+  assertPoseClose(linkPose(model.links.Seat__chair), standing(2.5, 1));
+});
+
+test('the floor is not grabbed: the camera keeps orbiting and nothing moves', async () => {
   const { fetch, canvas, scene, model } = arranging();
 
   canvas.dispatch('pointerdown', { button: 0, ...pixelOf(scene.camera, 2, 3, 0.01) });
@@ -218,32 +291,30 @@ test('nothing moves while moving furniture is off', async () => {
   assertPoseClose(linkPose(model.links.Seat__chair), standing(3, 0));
 });
 
-// %% turning
+test('a newly shown scene drops the moves not kept', () => {
+  const { arranger, canvas, scene } = arranging();
+  drag(canvas, scene.camera, [3, 0], [2.5, 1]);
+  const model = room();
 
-test('a clicked chair turns about its middle with the Q key', async () => {
-  const { fetch, canvas, scene, document } = arranging({ [route(PlanBuilderRoute.LAYOUT_MOVE)]: layout() });
-  const at = pixelOf(scene.camera, 3, 0, 0.5);
-  canvas.dispatch('pointerdown', { button: 0, ...at });
-  canvas.dispatch('pointerup', { button: 0, ...at });
+  arranger.showModels([model]);
 
-  document.dispatch('keydown', { key: 'q' });
-  await settled();
-
-  const [request] = fetch.sentTo(route(PlanBuilderRoute.LAYOUT_MOVE));
-  assertPoseClose(request.body[LayoutMoveKey.POSE], standing(3, 0, TURN_STEP));
+  assert.deepEqual(arranger.changedLinks(), []);
+  assertPoseClose(linkPose(model.links.Seat__chair), standing(3, 0));
 });
 
 // %% reset
 
-test('a reset puts every moved body back where the site places it', async () => {
-  const kept = layout([placed('Table__table', standing(1, 0.5), standing(1, 0))]);
-  const { fetch, arranger, model } = arranging({ [route(PlanBuilderRoute.LAYOUT_RESET)]: layout() }, kept);
+test('a reset puts every moved body and the cube on the table back where the site places them', async () => {
+  const kept = layout([tableAt(standing(1, 0.5))]);
+  const { fetch, arranger, model, cube } = arranging({ [route(PlanBuilderRoute.LAYOUT_RESET)]: layout() }, kept);
+  cube.position.set(1, 0.5, 0.85);
   assertPoseClose(linkPose(model.links.Table__table), standing(1, 0.5));
 
   await arranger.resetLayout(() => true);
 
   assert.equal(fetch.sentTo(route(PlanBuilderRoute.LAYOUT_RESET))[0].body[LayoutResetKey.ENVIRONMENT], 'lab');
   assertPoseClose(linkPose(model.links.Table__table), standing(1, 0));
+  assertPoseClose([cube.position.x, cube.position.y, cube.position.z], [1, 0, 0.85]);
   assert.equal(arranger.message, ArrangeText.RESET_DONE);
 });
 

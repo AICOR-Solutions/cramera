@@ -10,8 +10,12 @@ import math
 import pytest
 
 from cramera_bridge.plans.arranging import ArrangementInspection
-from cramera_protocol.arrangement import ArrangementOrder
-from cramera_protocol.environment_layout import EnvironmentLayout, PlacedBody
+from cramera_protocol.arrangement import ArrangementOrder, CheckedBody
+from cramera_protocol.environment_layout import (
+    BodyPose,
+    EnvironmentLayout,
+    PlacedBody,
+)
 from cramera_protocol.geometry import Pose
 from cramera_protocol.plan_builder import (
     DemoDocument,
@@ -62,39 +66,39 @@ def twin(layout: EnvironmentLayout | None = None) -> DemoDocument:
     )
 
 
-def checked(order: ArrangementOrder):
+def checked(demo: DemoDocument, **poses: Pose) -> dict[str, CheckedBody]:
     """
-    :return: The order's check.
+    :param demo: The twin.
+    :param poses: The new pose of each moved body, by its name.
+    :return: The check of each body, by its name.
     """
-    return ArrangementInspection(order=order).check()
+    order = ArrangementOrder(
+        demo=demo,
+        bodies=[BodyPose(body=body, pose=pose) for body, pose in poses.items()],
+    )
+    check = ArrangementInspection(order=order).check()
+    assert [checked.body for checked in check.bodies] == list(poses)
+    return {checked.body: checked for checked in check.bodies}
 
 
 # %% checks
 
 
 def test_a_table_moved_into_free_floor_runs_into_nothing_its_milk_moving_along():
-    check = checked(
-        ArrangementOrder(demo=twin(), body="Table__table", pose=standing(x=0.5, y=-0.7))
-    )
-    assert check.obstacles == []
-    assert check.original.to_json() == pytest.approx(standing(x=0.5, y=-1.0).to_json())
-    assert check.support.top == pytest.approx(0.8)
+    table = checked(twin(), Table__table=standing(x=0.5, y=-0.7))["Table__table"]
+    assert table.obstacles == []
+    assert table.original.to_json() == pytest.approx(standing(x=0.5, y=-1.0).to_json())
+    assert table.support.top == pytest.approx(0.8)
 
 
 def test_a_table_moved_onto_the_robot_names_the_robot():
-    check = checked(
-        ArrangementOrder(
-            demo=twin(), body="Table__table", pose=standing(x=-1.9, y=-1.0)
-        )
-    )
-    assert check.obstacles == ["robot_1"]
+    table = checked(twin(), Table__table=standing(x=-1.9, y=-1.0))["Table__table"]
+    assert table.obstacles == ["robot_1"]
 
 
 def test_a_chair_moved_into_the_wall_names_the_wall_and_not_the_floor_it_stood_on():
-    check = checked(
-        ArrangementOrder(demo=twin(), body="Seat__chair", pose=standing(x=3.9, y=0.0))
-    )
-    assert check.obstacles == ["Wall__wall"]
+    chair = checked(twin(), Seat__chair=standing(x=3.9, y=0.0))["Seat__chair"]
+    assert chair.obstacles == ["Wall__wall"]
 
 
 def test_a_body_moved_before_keeps_the_bundles_place_as_its_original():
@@ -109,8 +113,33 @@ def test_a_body_moved_before_keeps_the_bundles_place_as_its_original():
         ],
     )
     turned = Pose(2.5, 2.5, 0.0, 0.0, 0.0, math.sin(0.25), math.cos(0.25))
-    check = checked(
-        ArrangementOrder(demo=twin(layout), body="Seat__chair", pose=turned)
+    chair = checked(twin(layout), Seat__chair=turned)["Seat__chair"]
+    assert chair.obstacles == []
+    assert chair.original == standing(x=3.0, y=0.0)
+
+
+# %% layouts of several bodies
+
+
+def test_a_chair_moved_where_the_table_stands_runs_into_it():
+    chair = checked(twin(), Seat__chair=standing(x=1.0, y=0.0))["Seat__chair"]
+    assert chair.obstacles == ["Table__table"]
+
+
+def test_a_chair_moved_where_the_table_stood_fits_once_the_table_moved_away():
+    bodies = checked(
+        twin(),
+        Seat__chair=standing(x=1.0, y=0.0),
+        Table__table=standing(x=0.5, y=-3.5),
     )
-    assert check.obstacles == []
-    assert check.original == standing(x=3.0, y=0.0)
+    assert [body.obstacles for body in bodies.values()] == [[], []]
+
+
+def test_a_chair_and_a_table_moved_into_each_other_each_name_the_other():
+    bodies = checked(
+        twin(),
+        Seat__chair=standing(x=3.2, y=0.5),
+        Table__table=standing(x=2.5, y=-1.0),
+    )
+    assert bodies["Seat__chair"].obstacles == ["Table__table"]
+    assert bodies["Table__table"].obstacles == ["Seat__chair"]

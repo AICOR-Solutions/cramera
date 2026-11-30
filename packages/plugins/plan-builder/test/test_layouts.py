@@ -21,7 +21,6 @@ from cramera_plan_builder.demos import DemoTemplate
 from cramera_plan_builder.exceptions import (
     BodyNotMovable,
     LayoutChangeWhileRunning,
-    MoveRunsIntoObstacles,
 )
 from cramera_plan_builder.layouts import EnvironmentArrangements, LayoutStore
 from cramera_plan_builder.plugin import PlanBuilderPlugin
@@ -31,7 +30,10 @@ from cramera_plan_builder.validations import PlanValidations
 from cramera_plan_builder.workspace import CramModules
 from cramera_protocol.environment_layout import (
     EnvironmentLayout,
-    LayoutMove,
+    BodyCollision,
+    BodyPose,
+    LayoutProposal,
+    LayoutSaving,
     LayoutReset,
     PlacedBody,
     Support,
@@ -48,7 +50,6 @@ from cramera_protocol.plan_builder import (
 )
 from cramera_protocol.robot_profile import RobotProfileVariable
 from cramera_protocol.validation import ValidationRequest
-from cramera_protocol.viewer import ErrorKey
 
 from .conftest import send
 from .dataset.demo_source import demo_document
@@ -113,18 +114,29 @@ def plugin(output, workspace_loader) -> PlanBuilderPlugin:
     return furnished_plugin(output, workspace_loader)
 
 
-def move(answerer: RequestAnswerer, body: str, pose: Pose) -> Response:
+def save(answerer: RequestAnswerer, **poses: Pose) -> Response:
     """
-    :return: The answer to moving a body of the lab.
+    :param poses: The new pose of each moved body of the lab, by its name.
+    :return: The answer to saving the layout.
     """
+    proposal = LayoutProposal(
+        environment="lab",
+        bodies=[BodyPose(body=body, pose=pose) for body, pose in poses.items()],
+    )
     return send(
         answerer,
         HttpMethod.POST,
-        PlanBuilderRoute.LAYOUT_MOVE,
-        json.dumps(
-            LayoutMove(environment="lab", body=body, pose=pose).to_json()
-        ).encode(),
+        PlanBuilderRoute.LAYOUT_SAVE,
+        json.dumps(proposal.to_json()).encode(),
     )
+
+
+def saving(answer: Response) -> LayoutSaving:
+    """
+    :return: The saving an answer reports.
+    """
+    assert answer.status == HTTPStatus.OK, answer.body
+    return LayoutSaving.from_json(json.loads(answer.body))
 
 
 def catalog(answerer: RequestAnswerer) -> PlanBuilderCatalog:
@@ -145,13 +157,6 @@ def staged(answerer: RequestAnswerer) -> SceneStaging:
     )
 
 
-def error_of(answer: Response) -> str:
-    """
-    :return: The error an answer says.
-    """
-    return json.loads(answer.body)[ErrorKey.ERROR]
-
-
 def moved_table() -> PlacedBody:
     """
     :return: The table moved 0.3 m along y, as the stand-in check describes it.
@@ -169,17 +174,34 @@ def moved_table() -> PlacedBody:
 # %% moving
 
 
-def test_a_move_the_twin_admits_is_kept_with_the_bundles_place_and_top(answerer):
-    answer = move(answerer, "Table__table", standing(x=1.0, y=0.3))
+def test_a_layout_the_twin_admits_is_kept_with_the_bundles_places_and_tops(answerer):
+    saved = saving(save(answerer, Table__table=standing(x=1.0, y=0.3)))
 
-    assert answer.status == HTTPStatus.OK, answer.body
     expected = EnvironmentLayout(environment="lab", bodies=[moved_table()])
-    assert EnvironmentLayout.from_json(json.loads(answer.body)) == expected
+    assert saved == LayoutSaving(layout=expected)
     assert catalog(answerer).layouts == [expected]
 
 
+def test_a_saved_layout_replaces_the_kept_one_as_a_whole(answerer):
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+
+    saved = saving(save(answerer, Seat__chair=standing(x=2.0, y=0.0)))
+
+    assert [placed.body for placed in saved.layout.bodies] == ["Seat__chair"]
+    assert catalog(answerer).layouts == [saved.layout]
+
+
+def test_a_layout_without_moved_bodies_puts_everything_back(answerer):
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+
+    saved = saving(save(answerer))
+
+    assert saved == LayoutSaving(layout=EnvironmentLayout(environment="lab"))
+    assert catalog(answerer).layouts == []
+
+
 def test_a_kept_move_is_written_below_the_plan_builders_directory(answerer, locations):
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     store = LayoutStore(
         directory=locations.data / StorageDirectory.BUILDER / StorageDirectory.LAYOUTS
@@ -190,7 +212,7 @@ def test_a_kept_move_is_written_below_the_plan_builders_directory(answerer, loca
 def test_the_twins_objects_and_zones_on_the_moved_table_move_along(answerer):
     before = catalog(answerer)
 
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     after = catalog(answerer)
     poses = {planned.identifier: planned.pose for planned in after.twin.objects}
@@ -206,16 +228,24 @@ def test_the_twins_objects_and_zones_on_the_moved_table_move_along(answerer):
     )
 
 
-def test_a_move_into_the_robot_is_refused_naming_it_and_nothing_is_kept(answerer):
-    answer = move(answerer, "Table__table", standing(x=-0.5, y=0.0))
+def test_a_layout_with_a_body_in_the_robot_is_not_kept_and_names_the_body(answerer):
+    saved = saving(
+        save(
+            answerer,
+            Seat__chair=standing(x=2.0, y=0.0),
+            Table__table=standing(x=-0.5, y=0.0),
+        )
+    )
 
-    assert answer.status == MoveRunsIntoObstacles("", []).status()
-    assert "Tracy" in error_of(answer)
+    assert saved == LayoutSaving(
+        layout=EnvironmentLayout(environment="lab"),
+        collisions=[BodyCollision(body="Table__table", obstacles=["Tracy"])],
+    )
     assert catalog(answerer).layouts == []
 
 
 def test_a_body_the_profile_names_no_pattern_for_stays(answerer):
-    answer = move(answerer, "Wall__wall", standing(x=1.0, y=0.3))
+    answer = save(answerer, Wall__wall=standing(x=1.0, y=0.3))
 
     assert answer.status == BodyNotMovable("").status()
     assert catalog(answerer).layouts == []
@@ -231,7 +261,7 @@ def test_nothing_moves_while_a_plan_runs(serve, output, workspace_loader, plan):
     )
     assert started.status == HTTPStatus.OK, started.body
 
-    answer = move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    answer = save(answerer, Table__table=standing(x=1.0, y=0.3))
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
 
     assert answer.status == LayoutChangeWhileRunning().status()
@@ -242,7 +272,7 @@ def test_nothing_moves_while_a_plan_runs(serve, output, workspace_loader, plan):
 
 
 def test_the_staged_twin_stands_the_table_where_it_was_moved(answerer):
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     staging = staged(answerer)
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
@@ -253,7 +283,7 @@ def test_the_staged_twin_stands_the_table_where_it_was_moved(answerer):
 
 def test_a_staged_twin_is_staged_again_once_the_furniture_moved(answerer):
     staged(answerer)
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     staging = staged(answerer)
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
@@ -263,7 +293,7 @@ def test_a_staged_twin_is_staged_again_once_the_furniture_moved(answerer):
 
 
 def test_a_run_of_a_plan_in_the_environment_uses_the_layout(answerer, plan):
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
     in_lab = catalog(answerer).twin
 
     started = RunStatus.from_json(
@@ -293,7 +323,7 @@ def test_a_move_takes_back_the_passed_validation(answerer, plan):
     )
     assert validated.status == HTTPStatus.OK, validated.body
 
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     status = RunStatus.from_json(
         json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
@@ -306,7 +336,7 @@ def test_a_move_takes_back_the_passed_validation(answerer, plan):
 
 def test_a_reset_puts_the_furniture_and_what_stands_on_it_back(answerer):
     before = catalog(answerer)
-    move(answerer, "Table__table", standing(x=1.0, y=0.3))
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
 
     answer = send(
         answerer,

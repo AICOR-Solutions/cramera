@@ -377,7 +377,10 @@ from cramera_protocol.reach import (
 )
 from cramera_protocol.environment_layout import (
     EnvironmentLayoutKey,
-    LayoutMoveKey,
+    BodyPoseKey,
+    LayoutProposalKey,
+    BodyCollisionKey,
+    LayoutSavingKey,
     LayoutResetKey,
     PlacedBodyKey,
     SupportKey,
@@ -790,7 +793,10 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     EnvironmentLayoutKey,
     PlacedBodyKey,
     SupportKey,
-    LayoutMoveKey,
+    BodyPoseKey,
+    LayoutProposalKey,
+    BodyCollisionKey,
+    LayoutSavingKey,
     LayoutResetKey,
     PlanTemplateKey,
     RegionKind,

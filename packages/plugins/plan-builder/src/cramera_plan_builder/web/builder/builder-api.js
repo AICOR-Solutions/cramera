@@ -2,7 +2,7 @@
  * The plan builder's routes as the builder page calls them.
  */
 
-import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutMoveKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
+import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutProposalKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
 
 /**
  * The media type of JSON bodies, which also explain errors.
@@ -294,15 +294,16 @@ export class PlanBuilderApi {
   }
 
   /**
-   * Move a body of an environment, once the twin shows it runs into nothing new.
+   * Keep a new layout of an environment, once the twin shows that none of its moved
+   * bodies runs into anything new.
    * @param {string} environment The environment bundle's name.
-   * @param {string} body The body's link name.
-   * @param {Array<number>} pose Where its frame is to stand, `[x, y, z, qx, qy, qz, qw]`.
-   * @returns {Promise<Object>} The environment's `EnvironmentLayout` with the body moved.
-   * @throws {RequestRefused} When the move is refused, with the reason.
+   * @param {Array<Object>} bodies Every body standing elsewhere than the bundle places
+   *   it, each a `BodyPose`.
+   * @returns {Promise<Object>} The `LayoutSaving`: the layout kept now and the bodies
+   *   that run into something, none when the new layout was kept.
    */
-  moveEnvironmentBody(environment, body, pose) {
-    return this.#client.post(this.url(PlanBuilderRoute.LAYOUT_MOVE), { [LayoutMoveKey.ENVIRONMENT]: environment, [LayoutMoveKey.BODY]: body, [LayoutMoveKey.POSE]: pose });
+  saveEnvironmentLayout(environment, bodies) {
+    return this.#client.post(this.url(PlanBuilderRoute.LAYOUT_SAVE), { [LayoutProposalKey.ENVIRONMENT]: environment, [LayoutProposalKey.BODIES]: bodies });
   }
 
   /**
