@@ -49,9 +49,11 @@ class Value:
         self.value = value
         self.reads = 0
         self.failing = False
+        self.delay = 0.0
 
     def read(self) -> object:
         self.reads += 1
+        time.sleep(self.delay)
         if self.failing:
             raise RuntimeError("the value cannot be read")
         return self.value
@@ -233,6 +235,24 @@ def test_a_page_that_leaves_takes_its_streams_thread_with_it(
             page.close()
         assert eventually(lambda: hub.streams == 0)
         assert eventually(lambda: threading.active_count() <= before)
+
+
+def test_a_page_following_a_topic_anew_gets_its_value_as_it_is_now(
+    hub, catalog, locations, value
+):
+    topic = Topic(name="step", read=value.read, interval=0.02)
+    with serving(hub, catalog, locations, topic) as server:
+        query = f"{UpdatesParameter.TOPICS}=watch/step"
+        page = EventReader(server.bound_port(), query)
+        assert page.event() == ("watch/step", {"step": 1})
+        page.close()
+        assert eventually(lambda: hub.feeds["watch/step"].reader is None)
+        value.value = {"step": 2}
+        # the new reader takes a while to read it
+        value.delay = 0.3
+        again = EventReader(server.bound_port(), query)
+        assert again.event() == ("watch/step", {"step": 2})
+        again.close()
 
 
 def test_an_idle_stream_sends_heartbeats(hub, catalog, locations, value):

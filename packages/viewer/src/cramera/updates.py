@@ -201,7 +201,7 @@ class TopicFeed:
 
     data: Optional[bytes] = None
     """
-    The newest value as JSON, or None before the first read.
+    The newest value as JSON, or None before its reader read it once.
     """
 
     version: int = 0
@@ -369,7 +369,10 @@ class UpdateHub:
                 with self.condition:
                     ended = self.closed or feed.followers == 0
                     if ended:
+                        # nobody reads the value any more, so it ages: the next page
+                        # gets it once it was read anew
                         feed.reader = None
+                        feed.data = None
                         break
                 data = json_body(topic.read())
                 now = monotonic()
@@ -386,6 +389,7 @@ class UpdateHub:
             if not ended:
                 with self.condition:
                     feed.reader = None
+                    feed.data = None
                     feed.failed = True
                     self.condition.notify_all()
 
