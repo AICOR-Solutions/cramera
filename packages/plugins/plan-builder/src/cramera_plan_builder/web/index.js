@@ -26,6 +26,8 @@ import { WorldOffer } from '../../app/plugin-modules.js';
 import { SidePanel } from '../../panels/panel-host.js';
 import { PlanBuilderApi } from './builder/builder-api.js';
 import { RecordedPlanView } from './builder/recorded-plan-view.js';
+import { layoutOf } from './builder/environment-layout.js';
+import { FurnitureArranger, movableBodiesOf } from './furniture-arranger.js';
 import { RobotPanel, RobotPanelName } from './robot-panel.js';
 
 /**
@@ -238,6 +240,36 @@ export class PlanBuilderPanel {
   }
 }
 
+// %% moving furniture
+
+/**
+ * Offer *Move furniture* among the scene page's actions when the robot profile lets a
+ * person move bodies of its environment; the arranger takes each scene the page shows.
+ * @param {import('../../app/plugin-modules.js').PluginContext} context What the viewer offers.
+ * @param {Document} document The scene page's document.
+ * @param {PlanBuilderApi} api The plan builder's routes.
+ * @param {Promise<Object>} catalog The plan builder's catalog, once read.
+ * @returns {Promise<FurnitureArranger|null>} The arranger, or null where nothing may move.
+ */
+export async function offerArranging(context, document, api, catalog) {
+  let shown = null;
+  const unsubscribe = context.bus.subscribe(ViewerEvent.SCENE_LOADED, (scene) => { shown = scene; });
+  const answer = await catalog;
+  const profile = answer[PlanBuilderCatalogKey.PROFILE] ?? null;
+  const environment = profile?.[RobotProfileKey.ENVIRONMENT] ?? null;
+  const movable = movableBodiesOf(profile);
+  unsubscribe();
+  if (!context.view || !environment || !movable.any) return null;
+  const arranger = new FurnitureArranger(document, context.view, api, environment, movable, layoutOf(answer[PlanBuilderCatalogKey.LAYOUTS], environment));
+  const next = context.actions?.querySelector?.('.next-step') ?? null;
+  if (next) next.before(arranger.button);
+  else context.actions?.append(arranger.button);
+  const show = (scene) => arranger.showModels(scene.models?.environmentModels?.() ?? []);
+  if (shown) show(shown);
+  context.bus.subscribe(ViewerEvent.SCENE_LOADED, show);
+  return arranger;
+}
+
 // %% registration
 
 /**
@@ -270,5 +302,6 @@ export function register(context, document = globalThis.document, fetch = global
   // a catalog that cannot be read fails the offered twin, which the scene page reports
   catalog.then((answer) => robot.showProfile(answer[PlanBuilderCatalogKey.PROFILE] ?? null));
   offerTwin(context.worlds, api, catalog);
+  offerArranging(context, document, api, catalog);
   return panel;
 }

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from typing_extensions import Any, Dict, List, Optional, Self
 
+from cramera_protocol.environment_layout import MovableBodies
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.geometry import AxisAlignedBox, FloorRectangle
 from cramera_protocol.version import ProtocolVersion
@@ -584,6 +585,11 @@ class RobotProfileKey(StrEnum):
     The sentences of the constraint rule book the plan builder offers.
     """
 
+    MOVABLE_BODIES = "movableBodies"
+    """
+    The bodies of the environment a person may move in the scene page.
+    """
+
 
 @dataclass(kw_only=True)
 class RobotProfile(JsonDocument):
@@ -704,6 +710,16 @@ class RobotProfile(JsonDocument):
     sentences of their own. None offers every rule that suits the robot's camera mount.
     """
 
+    movable_bodies: List[str] = document_field(
+        RobotProfileKey.MOVABLE_BODIES, default_factory=list
+    )
+    """
+    Shell-style patterns of the link names of the environment's bodies a person may move
+    in the scene page, such as ``Table__*``: furniture, never walls, floors or doors.
+
+    None of them makes every body fixed.
+    """
+
     format_version: ProtocolVersion = document_field(
         RobotProfileKey.FORMAT_VERSION, default=PROFILE_FORMAT_VERSION
     )
@@ -713,6 +729,12 @@ class RobotProfile(JsonDocument):
 
     def __post_init__(self) -> None:
         self.format_version.require_readable_by(PROFILE_FORMAT_VERSION)
+
+    def movable_environment_bodies(self) -> MovableBodies:
+        """
+        :return: The bodies of the environment a person may move.
+        """
+        return MovableBodies(patterns=list(self.movable_bodies))
 
     def skill_named(self, identifier: str) -> Optional[Skill]:
         """

@@ -588,6 +588,43 @@ class UnknownPrimLink(SceneWorldError):
 
 
 @dataclass
+class UnknownLayoutBody(SceneWorldError):
+    """
+    A moved body an environment's layout names that the environment does not hold.
+    """
+
+    body: str
+    """
+    The body's name.
+    """
+
+    def message(self) -> str:
+        return (
+            f"The environment has no body {self.body!r} to move; reset the "
+            "environment's layout if its bundle was built again."
+        )
+
+
+@dataclass
+class UnmovableLayoutBody(SceneWorldError):
+    """
+    A body an environment's layout moves that is not fixed to its parent, such as one
+    turning on a hinge.
+    """
+
+    body: str
+    """
+    The body's name.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.CONFLICT
+
+    def message(self) -> str:
+        return f"The body {self.body!r} is not fixed in place and cannot be moved."
+
+
+@dataclass
 class InvalidRobotPlacement(SceneWorldError):
     """
     A robot configuration that cannot name its robot unambiguously.

@@ -26,6 +26,18 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **Moving the twin's furniture on the scene page.** A robot profile names the bodies
+  of its environment a person may move with `movableBodies`, shell-style patterns of
+  their link names. *Move furniture* beside *Build a plan* then highlights such a body
+  under the pointer; it is dragged across the floor and turned with the bar's Turn
+  buttons or Q and E. `cramera_bridge.plans.arranging` checks each move in the twin
+  and refuses one that would run into the robot or anything the body did not touch
+  before; no move is taken while a plan runs. The plan builder keeps the
+  `EnvironmentLayout` in `environment-layouts/` of its data directory, apart from the
+  bundle, hands it to every demo, staging, validation and physics run as
+  `DemoDocument.environmentLayout`, moves the profile's scene and template objects and
+  its zones standing on a moved body along, draws it in its own 3D view and takes back
+  a passed validation. *Reset layout* puts every body back.
 - **Focusing the camera on a body.** Double-clicking a body in the 3D view selects it
   and glides the camera onto it: near enough to frame a small body, or onto the point
   hit for one too big to frame from where the camera stands, so a double click never

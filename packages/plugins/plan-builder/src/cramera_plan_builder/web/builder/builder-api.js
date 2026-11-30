@@ -2,7 +2,7 @@
  * The plan builder's routes as the builder page calls them.
  */
 
-import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
+import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutMoveKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
 
 /**
  * The media type of JSON bodies, which also explain errors.
@@ -291,6 +291,27 @@ export class PlanBuilderApi {
    */
   reach(model) {
     return this.#client.post(this.url(PlanBuilderRoute.REACH), { [ReachRequestKey.ROBOT]: model });
+  }
+
+  /**
+   * Move a body of an environment, once the twin shows it runs into nothing new.
+   * @param {string} environment The environment bundle's name.
+   * @param {string} body The body's link name.
+   * @param {Array<number>} pose Where its frame is to stand, `[x, y, z, qx, qy, qz, qw]`.
+   * @returns {Promise<Object>} The environment's `EnvironmentLayout` with the body moved.
+   * @throws {RequestRefused} When the move is refused, with the reason.
+   */
+  moveEnvironmentBody(environment, body, pose) {
+    return this.#client.post(this.url(PlanBuilderRoute.LAYOUT_MOVE), { [LayoutMoveKey.ENVIRONMENT]: environment, [LayoutMoveKey.BODY]: body, [LayoutMoveKey.POSE]: pose });
+  }
+
+  /**
+   * Put every body of an environment back where its bundle places it.
+   * @param {string} environment The environment bundle's name.
+   * @returns {Promise<Object>} The environment's `EnvironmentLayout`, without moved bodies.
+   */
+  resetEnvironmentLayout(environment) {
+    return this.#client.post(this.url(PlanBuilderRoute.LAYOUT_RESET), { [LayoutResetKey.ENVIRONMENT]: environment });
   }
 
   /**

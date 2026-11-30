@@ -103,6 +103,11 @@ class BridgeModule(StrEnum):
     Mirrors where the real robot stands.
     """
 
+    ARRANGER = "cramera_bridge.plans.arranging"
+    """
+    Checks a move of an environment's body.
+    """
+
 
 # %% output
 

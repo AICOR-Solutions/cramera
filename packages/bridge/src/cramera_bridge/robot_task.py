@@ -54,6 +54,7 @@ from cramera_protocol.bundle.acceptance import AcceptanceMetrics
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.index import SceneIndexEntry, SceneName
 from cramera_protocol.bundle.scene import Camera, SceneDescription
+from cramera_protocol.environment_layout import EnvironmentLayout
 from cramera_protocol.live_messages import (
     RecordingSaveRequest,
     SavedScene,
@@ -212,6 +213,7 @@ class RobotTaskDemo(ABC):
         robot_name: str,
         task_identifier: str,
         task: str,
+        layout: Optional[EnvironmentLayout] = None,
         **fields: Any,
     ) -> Self:
         """
@@ -224,12 +226,14 @@ class RobotTaskDemo(ABC):
         :param robot_name: The robot's part of the recording's name.
         :param task_identifier: The task's part of the recording's name.
         :param task: What the task does, as the scene picker labels it.
+        :param layout: Where a person moved bodies of the environment; None stands every
+            body where the bundle places it.
         :param fields: The other fields of the demo.
         :return: The demo.
         :raises BundleNotFound: When the directory holds no bundle.
         :raises EnvironmentBundleHoldsRobot: When the bundle holds a robot model.
         """
-        environment = BundleEnvironment(directory)
+        environment = BundleEnvironment(directory, layout=layout)
         scene = environment.contents.scene
         if any(model.robot for model in scene.models):
             raise EnvironmentBundleHoldsRobot(environment.directory)

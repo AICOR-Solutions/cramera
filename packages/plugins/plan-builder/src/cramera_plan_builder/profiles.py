@@ -12,6 +12,7 @@ from pathlib import Path
 from typing_extensions import List, Mapping, Optional
 
 from cramera_plan_builder.exceptions import RunModeNotOffered
+from cramera_protocol.environment_layout import EnvironmentLayout
 from cramera_protocol.geometry import Pose
 from cramera_protocol.plan_builder import (
     DemoDocument,
@@ -172,6 +173,58 @@ class ConfiguredProfile:
                 None,
             ),
             connection=connection,
+        )
+
+    def arranged(self, layout: EnvironmentLayout) -> ConfiguredProfile:
+        """
+        :param layout: Where a person moved bodies of an environment.
+        :return: This profile with its scene's and templates' objects, and its zones,
+            standing on a moved body of the profile's environment moved along with it;
+            plans in another environment are left as they are.
+        """
+        profile = self.profile
+        if profile is None or profile.environment != layout.environment:
+            return self
+        scene = None if self.scene is None else self.carried_plan(self.scene, layout)
+        return replace(
+            self,
+            profile=replace(
+                profile,
+                zones=[
+                    replace(zone, area=layout.carried_area(zone.area))
+                    for zone in profile.zones
+                ],
+            ),
+            templates=[
+                replace(template, plan=self.carried_plan(template.plan, layout))
+                for template in self.templates
+            ],
+            scene=scene,
+            simulated_objects=(
+                None
+                if self.simulated_objects is None or scene is None
+                else scene.objects
+            ),
+        )
+
+    def carried_plan(
+        self, plan: PlanDocument, layout: EnvironmentLayout
+    ) -> PlanDocument:
+        """
+        :param plan: The profile's scene or one of its templates.
+        :param layout: Where a person moved bodies of the profile's environment.
+        :return: The plan with every object standing on a moved body moved along, when
+            it is in the layout's environment.
+        """
+        environment = plan.environment or self.profile.environment
+        if environment != layout.environment:
+            return plan
+        return replace(
+            plan,
+            objects=[
+                replace(planned, pose=layout.carried_pose(planned.pose))
+                for planned in plan.objects
+            ],
         )
 
     @staticmethod

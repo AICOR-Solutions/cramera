@@ -20,6 +20,7 @@ from typing_extensions import Any, Dict, List, Optional, Self
 
 from cramera_protocol.bundle.index import SceneIndexEntry, SceneName
 from cramera_protocol.document import JsonDocument, ValueLocation, document_field
+from cramera_protocol.environment_layout import EnvironmentLayout
 from cramera_protocol.geometry import Bounds, Pose, Vector3
 from cramera_protocol.live_messages import (
     ConstraintMonitorType,
@@ -233,6 +234,18 @@ class PlanBuilderRoute(StrEnum):
     """
     The joint positions the real robot's drivers report last, mirrored while the
     builder is attached to the real robot.
+    """
+
+    LAYOUT_MOVE = "environment-layout/move"
+    """
+    Moves a body of an environment once the twin shows it runs into nothing new; a
+    posted layout move answers with the environment's layout.
+    """
+
+    LAYOUT_RESET = "environment-layout/reset"
+    """
+    Puts every body of an environment back where its bundle places it; a posted layout
+    reset answers with the empty layout.
     """
 
 
@@ -2579,6 +2592,11 @@ class PlanBuilderCatalogKey(StrEnum):
     The deployment's world as its plans start from it, which a new plan copies.
     """
 
+    LAYOUTS = "layouts"
+    """
+    Where a person moved the bodies of each environment.
+    """
+
 
 @dataclass(kw_only=True)
 class PlanBuilderCatalog(JsonDocument):
@@ -2700,6 +2718,14 @@ class PlanBuilderCatalog(JsonDocument):
     simulation, the simulated scene's objects; None without a robot profile.
     """
 
+    layouts: List[EnvironmentLayout] = document_field(
+        PlanBuilderCatalogKey.LAYOUTS, default_factory=list
+    )
+    """
+    Where a person moved bodies of an environment, one layout per environment that has
+    moved bodies.
+    """
+
 
 # %% demos
 
@@ -2788,6 +2814,11 @@ class DemoDocumentKey(StrEnum):
     The topics a run on the real robot needs published for the plan's steps.
     """
 
+    ENVIRONMENT_LAYOUT = "environmentLayout"
+    """
+    Where a person moved the environment's bodies.
+    """
+
 
 @dataclass(kw_only=True)
 class DemoDocument(JsonDocument):
@@ -2857,6 +2888,14 @@ class DemoDocument(JsonDocument):
     """
     The topics a run on the real robot needs published for the plan's steps, as the
     robot profile's skills name them; a run missing one is refused before it moves.
+    """
+
+    environment_layout: Optional[EnvironmentLayout] = document_field(
+        DemoDocumentKey.ENVIRONMENT_LAYOUT, default=None
+    )
+    """
+    Where a person moved bodies of the plan's environment, which the run's world stands
+    them at; None leaves every body where the environment bundle places it.
     """
 
 

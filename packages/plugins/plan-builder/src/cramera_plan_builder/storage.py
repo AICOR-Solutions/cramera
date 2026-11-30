@@ -42,6 +42,11 @@ class StorageDirectory(StrEnum):
     The robots' model descriptions the 3D view loads, below :attr:`BUILDER`.
     """
 
+    LAYOUTS = "environment-layouts"
+    """
+    Where a person moved each environment's furniture, below :attr:`BUILDER`.
+    """
+
     THUMBNAILS = "object-thumbnails"
     """
     The object models' pictures the builder page rendered, below :attr:`BUILDER`; a
@@ -98,6 +103,13 @@ class PlanBuilderStorage:
         The directory of the robots' model descriptions.
         """
         return self.directory / StorageDirectory.ROBOTS
+
+    @property
+    def layouts(self) -> Path:
+        """
+        The directory of the environments' layouts.
+        """
+        return self.directory / StorageDirectory.LAYOUTS
 
     @property
     def thumbnails(self) -> Path:

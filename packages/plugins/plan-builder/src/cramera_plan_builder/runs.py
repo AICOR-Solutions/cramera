@@ -779,6 +779,12 @@ class DemoRunner:
     The demo started last, running or ended.
     """
 
+    staged_twin: Optional[str] = field(default=None, init=False)
+    """
+    The source of the demo started last when it stages the scene page's world, else
+    None.
+    """
+
     lock: threading.Lock = field(default_factory=threading.Lock, init=False)
     """
     Lets one request at a time start, stop or read the demo.
@@ -846,13 +852,15 @@ class DemoRunner:
             ),
             prepared=prepared,
         )
+        self.staged_twin = None
         return self.current.status()
 
     def stage_unless_running(self, demo: DemoDocument) -> RunStatus:
         """
         Stage a world for the viewer's scene page to follow, unless a demo runs, whose
         world the page follows instead: a run, on the real robot above all, is never
-        replaced by looking at the scene.
+        replaced by looking at the scene. A staged world of another demo, such as one
+        whose environment's layout changed since, is staged anew.
 
         :param demo: The world to stage, as a plan without steps.
         :return: The state of the running demo, or of the one staged.
@@ -863,8 +871,13 @@ class DemoRunner:
         """
         with self.lock:
             if self.current is not None and self.current.process.poll() is None:
-                return self.current.status()
-            return self.started(demo, RunMode.STAGE)
+                source = self.template.render(demo).source
+                if self.staged_twin is None or self.staged_twin == source:
+                    return self.current.status()
+                self.current.stop(self.stop_timeout)
+            status = self.started(demo, RunMode.STAGE)
+            self.staged_twin = self.template.render(demo).source
+            return status
 
     def write_grounding(self, source: DemoSource, grounding: ValidatedGrounding) -> str:
         """

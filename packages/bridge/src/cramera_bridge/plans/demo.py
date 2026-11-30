@@ -331,6 +331,7 @@ class PlannedTaskDemo(RobotTaskDemo):
             Path(document.environment_directory),
             robot_name=performing.model,
             task_identifier=plan.file_name(),
+            layout=document.environment_layout,
             **fields,
         )
 

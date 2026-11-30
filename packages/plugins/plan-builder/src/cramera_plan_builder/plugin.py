@@ -30,6 +30,7 @@ from cramera_plan_builder.goal_editors import GoalEditorLoader, GoalEditorRoutes
 from cramera_plan_builder.mirroring import PostureMirror
 from cramera_plan_builder.routes import PlanBuilderRoutes
 from cramera_plan_builder.runs import DEMO_PREPARATION, DemoRunner
+from cramera_plan_builder.layouts import EnvironmentArrangements, LayoutStore
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.scans import SceneScans
 from cramera_plan_builder.services import PlanBuilderServices
@@ -119,6 +120,13 @@ class PlanBuilderPlugin(ViewerPlugin):
     reaches: RobotReaches = field(default_factory=RobotReaches)
     """
     Measures what robot models reach.
+    """
+
+    arrangements: EnvironmentArrangements = field(
+        default_factory=EnvironmentArrangements
+    )
+    """
+    Checks a move of an environment's body in the twin.
     """
 
     mirror: PostureMirror = field(default_factory=PostureMirror)
@@ -212,7 +220,9 @@ class PlanBuilderPlugin(ViewerPlugin):
             limits=self.limits,
             live_url=f"{LIVE_SCHEME}://{LIVE_HOST}:{port}",
             template=self.template,
-            profile=profile,
+            configured_profile=profile,
+            layout_store=LayoutStore(directory=storage.layouts),
+            arrangements=self.arrangements,
             scans=self.scans,
             validations=self.validations,
             reaches=self.reaches,
@@ -237,6 +247,8 @@ class PlanBuilderPlugin(ViewerPlugin):
         if profile.profile is not None:
             expected = profile.expected_validation_order()
             self.warm_ups.when_released(lambda: self.validations.prepare(expected))
+            if profile.profile.movable_bodies:
+                self.warm_ups.when_released(self.arrangements.prepare)
         if profile.twin() is None or self.routes_built is None:
             self.warm_ups.release()
             return
@@ -248,6 +260,7 @@ class PlanBuilderPlugin(ViewerPlugin):
         """
         self.mirror.close()
         self.validations.close()
+        self.arrangements.close()
         if self.routes_built is not None:
             self.routes_built.runner.end_prepared()
 

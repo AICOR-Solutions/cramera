@@ -61,6 +61,7 @@ import { PageStatus } from '../../../core/page-status.js';
 import { RequestRefused } from './builder-api.js';
 import { seenImageFigures } from './seen-images.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
+import { layoutOf } from './environment-layout.js';
 import { DomEvent, Elements, PlanAction, showText } from './elements.js';
 import { FreePlace } from './free-place.js';
 import { GoalEditorChooser } from './goal-chooser.js';
@@ -2751,7 +2752,7 @@ export class BuilderPage {
     if (environment !== this.#shownEnvironment) {
       this.#shownEnvironment = environment;
       this.#readAnnotations(environment);
-      this.#scene.showEnvironment(environment).then(() => this.#scene?.frame());
+      this.#scene.showEnvironment(environment, layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment)).then(() => this.#scene?.frame());
     }
     const robots = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.POSE]]));
     const postures = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {}]));

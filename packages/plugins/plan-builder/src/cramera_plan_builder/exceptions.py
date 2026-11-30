@@ -976,6 +976,77 @@ class ReachNotMeasured(BridgeProcessFailed):
 
 
 @dataclass
+class ArrangementNotChecked(BridgeProcessFailed):
+    """
+    A move of an environment's body whose check ended without an answer.
+    """
+
+    def message(self) -> str:
+        return f"Could not check where the furniture would stand: {self.reason}"
+
+
+# %% environment layouts
+
+
+@dataclass
+class BodyNotMovable(PlanBuilderError):
+    """
+    A move of an environment's body the robot profile does not let a person move, such
+    as a wall or the floor.
+    """
+
+    body: str
+    """
+    The body's kind in words, such as ``wall``.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.FORBIDDEN
+
+    def message(self) -> str:
+        return f"The {self.body} is part of the room and stays where it is."
+
+
+@dataclass
+class LayoutChangeWhileRunning(PlanBuilderError):
+    """
+    A change of an environment's layout while a plan runs in it.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.CONFLICT
+
+    def message(self) -> str:
+        return "A plan is running. Stop it before moving furniture."
+
+
+@dataclass
+class MoveRunsIntoObstacles(PlanBuilderError):
+    """
+    A move of an environment's body that would put it into the robot or other things.
+    """
+
+    body: str
+    """
+    The body's kind in words, such as ``table``.
+    """
+
+    obstacles: List[str]
+    """
+    What it would run into, each as a person is told of it.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.CONFLICT
+
+    def message(self) -> str:
+        return (
+            f"The {self.body} would run into {' and '.join(self.obstacles)} there, "
+            "so it stays where it was."
+        )
+
+
+@dataclass
 class NoTwin(PlanBuilderError):
     """
     A request for the deployment's scene where no robot profile is configured, so the

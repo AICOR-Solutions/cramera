@@ -375,6 +375,13 @@ from cramera_protocol.reach import (
     RobotReachKey,
     TableTopKey,
 )
+from cramera_protocol.environment_layout import (
+    EnvironmentLayoutKey,
+    LayoutMoveKey,
+    LayoutResetKey,
+    PlacedBodyKey,
+    SupportKey,
+)
 from cramera_protocol.robot_profile import (
     ExecutorKind,
     PerceptionSettingsKey,
@@ -780,6 +787,11 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     ReachRequestKey,
     RobotReachKey,
     TableTopKey,
+    EnvironmentLayoutKey,
+    PlacedBodyKey,
+    SupportKey,
+    LayoutMoveKey,
+    LayoutResetKey,
     PlanTemplateKey,
     RegionKind,
     DetectionRegionKey,

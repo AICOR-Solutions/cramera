@@ -33,7 +33,11 @@ from cramera_plan_builder.exceptions import (
     RefusedRequest,
     PlanNotValidated,
     UnsupportedByCatalog,
+    BodyNotMovable,
+    LayoutChangeWhileRunning,
+    MoveRunsIntoObstacles,
 )
+from cramera_plan_builder.layouts import EnvironmentArrangements, LayoutStore
 from cramera_plan_builder.mirroring import PostureMirror
 from cramera_plan_builder.plans import CatalogCheck, PlanCheck, PlanStore
 from cramera_plan_builder.profiles import ConfiguredProfile
@@ -45,7 +49,15 @@ from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
 from cramera_plan_builder.warm_ups import WarmUps
 from cramera_plan_builder.workspace import RobotModelFiles, WorkspaceLoader
+from cramera_protocol.arrangement import ArrangementOrder
 from cramera_protocol.detection import ScanRequest
+from cramera_protocol.environment_layout import (
+    BodyLabel,
+    EnvironmentLayout,
+    LayoutMove,
+    LayoutReset,
+    PlacedBody,
+)
 from cramera_protocol.grounding import PlanDiagnostics
 from cramera_protocol.plan_builder import (
     ActionSchema,
@@ -240,6 +252,12 @@ class PlanBuilderRoutes:
     Where started demos publish their world.
     """
 
+    layout_store: Optional[LayoutStore] = None
+    """
+    Where a person moved each environment's furniture; None keeps no layout, so every
+    body stands where its bundle places it.
+    """
+
     template: DemoTemplate = field(default_factory=DemoTemplate)
     """
     Renders a plan into its demo.
@@ -250,9 +268,17 @@ class PlanBuilderRoutes:
     Lists the folders the URDF picker browses.
     """
 
-    profile: ConfiguredProfile = field(default_factory=ConfiguredProfile)
+    configured_profile: ConfiguredProfile = field(default_factory=ConfiguredProfile)
     """
-    The robot profile new plans start from and its templates; none by default.
+    The robot profile new plans start from and its templates as the deployment
+    configured them; none by default.
+    """
+
+    arrangements: EnvironmentArrangements = field(
+        default_factory=EnvironmentArrangements
+    )
+    """
+    Checks a move of an environment's body in the twin.
     """
 
     scans: SceneScans = field(default_factory=SceneScans)
@@ -290,6 +316,20 @@ class PlanBuilderRoutes:
     """
     Whether the running demo's live publisher answers yet.
     """
+
+    @property
+    def profile(self) -> ConfiguredProfile:
+        """
+        The robot profile with its scene's and templates' objects and its zones moved
+        along with the furniture they stand on, as the layout of its environment says.
+        """
+        configured = self.configured_profile
+        if self.layout_store is None or configured.profile is None:
+            return configured
+        environment = configured.profile.environment
+        if environment is None:
+            return configured
+        return configured.arranged(self.layout_store.layout(environment))
 
     def declarations(self) -> List[RouteDeclaration]:
         """
@@ -341,6 +381,12 @@ class PlanBuilderRoutes:
             ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.CHECK, self.answer_check),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.REACH, self.answer_reach),
+            PluginRoute(
+                HttpMethod.POST, PlanBuilderRoute.LAYOUT_MOVE, self.answer_layout_move
+            ),
+            PluginRoute(
+                HttpMethod.POST, PlanBuilderRoute.LAYOUT_RESET, self.answer_layout_reset
+            ),
             PluginPrefixRoute(
                 HttpMethod.GET, PlanBuilderRoute.OBJECT_FILES, self.answer_object_file
             ),
@@ -387,6 +433,7 @@ class PlanBuilderRoutes:
             templates=self.profile.templates,
             unvalidated_real_runs=self.profile.unvalidated_real_runs,
             twin=self.profile.twin(),
+            layouts=[] if self.layout_store is None else self.layout_store.layouts(),
         )
 
     def robots_standing_as_profiled(self, robots: List[RobotModel]) -> List[RobotModel]:
@@ -580,19 +627,24 @@ class PlanBuilderRoutes:
         CatalogCheck(self.catalog(), self.limits).check(plan)
         return self.demo_document(plan)
 
-    def demo_document(self, plan: PlanDocument) -> DemoDocument:
+    def demo_document(
+        self, plan: PlanDocument, layout: Optional[EnvironmentLayout] = None
+    ) -> DemoDocument:
         """
         :param plan: A checked plan.
         :return: The plan with its environment's directory, found among the viewer's
             scenes, and the robot profile's zones, safety limits, how its runs in
             physics move a walking robot's base and the topics a run on the real robot
-            needs for the plan's steps.
+            needs for the plan's steps, and where a person moved the environment's
+            furniture: as `layout` says, else as the kept layout says.
         """
         profile = self.profile.profile
         environment_directory = None
         if plan.environment is not None:
             directory = self.scenes.directory_of(plan.environment).path
             environment_directory = str((directory / plan.environment).resolve())
+            if layout is None and self.layout_store is not None:
+                layout = self.layout_store.layout(plan.environment)
         return DemoDocument(
             plan=plan,
             environment_directory=environment_directory,
@@ -609,6 +661,7 @@ class PlanBuilderRoutes:
                 if profile is None
                 else plan.topics_required_on_the_real_robot(skills=profile.skills)
             ),
+            environment_layout=layout if layout is not None and layout.bodies else None,
         )
 
     def answer_demo(self, request: Request) -> Response:
@@ -898,6 +951,107 @@ class PlanBuilderRoutes:
         if reach.robot not in offered:
             raise UnsupportedByCatalog(ReachRequestKey.ROBOT, reach.robot, offered)
         return Response.of_json(self.reaches.reach(reach))
+
+    # %% environment layouts
+
+    def answer_layout_move(self, request: Request) -> Response:
+        """
+        Move a body of the profile's environment once the twin shows it runs into
+        nothing it did not touch before; the objects standing on it move along.
+
+        :param request: A request whose body is a :class:`LayoutMove`.
+        :return: The environment's layout with the body moved.
+        :raises NoTwin: When no robot profile is configured.
+        :raises BodyNotMovable: When the profile does not let a person move the body.
+        :raises LayoutChangeWhileRunning: While a plan runs.
+        :raises MoveRunsIntoObstacles: When the body would run into something.
+        """
+        move = LayoutMove.from_json(self.body(request))
+        twin = self.configured_profile.twin()
+        if twin is None or self.layout_store is None:
+            raise NoTwin()
+        label = BodyLabel(body=move.body).text()
+        movable = self.configured_profile.profile.movable_environment_bodies()
+        if move.environment != twin.environment or not movable.is_movable(move.body):
+            raise BodyNotMovable(label)
+        self.refuse_layout_change_while_running()
+        self.warm_ups.release()
+        store = self.layout_store
+        with store.lock:
+            layout = store.layout(move.environment)
+            arranged_twin = self.configured_profile.arranged(layout).twin()
+            check = self.arrangements.check(
+                ArrangementOrder(
+                    demo=self.demo_document(self.translated(arranged_twin), layout),
+                    body=move.body,
+                    pose=move.pose,
+                )
+            )
+            if check.obstacles:
+                raise MoveRunsIntoObstacles(
+                    label, self.obstacle_labels(arranged_twin, check.obstacles)
+                )
+            moved = layout.including(
+                PlacedBody(
+                    body=move.body,
+                    pose=move.pose,
+                    original=check.original,
+                    support=check.support,
+                )
+            )
+            store.keep(moved)
+        self.gate.close()
+        return Response.of_json(moved)
+
+    def answer_layout_reset(self, request: Request) -> Response:
+        """
+        Put every body of an environment back where its bundle places it.
+
+        :param request: A request whose body is a :class:`LayoutReset`.
+        :return: The environment's layout, without moved bodies.
+        :raises NoTwin: When no layouts are kept.
+        :raises LayoutChangeWhileRunning: While a plan runs.
+        """
+        reset = LayoutReset.from_json(self.body(request))
+        if self.layout_store is None:
+            raise NoTwin()
+        self.refuse_layout_change_while_running()
+        emptied = EnvironmentLayout(environment=reset.environment)
+        with self.layout_store.lock:
+            self.layout_store.keep(emptied)
+        self.gate.close()
+        return Response.of_json(emptied)
+
+    def refuse_layout_change_while_running(self) -> None:
+        """
+        :raises LayoutChangeWhileRunning: While a demo other than a staged world runs.
+        """
+        current = self.runner.current
+        if (
+            current is not None
+            and current.mode is not RunMode.STAGE
+            and current.process.poll() is None
+        ):
+            raise LayoutChangeWhileRunning()
+
+    @staticmethod
+    def obstacle_labels(twin: PlanDocument, obstacles: List[str]) -> List[str]:
+        """
+        :param twin: The world the body was moved in.
+        :param obstacles: What the arrangement check says it would run into.
+        :return: Each as a person is told of it: a robot by its label, an object by
+            its identity, a body of the environment by its kind.
+        """
+        robots = {robot.identifier: robot.label for robot in twin.robots}
+        objects = {planned.identifier for planned in twin.objects}
+        return [
+            (
+                robots[name]
+                if name in robots
+                else (name if name in objects else f"the {BodyLabel(body=name).text()}")
+            )
+            for name in obstacles
+        ]
 
     def body(self, request: Request) -> Any:
         """
