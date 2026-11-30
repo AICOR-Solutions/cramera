@@ -164,14 +164,23 @@ test('an open stream delivers until the stream of the topics followed anew opene
   assert.deepEqual(states, [StreamState.CONNECTING, StreamState.OPEN]);
 });
 
-test('a stream of topics followed anew that the viewer refuses has the page ask', () => {
-  const { updates, sources } = stream();
+test('a stream of topics followed anew that the viewer refuses leaves the open one open, and is tried again later', async () => {
+  const { updates, sources, timers } = stream();
   updates.follow([RUN]);
   updates.start();
   sources[0].opened();
+  sources[0].send(RUN, { state: 'running' });
   updates.follow([RUN, STATE]);
   sources[1].refused();
-  assert.equal(updates.state, StreamState.ASKING);
+  assert.equal(updates.state, StreamState.OPEN);
+  assert.equal(sources[0].closed, false);
+  assert.ok(sources[1].closed);
+  assert.deepEqual(await updates.read(RUN, async () => 'asked'), { state: 'running' });
+  assert.equal([...timers.pending.values()][0].milliseconds, RETRY_LATER);
+  timers.runAll();
+  assert.equal(sources.length, 3);
+  assert.match(sources[2].url, /live%2Fstate/);
+  sources[2].opened();
   assert.ok(sources[0].closed);
 });
 
@@ -306,4 +315,29 @@ test('a page still loading asks until it loaded, then connects its stream', () =
   document.defaultView.dispatchEvent(new Event('load'));
   assert.equal(sources.length, 1);
   assert.match(sources[0].url, /live%2Fstate/);
+});
+
+test('a page shown again while it still loads waits for its load before it connects', () => {
+  const document = new FakeVisibility();
+  document.readyState = 'loading';
+  document.defaultView = new EventTarget();
+  const { updates, sources } = stream({ document });
+  updates.follow([RUN]);
+  updates.start();
+  document.turn(true);
+  document.turn(false);
+  assert.equal(sources.length, 0);
+  document.readyState = 'complete';
+  document.defaultView.dispatchEvent(new Event('load'));
+  assert.equal(sources.length, 1);
+});
+
+test('a loading document without a window connects at once', () => {
+  const document = new FakeVisibility();
+  document.readyState = 'loading';
+  document.defaultView = null;
+  const { updates, sources } = stream({ document });
+  updates.follow([RUN]);
+  updates.start();
+  assert.equal(sources.length, 1);
 });

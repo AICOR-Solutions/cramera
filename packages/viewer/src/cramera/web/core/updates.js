@@ -153,6 +153,12 @@ export class UpdateStream {
   #clock;
 
   /**
+   * Whether the stream waits for the page's load event to connect.
+   * @type {boolean}
+   */
+  #waitingForLoad = false;
+
+  /**
    * Whether the stream was started and not stopped.
    * @type {boolean}
    */
@@ -244,7 +250,11 @@ export class UpdateStream {
     if (this.#started) return;
     this.#started = true;
     if (this.#document) {
-      const visibility = () => (this.#document.hidden ? this.#hide() : this.#connect());
+      const visibility = () => {
+        if (this.#document.hidden) this.#hide();
+        else if (this.#loading()) this.#connectOnceLoaded();
+        else this.#connect();
+      };
       this.#document.addEventListener('visibilitychange', visibility);
       this.#unlisten = () => this.#document.removeEventListener('visibilitychange', visibility);
     }
@@ -263,12 +273,19 @@ export class UpdateStream {
   }
 
   #connectOnceLoaded() {
-    this.#enter(StreamState.ASKING);
     const window = this.#document.defaultView;
-    const loaded = () => {
+    // a document without a window sends no load event to wait for
+    if (!window) {
+      this.#connect();
+      return;
+    }
+    this.#enter(StreamState.ASKING);
+    if (this.#waitingForLoad) return;
+    this.#waitingForLoad = true;
+    window.addEventListener('load', () => {
+      this.#waitingForLoad = false;
       if (this.#started && this.#source === null && this.#retry === null && !this.#document.hidden) this.#connect();
-    };
-    if (window) window.addEventListener('load', loaded, { once: true });
+    }, { once: true });
   }
 
   /**
@@ -385,7 +402,10 @@ export class UpdateStream {
   #failed(source) {
     if (source === this.#next && source.readyState !== SOURCE_CLOSED) return;
     if (source === this.#next) {
-      this.#askForAWhile();
+      // the open stream keeps delivering what it follows; the topics followed anew
+      // are tried again later
+      this.#closeNext();
+      this.#retryAfter(RETRY_LATER, true);
       return;
     }
     if (this.#source !== source) return;
@@ -419,12 +439,14 @@ export class UpdateStream {
   /**
    * @param {number} milliseconds How long to wait before the stream connects again,
    *   unless the page is hidden then.
+   * @param {boolean=} keepOpen Whether an open stream keeps delivering until the new
+   *   one opened.
    */
-  #retryAfter(milliseconds) {
+  #retryAfter(milliseconds, keepOpen = false) {
     this.#cancelRetry();
     this.#retry = this.#timers.setTimeout(() => {
       this.#retry = null;
-      if (!this.#document?.hidden) this.#connect();
+      if (!this.#document?.hidden) this.#connect(keepOpen);
     }, milliseconds);
   }
 
