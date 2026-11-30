@@ -40,6 +40,7 @@ from cramera_plan_builder.exceptions import (
 from cramera_plan_builder.mirroring import STALE_AFTER_SECONDS, PostureMirror
 from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.reaches import RobotReaches
+from cramera_plan_builder.routes import PublisherProbe
 from cramera_plan_builder.scans import SceneScans
 from cramera_plan_builder.validations import PlanValidations
 from cramera_plan_builder.plugin import PlanBuilderPlugin
@@ -1100,6 +1101,49 @@ def test_a_run_says_once_its_live_world_is_published(serve, output, workspace_lo
     assert building.state is RunState.RUNNING and building.published is False
     assert shown.published is True
     assert ended.published is None
+
+
+class ProxyStandIn(BaseHTTPRequestHandler):
+    """
+    A web proxy of the computer's network, as WSL hands the Windows proxy to its
+    distributions in HTTP_PROXY: it cannot reach this computer's own loopback, so it
+    answers every request it is sent with a bad gateway.
+    """
+
+    def do_GET(self) -> None:
+        self.server.asked.append(self.path)
+        self.send_response(HTTPStatus.BAD_GATEWAY)
+        self.end_headers()
+
+    def log_message(self, *arguments) -> None:
+        pass
+
+
+def test_the_live_publisher_is_asked_directly_under_a_web_proxy(monkeypatch):
+    """
+    The live publisher is on this computer: a web proxy the environment names is never
+    asked for it, so a twin under WSL's proxy is shown once its world is built.
+    """
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyStandIn)
+    proxy.asked = []
+    publisher = ThreadingHTTPServer(("127.0.0.1", 0), LivePublisherStandIn)
+    for server in (proxy, publisher):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{proxy.server_address[1]}"
+    for variable in ("HTTP_PROXY", "http_proxy"):
+        monkeypatch.setenv(variable, address)
+    for variable in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(variable, "localhost")
+
+    answered = PublisherProbe().answers(
+        f"http://{LIVE_HOST}:{publisher.server_address[1]}", object()
+    )
+    for server in (proxy, publisher):
+        server.shutdown()
+        server.server_close()
+
+    assert answered
+    assert proxy.asked == []
 
 
 def test_the_demo_interpreter_is_prepared_as_the_warm_ups_are_released_and_closed_with_the_viewer(

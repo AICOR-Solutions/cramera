@@ -130,6 +130,13 @@ How long, in seconds, the plan builder waits for the staged twin's publisher to 
 whether it is up.
 """
 
+LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+"""
+Opens addresses on this computer, such as the live publisher's, directly: a web proxy
+the environment names, as WSL names the Windows proxy to its distributions, cannot
+reach this computer's loopback and would answer each probe with an error.
+"""
+
 # %% request bodies
 
 
@@ -195,7 +202,7 @@ class PublisherProbe:
         # A publisher that does not answer yet is still building its world; its
         # pages wait, and the warm-ups say on the console when and why they start.
         try:
-            with urllib.request.urlopen(
+            with LOCAL_OPENER.open(
                 f"{live_url}{LiveRoute.INFO}", timeout=TWIN_PROBE_TIMEOUT
             ):
                 pass
