@@ -25,7 +25,7 @@ from coraplex.perception import PerceptionTask
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.robot_plans.actions.base import Action
 from cramph.composites import StatementNode
-from cramph.data_types import LifeCycleValues
+from cramph.data_types import LifeCycleValue
 from cramph.node import CompositeNode, StatechartNode
 from giskardpy.motion_statechart.graph_node import MotionStatechartNode
 from krrood.entity_query_language.core.variable import Variable
@@ -138,25 +138,25 @@ class PlanNodeStatus(StrEnum):
     """
 
     @classmethod
-    def of(cls, value: LifeCycleValues) -> PlanNodeStatus:
+    def of(cls, value: LifeCycleValue) -> PlanNodeStatus:
         """
         :param value: A node's native life cycle value.
         :return: The status it stands for.
         """
         return {
-            LifeCycleValues.NOT_STARTED: cls.CREATED,
-            LifeCycleValues.RUNNING: cls.RUNNING,
-            LifeCycleValues.PAUSED: cls.PAUSE,
-            LifeCycleValues.SUCCEEDED: cls.SUCCEEDED,
-            LifeCycleValues.FAILED: cls.FAILED,
-            LifeCycleValues.INTERRUPTED: cls.INTERRUPTED,
+            LifeCycleValue.NOT_STARTED: cls.CREATED,
+            LifeCycleValue.RUNNING: cls.RUNNING,
+            LifeCycleValue.PAUSED: cls.PAUSE,
+            LifeCycleValue.SUCCEEDED: cls.SUCCEEDED,
+            LifeCycleValue.FAILED: cls.FAILED,
+            LifeCycleValue.INTERRUPTED: cls.INTERRUPTED,
         }[value]
 
 
 FINISHED_LIFE_CYCLES = (
-    LifeCycleValues.SUCCEEDED,
-    LifeCycleValues.FAILED,
-    LifeCycleValues.INTERRUPTED,
+    LifeCycleValue.SUCCEEDED,
+    LifeCycleValue.FAILED,
+    LifeCycleValue.INTERRUPTED,
 )
 """
 The life cycle values of a node that ended.
@@ -407,7 +407,7 @@ class PerformedPlan:
         :param images: Takes and keeps the images of its perception steps.
         :return: The plan the executor runs, with the robot its context names.
         """
-        access = executor.context.get_extension(RobotAccess)
+        access = executor.context.get_extension(extension_type=RobotAccess)
         return cls(
             statechart=executor.statechart,
             plan_nodes=list(executor.plan_nodes),
@@ -531,7 +531,7 @@ class PerformedPlan:
         if not self.is_perception(node):
             return
         query = node.query
-        succeeded = node.life_cycle_state is LifeCycleValues.SUCCEEDED
+        succeeded = node.life_cycle_state is LifeCycleValue.SUCCEEDED
         reported = query.from_world() if succeeded else []
         if succeeded:
             self.perceived[node.index] = [
@@ -557,7 +557,7 @@ class PerformedPlan:
             node
             for node in self.nodes()
             if isinstance(node, Action)
-            and node.life_cycle_state is LifeCycleValues.RUNNING
+            and node.life_cycle_state is LifeCycleValue.RUNNING
         ]
         if not running:
             return None

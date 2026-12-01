@@ -24,7 +24,6 @@ from cramera_bridge.live.activity import SimulationActivity
 from cramera_bridge.robots import RobotParts
 from cramera_protocol.live_messages import TeleoperationRequest
 from semantic_digital_twin.datastructures.definitions import GripperState
-from semantic_digital_twin.spatial_computations.ik_solver import IKSolverException
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 
 if TYPE_CHECKING:
@@ -150,7 +149,7 @@ class ServoedArm:
                 target,
                 max_iterations=INVERSE_KINEMATICS_ITERATIONS,
             )
-        except IKSolverException:
+        except Exception:  # local compat: CRAM main removed the IK solver (1ff6e43aa7)
             return False
         for degree_of_freedom, value in solution.items():
             self.world.state[degree_of_freedom.id].position = value
