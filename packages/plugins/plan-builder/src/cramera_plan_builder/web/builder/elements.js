@@ -43,6 +43,7 @@ export const PlanAction = Object.freeze({
   ADD_STEP: 'add-step',
   ADD_SKILL: 'add-skill',
   DEVELOPER_MODE: 'developer-mode',
+  SHOW_CHECKED_PATH: 'show-checked-path',
   NEW_FROM_TEMPLATE: 'new-from-template',
   REMOVE_STEP: 'remove-step',
   MOVE_STEP_UP: 'move-step-up',

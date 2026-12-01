@@ -26,6 +26,7 @@ import { applyLayout, missingBodies } from './environment-layout.js';
 import { PlanPose } from './poses.js';
 import { SceneAxes } from './scene-axes.js';
 import { Footprint, ObjectGrip, STEP_UP, Surfaces } from './surface-place.js';
+import { GhostLook, GhostTrail, PreviewPlayback } from './validation-preview.js';
 
 /**
  * What a marker stands for.
@@ -134,6 +135,8 @@ export const LEGEND = Object.freeze(
     { color: MarkerColor.REACHABLE, shape: LegendShape.RING, label: 'Free-place marker an arm reaches (may still fail validation)' },
     { color: MarkerColor.UNREACHABLE, shape: LegendShape.RING, label: 'Free-place marker the arms cannot reach' },
     { color: MarkerColor.ZONE, shape: LegendShape.AREA, label: 'Zone of the robot profile on the table' },
+    { color: GhostLook.COLOR, shape: LegendShape.GHOST, label: 'Validation: path the robot was checked along (see-through, fainter for earlier steps)' },
+    { color: GhostLook.FAILED_COLOR, shape: LegendShape.GHOST, label: 'Validation: last pose the robot reached in the step that failed' },
     { color: MarkerColor.SEARCH_BOX, shape: LegendShape.EDGE, label: 'Run: box a detection looked in' },
     { color: MarkerColor.GROUNDED, shape: LegendShape.DOT, label: 'Run: where the step expected the object' },
     { color: MarkerColor.TAKEN, shape: LegendShape.EDGE, label: 'Run: perceived object the step took' },
@@ -762,6 +765,44 @@ export class PlanScene {
   #canvasListeners = [];
 
   /**
+   * Plays the steps of the validation the page waits for.
+   * @type {PreviewPlayback}
+   */
+  #playback = new PreviewPlayback();
+
+  /**
+   * The ghosts the validation's steps left.
+   * @type {GhostTrail}
+   */
+  #ghosts = new GhostTrail();
+
+  /**
+   * Where the validation played last stands the robot and the objects, which the
+   * markers show over the plan's poses; null while none plays.
+   * @type {import('./validation-preview.js').PlayedMoment|null}
+   */
+  #played = null;
+
+  /**
+   * Whether the ghosts know where the robot's links stood before the first step.
+   * @type {boolean}
+   */
+  #startNoted = false;
+
+  /**
+   * What {@link show} was handed last, to show it again once the robot returns.
+   * @type {Array<*>|null}
+   */
+  #shownLast = null;
+
+  /**
+   * The position each joint the validation's playback turned had before, by robot
+   * model and joint name, so the robot returns to it.
+   * @type {Map<THREE.Object3D, Map<string, number>>}
+   */
+  #turnedJoints = new Map();
+
+  /**
    * @param {Document} document A document.
    * @returns {boolean} Whether its browser can show the 3D view.
    */
@@ -782,7 +823,7 @@ export class PlanScene {
     this.#listeners = listeners;
     this.#loader = new SceneLoader(api);
     this.#view = new SceneView(container);
-    this.#view.scene.add(this.#lighting.group, this.#zones, this.#perception, this.#markers);
+    this.#view.scene.add(this.#lighting.group, this.#zones, this.#perception, this.#markers, this.#ghosts.group);
     this.#axes = new SceneAxes(this.#view, container.ownerDocument);
     this.#showFloor();
     this.#view.controls.addEventListener(ViewEvent.CAMERA_MOVE_STARTED, () => this.#firstFraming.notePersonMoved());
@@ -799,7 +840,7 @@ export class PlanScene {
     this.#listenOnCanvas(ViewEvent.POINTER_MOVE, (event) => this.#dragTo(event));
     this.#listenOnCanvas(ViewEvent.POINTER_UP, (event) => (this.#drag ? this.#endDrag() : this.#pick(event)));
     this.#listenOnCanvas(ViewEvent.POINTER_CANCEL, () => this.#drag && this.#endDrag());
-    this.#view.start(() => false);
+    this.#view.start((seconds) => this.#playValidation(seconds));
   }
 
   /**
@@ -875,6 +916,7 @@ export class PlanScene {
    *   reached.
    */
   show(state, live = { objects: new Map(), robots: new Map() }, overlay = new SceneOverlay()) {
+    this.#shownLast = [state, live, overlay];
     const postures = live.postures ?? new Map();
     const colors = live.colors ?? new Map();
     const stale = live.stale ?? new Set();
@@ -943,8 +985,125 @@ export class PlanScene {
         PlanScene.#fade(marker);
       }
     }
+    if (this.#played) this.#showMoment(this.#played);
     this.select(this.#selection && this.#byKey.has(this.#selection.key) ? this.#selection : null);
     this.#view.requestRender();
+  }
+
+  // %% watching a validation
+
+  /**
+   * Begin playing a validation: the ghosts of the one before go, and the steps
+   * {@link takeValidationMotion} hands over play one after another.
+   */
+  startValidationPreview() {
+    this.#playback.restart();
+    this.#ghosts.begin(null);
+    this.#startNoted = false;
+    this.#view.requestRender();
+  }
+
+  /**
+   * @param {Array<Object>} motions The `StepMotion`s of the validation's steps grounded
+   *   since, to play after those handed over before.
+   */
+  takeValidationMotion(motions) {
+    this.#playback.enqueue(motions);
+  }
+
+  /**
+   * Say the validation ended: once its steps are played, the robot and the objects
+   * return to where the plan stands them, and the ghosts stay.
+   */
+  endValidationPreview() {
+    this.#playback.end();
+  }
+
+  /**
+   * Remove the ghosts and stop playing, as the plan changed since its validation.
+   */
+  clearValidationTrail() {
+    if (this.#ghosts.size === 0 && !this.#playback.busy) return;
+    this.#ghosts.clear();
+    this.#playback.restart();
+    this.#playback.end();
+    this.#view.requestRender();
+  }
+
+  /**
+   * @param {boolean} shown Whether the ghosts are drawn.
+   */
+  showValidationTrail(shown) {
+    this.#ghosts.show(shown);
+    this.#view.requestRender();
+  }
+
+  /**
+   * Play the validation on for a frame's time: pose the robot and the objects, and leave
+   * the ghosts due.
+   * @param {number} seconds The time since the previous frame.
+   * @returns {boolean} Whether the view changed.
+   */
+  #playValidation(seconds) {
+    const played = this.#playback.advance(seconds);
+    if (!played) return false;
+    for (const ghost of played.ghosts) {
+      const robot = this.#showMoment(ghost.moment);
+      const carried = [...ghost.carried].map((identifier) => this.#byKey.get(new Selection(MarkerKind.OBJECT, identifier).key)).filter(Boolean);
+      this.#ghosts.add(robot, carried, ghost.step, ghost.failed);
+    }
+    if (played.returned) {
+      this.#played = null;
+      for (const [model, joints] of this.#turnedJoints) for (const [joint, position] of joints) model.setJointValue(joint, position);
+      this.#turnedJoints.clear();
+      if (this.#shownLast) this.show(...this.#shownLast);
+      return true;
+    }
+    if (played.moment) {
+      this.#played = played.moment;
+      this.#showMoment(played.moment);
+    }
+    return true;
+  }
+
+  /**
+   * Note the position each joint a moment turns has before the playback first turns it.
+   * @param {THREE.Object3D|undefined} model A robot's model.
+   * @param {Object<string, number>} posture The moment's joint positions by prefixed name.
+   */
+  #noteTurnedJoints(model, posture) {
+    if (!model?.joints) return;
+    if (!this.#turnedJoints.has(model)) this.#turnedJoints.set(model, new Map());
+    const noted = this.#turnedJoints.get(model);
+    for (const name of Object.keys(posture)) {
+      const joint = name.split(JOINT_NAMESPACE_SEPARATOR).at(-1);
+      if (model.joints[joint] && !noted.has(joint)) noted.set(joint, model.joints[joint].angle ?? 0);
+    }
+  }
+
+  /**
+   * Stand the robot and the objects as a moment of the validation does.
+   * @param {import('./validation-preview.js').PlayedMoment} moment The moment.
+   * @returns {THREE.Object3D|null} The robot's marker, or null without one.
+   */
+  #showMoment(moment) {
+    const robot = this.#byKey.get(new Selection(MarkerKind.ROBOT, moment.robot).key) ?? null;
+    if (robot && !this.#startNoted && robot.userData.model) {
+      // the links standing where the plan starts never show as ghosts
+      this.#ghosts.noteStart(robot);
+      this.#startNoted = true;
+    }
+    if (robot) {
+      if (moment.pose) this.#pose(robot, moment.pose);
+      this.#noteTurnedJoints(robot.userData.model, moment.posture);
+      robot.userData.posture = { ...(robot.userData.posture ?? {}), ...moment.posture };
+      PlanScene.#bend(robot);
+    }
+    for (const [identifier, pose] of moment.objects) {
+      const marker = this.#byKey.get(new Selection(MarkerKind.OBJECT, identifier).key);
+      if (marker) this.#pose(marker, pose);
+    }
+    return robot;
   }
 
   /**

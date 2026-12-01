@@ -180,9 +180,12 @@ from cramera_protocol.grounding import (
     PlanDiagnosticsKey,
 )
 from cramera_protocol.validation import (
+    MotionFrameKey,
     StepFailureReason,
+    StepMotionKey,
     StepValidationKey,
     StepVerdict,
+    ValidationPreviewKey,
     ValidationReportKey,
     ValidationRequestKey,
 )
@@ -819,6 +822,9 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     StepValidationKey,
     ValidationReportKey,
     ValidationRequestKey,
+    StepMotionKey,
+    MotionFrameKey,
+    ValidationPreviewKey,
     DiagnosticCode,
     DiagnosticSeverity,
     DiagnosticKey,

@@ -48,6 +48,8 @@ import {
   StepValidationKey,
   StepVerdict,
   ValidationReportKey,
+  ValidationPreviewKey,
+  StepMotionKey,
   ViewerEvent,
   RobotProfileKey,
   RobotSync,
@@ -65,7 +67,7 @@ import { StreamState, UpdateStream, liveTopic } from 'cramera-viewer/core/update
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, BuilderTopic, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { BuilderEnvironment, BuilderPage, BuilderTopic, PREVIEW_POLL_INTERVAL, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { CONSTRAINT_PLACEHOLDER, NO_SENTENCES, SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
@@ -83,6 +85,7 @@ import { READY, READY_FOR_REAL_ROBOT, cutOffOutcome } from '../../src/cramera_pl
 import { RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
 import { SyncText, unseenInLatestLook } from '../../src/cramera_plan_builder/web/builder/object-sync.js';
 import { actionPalette } from '../../src/cramera_plan_builder/web/builder/step-card.js';
+import { SHOW_CHECKED_PATH } from '../../src/cramera_plan_builder/web/builder/validation-preview.js';
 import { PANEL_TITLE, register } from '../../src/cramera_plan_builder/web/index.js';
 import { FakeDocument, FakeStorage } from 'cramera-testing/fake-document.mjs';
 
@@ -144,6 +147,11 @@ class FakeApi {
     this.validated.push(plan);
     const robot = plan[PlanKey.ROBOTS].find((candidate) => candidate[PlannedRobotKey.IDENTIFIER] === plan[PlanKey.SELECTED_ROBOT]) ?? plan[PlanKey.ROBOTS][0];
     return { [ValidationReportKey.STEPS]: this.validationAnswer(robot[PlannedRobotKey.STEPS]), [ValidationReportKey.SECONDS]: 2.5 };
+  }
+
+  async validationPreview() {
+    this.previewsAsked = (this.previewsAsked ?? 0) + 1;
+    return structuredClone(this.preview ?? { [ValidationPreviewKey.VALIDATION]: 0, [ValidationPreviewKey.RUNNING]: false, [ValidationPreviewKey.STEPS]: [] });
   }
 
   async cancelValidation() {
@@ -343,6 +351,28 @@ class FakeScene {
 
   show(state, live, overlay) {
     this.shown = { document: state.document, live, overlay };
+  }
+
+  startValidationPreview() {
+    this.motions = [];
+    this.previewEnded = false;
+    this.trailCleared = false;
+  }
+
+  takeValidationMotion(motions) {
+    this.motions.push(...motions);
+  }
+
+  endValidationPreview() {
+    this.previewEnded = true;
+  }
+
+  clearValidationTrail() {
+    this.trailCleared = true;
+  }
+
+  showValidationTrail(shown) {
+    this.trailShown = shown;
   }
 
   select(selection) {
@@ -2885,6 +2915,121 @@ test('a plan changed while it is validated cancels the validation at once and sa
   assert.equal(flow(root).dataset.tone, 'warning');
   assert.equal(validateButton(root).disabled, false);
   assert.equal(robotRun(root).disabled, true);
+});
+
+// %% watching the validation
+
+/**
+ * @returns {Object} A `ValidationPreview` of the validation with the number, of a step
+ *   motion per number given.
+ */
+const validationPreview = (validation, running, numbers) => ({
+  [ValidationPreviewKey.VALIDATION]: validation,
+  [ValidationPreviewKey.RUNNING]: running,
+  [ValidationPreviewKey.STEPS]: numbers.map((number) => ({ [StepMotionKey.STEP]: `step_${number}`, [StepMotionKey.NUMBER]: number, [StepMotionKey.ROBOT]: 'robot_1', [StepMotionKey.FRAMES]: [] })),
+});
+
+const motionSteps = (scene) => scene.motions.map((motion) => motion[StepMotionKey.NUMBER]);
+const trailToggle = (root) => byAction(root, PlanAction.SHOW_CHECKED_PATH)[0];
+
+/**
+ * Validate the plan while the test hands out the validation's motion.
+ * @returns {Promise<Object>} The opened page, with `answer` resolving the validation.
+ */
+async function validatingWithPreview(prepare = () => {}) {
+  const opened = await pickAndPlace(prepare);
+  const { api, root } = opened;
+  api.preview = validationPreview(3, false, [1, 2]);
+  const answer = deferred();
+  const validate = api.validate.bind(api);
+  api.validate = (plan) => answer.promise.then(() => validate(plan));
+  validateButton(root).click();
+  await settled();
+  return { ...opened, answer };
+}
+
+test('while it validates, the 3D view plays each step of the page\'s own validation as it comes, not one before', async () => {
+  const { api, scene, timer, answer } = await validatingWithPreview();
+  assert.deepEqual(scene().motions, []);
+
+  api.preview = validationPreview(4, true, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  assert.deepEqual(motionSteps(scene()), [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  assert.deepEqual(motionSteps(scene()), [1]);
+  assert.equal(scene().previewEnded, false);
+
+  api.preview = validationPreview(4, false, [1, 2, 3]);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2, 3]);
+  assert.equal(scene().previewEnded, true);
+  assert.ok(![...timer.intervals.values()].includes(PREVIEW_POLL_INTERVAL));
+});
+
+test('the validation\'s motion comes by the update stream while it is open, without asking', async () => {
+  const opened = await openStreamedPage();
+  const { api, root, stream, scene } = opened;
+  await pickObject(root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(7, false, [1]));
+  await settled();
+  const answer = deferred();
+  const validate = api.validate.bind(api);
+  api.validate = (plan) => answer.promise.then(() => validate(plan));
+  validateButton(root).click();
+  await settled();
+
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(8, true, [1, 2]));
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2]);
+  assert.equal(api.previewsAsked, undefined);
+  api.preview = validationPreview(8, false, [1, 2]);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.equal(scene().previewEnded, true);
+});
+
+test('the checked path can be hidden and shown once the validation left one', async () => {
+  const { root, api, timer, scene, answer } = await validatingWithPreview();
+  assert.equal(trailToggle(root).parentElement.hidden, true);
+  api.preview = validationPreview(4, false, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  answer.resolve();
+  await settled();
+  await settled();
+
+  const toggle = trailToggle(root);
+  assert.equal(toggle.parentElement.hidden, false);
+  assert.ok(toggle.parentElement.findAll((element) => element.textContent === SHOW_CHECKED_PATH).length > 0);
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  toggle.dispatch(DomEvent.CHANGE);
+  assert.equal(scene().trailShown, false);
+  toggle.checked = true;
+  toggle.dispatch(DomEvent.CHANGE);
+  assert.equal(scene().trailShown, true);
+});
+
+test('editing the plan after its validation removes the checked path and its toggle', async () => {
+  const { root, page, api, timer, scene, answer } = await validatingWithPreview();
+  api.preview = validationPreview(4, false, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.equal(scene().trailCleared, false);
+
+  block(root, 'park_arms').click();
+  await settled();
+
+  assert.equal(scene().trailCleared, true);
+  assert.equal(trailToggle(root).parentElement.hidden, true);
+  api.preview = validationPreview(4, false, [1, 2]);
+  page.render();
+  assert.deepEqual(motionSteps(scene()), [1]);
 });
 
 test('a render that leaves the plan as it is validated does not cancel the validation', async () => {

@@ -12,10 +12,17 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
-from typing_extensions import Callable, Optional
+from typing_extensions import Callable, List, Optional
 
-from cramera_plan_builder.bridge_processes import BridgeModule, BridgeProcess
+from cramera.updates import JsonText, UpdateSignal
+from cramera_plan_builder.bridge_processes import (
+    BridgeModule,
+    BridgeProcess,
+    ProcessFile,
+    StartedProcess,
+)
 from cramera_plan_builder.exceptions import (
     PlanBuilderError,
     ValidationCancelled,
@@ -24,10 +31,138 @@ from cramera_plan_builder.exceptions import (
 from cramera_protocol.document import JsonDocument
 from cramera_protocol.plan_builder import PlanDocument
 from cramera_protocol.validation import (
+    StepMotion,
     ValidatedGrounding,
     ValidationOrder,
+    ValidationPreview,
     ValidationReport,
 )
+
+LINE_END = b"\n"
+"""
+What ends each step's motion in a validator's motion file.
+"""
+
+# %% preview
+
+
+@dataclass(eq=False)
+class ValidationPreviews:
+    """
+    The motion of each step the validation started last grounded so far, read from its
+    validator's motion file while it runs, so a page can play the validation back while
+    it waits for the report; read and written by request threads and the reader of its
+    topic.
+    """
+
+    validation: int = 0
+    """
+    Counts the validations started.
+    """
+
+    motion_file: Optional[Path] = None
+    """
+    The motion file of the validation running now, None while none runs.
+    """
+
+    read_bytes: int = 0
+    """
+    How much of :attr:`motion_file` was read: up to the end of its last whole line.
+    """
+
+    steps: List[StepMotion] = field(default_factory=list)
+    """
+    The motion of each step read so far.
+    """
+
+    text: Optional[JsonText] = None
+    """
+    The preview's JSON as its topic sends it, None once it changed since.
+    """
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    """
+    Guards the fields above.
+    """
+
+    signal: UpdateSignal = field(default_factory=UpdateSignal)
+    """
+    Has the preview's topic read at once when a validation starts or ends.
+    """
+
+    def start(self, motion_file: Path) -> None:
+        """
+        :param motion_file: The motion file of a validation starting now, which its
+            validator may not have written yet.
+        """
+        with self.lock:
+            self.validation += 1
+            self.motion_file = motion_file
+            self.read_bytes = 0
+            self.steps = []
+            self.text = None
+        self.signal.notify()
+
+    def finish(self) -> None:
+        """
+        Read the steps the validation running now wrote last, and keep them once its
+        file is gone.
+        """
+        with self.lock:
+            self.read_new_lines()
+            self.motion_file = None
+            self.text = None
+        self.signal.notify()
+
+    def read(self) -> ValidationPreview:
+        """
+        :return: The validation started last as far as it is grounded.
+        """
+        with self.lock:
+            self.read_new_lines()
+            return self.preview()
+
+    def topic_value(self) -> JsonText:
+        """
+        :return: The preview's JSON, the same text while it did not change.
+        """
+        with self.lock:
+            self.read_new_lines()
+            if self.text is None:
+                self.text = JsonText(json.dumps(self.preview().to_json()).encode())
+            return self.text
+
+    def preview(self) -> ValidationPreview:
+        """
+        :return: The preview as read so far; the caller holds :attr:`lock`.
+        """
+        return ValidationPreview(
+            validation=self.validation,
+            running=self.motion_file is not None,
+            steps=list(self.steps),
+        )
+
+    def read_new_lines(self) -> None:
+        """
+        Read the whole lines the running validation's motion file gained since it was
+        read last; the caller holds :attr:`lock`.
+        """
+        if self.motion_file is None or not self.motion_file.is_file():
+            return
+        with self.motion_file.open("rb") as file:
+            file.seek(self.read_bytes)
+            written = file.read()
+        whole = written[: written.rfind(LINE_END) + 1]
+        if not whole:
+            return
+        self.read_bytes += len(whole)
+        self.steps.extend(
+            StepMotion.from_json(json.loads(line))
+            for line in whole.splitlines()
+            if line.strip()
+        )
+        self.text = None
+
 
 # %% validator
 
@@ -42,8 +177,32 @@ class PlanValidations(BridgeProcess):
     def module(self) -> BridgeModule:
         return BridgeModule.VALIDATOR
 
+    previews: ValidationPreviews = field(
+        default_factory=ValidationPreviews, compare=False
+    )
+    """
+    The motion of the validation started last, as far as it is grounded.
+    """
+
     def describe_failure(self, reason: str, output: str) -> PlanBuilderError:
         return ValidationFailed(reason, output)
+
+    def addressed(
+        self, order: ValidationOrder, process: StartedProcess
+    ) -> ValidationOrder:
+        """
+        :return: The order naming the motion file in the process's directory, which the
+            preview reads from now on.
+        """
+        motion_file = process.file(ProcessFile.MOTION)
+        self.previews.start(motion_file)
+        return replace(order, motion_file=str(motion_file))
+
+    def ended(self, process: StartedProcess) -> None:
+        """
+        Keep the motion the validator wrote last before its directory is removed.
+        """
+        self.previews.finish()
 
     def describe_cancellation(self) -> PlanBuilderError:
         return ValidationCancelled(self.module)

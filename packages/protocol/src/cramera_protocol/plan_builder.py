@@ -176,6 +176,12 @@ class PlanBuilderRoute(StrEnum):
     cancelled; a post answers with the validation cancellation.
     """
 
+    VALIDATE_PREVIEW = "validate/preview"
+    """
+    The motion of each step the validation started last grounded so far, which the page
+    plays back while it waits; a get answers with the validation preview.
+    """
+
     CHECK = "check"
     """
     The grounding and check service's entry: validates a posted plan as
@@ -269,6 +275,12 @@ class PlanBuilderTopic(StrEnum):
     LAYOUTS = "layouts"
     """
     Where a person moved each environment's furniture, as the catalog's layouts.
+    """
+
+    VALIDATION_PREVIEW = "validation-preview"
+    """
+    The motion of the validation started last, as
+    :attr:`PlanBuilderRoute.VALIDATE_PREVIEW` answers it.
     """
 
     LIVE = "live"

@@ -63,6 +63,9 @@ body.builder-page { display: flex; flex-direction: column; height: 100vh; overfl
 .scene-mode[data-mode="simulation"] { color: var(--accent); }
 .scene-mode[data-mode="real"] { color: var(--danger); border-color: var(--danger); }
 .scene-mode[data-mode="result"] { color: var(--accent); border-style: dashed; }
+.scene-trail { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.scene-trail input { margin: 0; }
+.scene-trail[hidden] { display: none; }
 .scene-legend { right: 8px; max-width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; }
 .scene-legend summary { cursor: pointer; padding: 3px 8px; }
 .scene-legend ul { list-style: none; margin: 0; padding: 0 8px 6px; display: grid; gap: 3px; }

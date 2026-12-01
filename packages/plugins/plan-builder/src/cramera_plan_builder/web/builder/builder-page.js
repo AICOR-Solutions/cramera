@@ -84,6 +84,7 @@ import { RunProgress, RunView, withoutStopTraceback } from './run-view.js';
 import { SafetyBannerState, SafetyStopBanner } from './safety-stop.js';
 import { FlowFacts, FlowRequest, READY, Tone, cutOffOutcome, flowStatus, runOutcome } from './flow-status.js';
 import { REASON_TEXTS, StepsView, stepParameters } from './steps-view.js';
+import { CHECKED_PATH_TITLE, PreviewFeed, SHOW_CHECKED_PATH } from './validation-preview.js';
 
 /**
  * How often a started demo and its live world are asked for their state, in
@@ -97,6 +98,12 @@ export const POLL_INTERVAL = 1000;
  * once, so it asks rarely, for a run started from elsewhere, such as the scene page.
  */
 export const IDLE_POLL_INTERVAL = 5000;
+
+/**
+ * How often, in milliseconds, the page asks for the motion of the validation it waits
+ * for while the update stream is not open.
+ */
+export const PREVIEW_POLL_INTERVAL = 250;
 
 /**
  * The reads of the live world the page follows while a run publishes one: the parts
@@ -770,6 +777,32 @@ export class BuilderPage {
   #validating = null;
 
   /**
+   * Picks the steps of the page's own validation out of the motions the plan builder
+   * sends, which the 3D view plays back.
+   * @type {PreviewFeed}
+   */
+  #previewFeed = new PreviewFeed();
+
+  /**
+   * The trail the latest validation left in the 3D view: the plan it validated, as
+   * JSON text, and how many steps it played; null while there is none.
+   * @type {{plan: string, steps: number}|null}
+   */
+  #trail = null;
+
+  /**
+   * Whether the 3D view shows the trail of the latest validation.
+   * @type {boolean}
+   */
+  #trailShown = true;
+
+  /**
+   * Asks for the validation's motion while the update stream is not open, or null.
+   * @type {*}
+   */
+  #previewPolling = null;
+
+  /**
    * The validation a run on the real robot took away as it started, which it gives
    * back when its check refused it before anything moved; null otherwise.
    * @type {{plan: string, report: Object, sceneChanged: boolean}|null}
@@ -1099,18 +1132,20 @@ export class BuilderPage {
     for (const route of MOVING_PARTS) updates.on(liveTopic(BuilderTopic.LIVE, route), () => this.#follow());
     updates.on(BuilderTopic.POSTURE, () => this.#follow());
     updates.on(BuilderTopic.LAYOUTS, (layouts) => this.#takeLayouts(layouts));
+    updates.on(BuilderTopic.VALIDATION_PREVIEW, (preview) => this.#takePreview(preview));
     updates.onState(() => this.#schedulePolls());
     updates.follow(this.#followedTopics());
     updates.start();
   }
 
   /**
-   * @returns {Array<string>} The topics the page follows now: the run, the posture and
-   *   the layouts, and the live world while a run publishes one the page shows.
+   * @returns {Array<string>} The topics the page follows now: the run, the posture, the
+   *   layouts and the validation's motion, and the live world while a run publishes one
+   *   the page shows.
    */
   #followedTopics() {
     const world = this.#publishes(this.#run) && !this.#quietTwin() ? [...WORLD_PARTS, ...MOVING_PARTS].map((route) => liveTopic(BuilderTopic.LIVE, route)) : [];
-    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, ...world];
+    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, BuilderTopic.VALIDATION_PREVIEW, ...world];
   }
 
   /**
@@ -2043,18 +2078,110 @@ export class BuilderPage {
     const plan = structuredClone(this.state.document);
     const validating = { plan: JSON.stringify(plan), cancelled: false };
     this.#validating = validating;
-    const send = () => this.#environment.api.validate(plan).finally(() => {
-      this.#validating = null;
-    });
+    const send = async () => {
+      await this.#beginPreview(validating.plan);
+      return this.#environment.api.validate(plan).finally(() => {
+        this.#validating = null;
+      });
+    };
     const report = await this.#waitFor(send, new FlowRequest(FlowRequest.VALIDATE)).catch((error) => {
       if (validating.cancelled) this.#announce(Tone.WARNING, VALIDATION_CANCELLED);
       else this.#announceFailure('The validation', error);
       return null;
     });
+    await this.#endPreview();
     if (!report) return;
     this.#validation = { plan: validating.plan, report, sceneChanged: false };
     if (validating.cancelled) this.#announce(Tone.WARNING, VALIDATION_CANCELLED);
     else this.#announce(this.#validationPassed() ? Tone.SUCCESS : Tone.ERROR, validationMessage(report, this.state.steps(), (step) => this.state.stepLabel(step)), true);
+  }
+
+  // %% watching the validation
+
+  /**
+   * Play the validation about to start in the 3D view: the trail of the one before
+   * goes, and each step comes as it is grounded, by the update stream or, while that is
+   * not open, by asking every `PREVIEW_POLL_INTERVAL`.
+   * @param {string} plan The plan validated, as JSON text.
+   * @returns {Promise<void>} Settles once the page knows which validations came before.
+   */
+  async #beginPreview(plan) {
+    if (!this.#scene) return;
+    const stream = this.#environment.updates?.open;
+    // a page that never heard of a validation learns the latest, so it plays no old one
+    if (!stream && this.#previewFeed.known === null) await this.#pollPreview();
+    this.#previewFeed.begin();
+    this.#scene.startValidationPreview?.();
+    this.#scene.showValidationTrail?.(this.#trailShown);
+    this.#trail = { plan, steps: 0 };
+    this.#showTrailToggle();
+    if (!stream) this.#previewPolling = this.#environment.timer.repeat(() => this.#pollPreview(), PREVIEW_POLL_INTERVAL);
+  }
+
+  /**
+   * Take the validation's last steps, which the plan builder holds once it answered, and
+   * let the 3D view return the robot once it played them.
+   * @returns {Promise<void>} Settles once the last steps are taken.
+   */
+  async #endPreview() {
+    if (this.#previewPolling !== null) this.#environment.timer.cancel(this.#previewPolling);
+    this.#previewPolling = null;
+    if (!this.#scene || !this.#previewFeed.active) return;
+    await this.#pollPreview();
+    this.#scene.endValidationPreview?.();
+  }
+
+  /**
+   * Ask the plan builder for the validation's motion.
+   * @returns {Promise<void>} Settles once it is taken.
+   */
+  async #pollPreview() {
+    // User-facing (approved exception): the motion is only shown; a failed read of it
+    // leaves the validation and its report as they are.
+    const preview = await this.#environment.api.validationPreview?.().catch(() => null);
+    this.#takePreview(preview ?? null);
+  }
+
+  /**
+   * Hand the steps of the page's own validation that a preview brings to the 3D view.
+   * @param {Object|null} preview A `ValidationPreview`, or null.
+   */
+  #takePreview(preview) {
+    const steps = this.#previewFeed.take(preview);
+    if (!steps.length || !this.#scene || this.#trail === null) return;
+    this.#scene.takeValidationMotion?.(steps);
+    this.#trail.steps += steps.length;
+    this.#showTrailToggle();
+  }
+
+  /**
+   * Remove the latest validation's trail once the plan differs from the one it
+   * validated; its steps no longer describe the plan.
+   */
+  #dropOutdatedTrail() {
+    if (this.#trail === null || this.#trail.plan === JSON.stringify(this.state.document)) return;
+    this.#trail = null;
+    this.#previewFeed.stop();
+    this.#scene?.clearValidationTrail?.();
+    this.#showTrailToggle();
+  }
+
+  /**
+   * Offer the toggle of the trail while the 3D view shows one.
+   */
+  #showTrailToggle() {
+    const toggle = this.#parts.trailToggle;
+    if (!toggle) return;
+    toggle.hidden = this.#goalMode !== null || this.#trail === null || this.#trail.steps === 0;
+    this.#parts.trailCheckbox.checked = this.#trailShown;
+  }
+
+  /**
+   * @param {boolean} shown Whether the 3D view shows the latest validation's trail.
+   */
+  #setTrailShown(shown) {
+    this.#trailShown = shown;
+    this.#scene?.showValidationTrail?.(shown);
   }
 
   /**
@@ -3083,6 +3210,7 @@ export class BuilderPage {
    */
   #showScene() {
     if (!this.#scene) return;
+    this.#dropOutdatedTrail();
     // the robot's own table holds dragged objects, as the environment's furniture does
     this.#scene.setSupports(this.freePlace().supports());
     if (this.#goalMode && this.#showGoalScene()) return;
@@ -3218,6 +3346,7 @@ export class BuilderPage {
     for (const part of parts.planParts) part.hidden = true;
     // what the view shows is the editor's, not a run's
     if (parts.viewMode) parts.viewMode.hidden = true;
+    if (parts.trailToggle) parts.trailToggle.hidden = true;
     parts.builderBar.after(mode.bar);
     parts.main.prepend(mode.side);
     parts.main.classList.add(GOAL_MODE_CLASS);
@@ -3240,6 +3369,7 @@ export class BuilderPage {
     mode.side.remove();
     for (const part of parts.planParts) part.hidden = false;
     if (parts.viewMode) parts.viewMode.hidden = false;
+    this.#showTrailToggle();
     parts.main.classList.remove(GOAL_MODE_CLASS);
     const before = this.#beforeGoal;
     this.#beforeGoal = null;
@@ -3487,7 +3617,12 @@ export class BuilderPage {
     this.#root.replaceChildren(skip, bar, main);
     if (this.#environment.createScene) {
       parts.viewMode = elements.create('span', 'scene-mode');
-      stage.append(parts.viewMode, this.#legend());
+      parts.trailCheckbox = elements.input('checkbox', PlanAction.SHOW_CHECKED_PATH, () => this.#setTrailShown(parts.trailCheckbox.checked));
+      parts.trailCheckbox.checked = this.#trailShown;
+      parts.trailToggle = elements.label(SHOW_CHECKED_PATH, parts.trailCheckbox, 'scene-trail');
+      parts.trailToggle.title = CHECKED_PATH_TITLE;
+      parts.trailToggle.hidden = true;
+      stage.append(parts.viewMode, this.#legend(), parts.trailToggle);
       this.#scene = this.#environment.createScene(
         stage,
         new PlanSceneListeners(
@@ -3611,9 +3746,10 @@ export class BuilderPage {
    */
   dispose() {
     this.#environment.updates?.stop();
-    for (const handle of [this.#polling, this.#following]) if (handle !== null) this.#environment.timer.cancel(handle);
+    for (const handle of [this.#polling, this.#following, this.#previewPolling]) if (handle !== null) this.#environment.timer.cancel(handle);
     this.#polling = null;
     this.#following = null;
+    this.#previewPolling = null;
     for (const part of [this.#parts.environment, this.#parts.robots, this.#parts.steps, this.#parts.objects, this.#parts.constraints]) part?.dispose();
     this.#goalMode?.close();
     this.#goalMode = null;

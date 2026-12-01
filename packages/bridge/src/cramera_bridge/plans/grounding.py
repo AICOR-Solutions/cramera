@@ -46,6 +46,7 @@ from cramera_bridge.plans.actions import DiscoveredActions
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.detected_objects import DetectedObjects
 from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
+from cramera_bridge.plans.motion_preview import MotionPreview, StepMotionRecorder
 from cramera_bridge.plans.perception_reports import object_name
 from cramera_bridge.plans.rendered_posture import RenderedRobotPosture
 from cramera_bridge.plans.safety import WORKSPACE_MARGIN, RobotSafety
@@ -59,6 +60,7 @@ from cramph.composites import StatementNode
 from cramph.node import StatechartNode
 from cramera_protocol.validation import (
     StepFailureReason,
+    StepMotion,
     StepValidation,
     StepVerdict,
 )
@@ -161,6 +163,12 @@ class GroundedStep:
     images: List[SeenImage] = field(default_factory=list)
     """
     What a detection step saw when it was grounded.
+    """
+
+    motion: Optional[StepMotion] = None
+    """
+    How the robot moved in the copy while the step was grounded, when the grounding
+    samples motions; None otherwise, and for a step that was not tried.
     """
 
     @property
@@ -393,9 +401,20 @@ class PlanGrounding:
     robot's own camera sees.
     """
 
+    preview: Optional[MotionPreview] = None
+    """
+    Where each grounded step's motion is handed on as soon as the step is grounded;
+    None samples no motion.
+    """
+
     validation: PlanValidation = field(init=False)
     """
     Tries the steps in its copy of the world.
+    """
+
+    recorder: Optional[StepMotionRecorder] = field(init=False, default=None)
+    """
+    Samples the copy while a step is tried in it, with :attr:`preview` only.
     """
 
     copied_context: TaskContext = field(init=False)
@@ -443,6 +462,14 @@ class PlanGrounding:
             identifier: copy.rebind_world_entities(body)
             for identifier, body in self.bodies.items()
         }
+        if self.preview is not None:
+            self.recorder = StepMotionRecorder(
+                _world=copy,
+                robot=self.copied_context.robot,
+                bodies=self.copied_bodies,
+                identities=list(self.bodies),
+                frame_limit=self.preview.frame_limit,
+            )
 
     def ground(self, steps: List[PlanStep]) -> List[GroundedStep]:
         """
@@ -458,7 +485,7 @@ class PlanGrounding:
             self.workspaces = safety.workspace_check(self.copied_context)
             outside = safety.arm_outside_its_workspace(self.copied_context)
             if outside is not None and steps:
-                return [
+                refused = self.standing_still(
                     GroundedStep(
                         step=steps[0],
                         check=RefusedStep(
@@ -467,8 +494,10 @@ class PlanGrounding:
                             refusal=FailureCause.SAFETY_LIMIT,
                         ),
                     ),
-                    *[GroundedStep(step=step) for step in steps[1:]],
-                ]
+                    number=1,
+                )
+                self.hand_on([refused])
+                return [refused, *[GroundedStep(step=step) for step in steps[1:]]]
         self.step_numbers = {
             step.identifier: number for number, step in enumerate(steps, start=1)
         }
@@ -483,24 +512,59 @@ class PlanGrounding:
                 steps[position]
             ) or self.find_pick_of_held_object(steps[position])
             if out_of_order is not None:
-                grounded.append(
+                refused = self.standing_still(
                     GroundedStep(
                         step=steps[position],
                         check=StepCheck(
                             verdict=ValidationVerdict.FAILED, failure=out_of_order
                         ),
-                    )
+                    ),
+                    number=position + 1,
                 )
+                self.hand_on([refused])
+                grounded.append(refused)
                 position += 1
                 continue
             carried = self.carried_steps(steps, position)
             if len(self.arms_to_try(steps[position])) > 1:
-                grounded.extend(self.ground_with_an_arm(carried))
+                newly = self.ground_with_an_arm(carried)
             else:
-                grounded.append(self.ground_step(steps[position]))
+                newly = [self.ground_step(steps[position])]
                 carried = carried[:1]
+            self.hand_on(newly)
+            grounded.extend(newly)
             position += len(carried)
         return grounded
+
+    def hand_on(self, grounded: List[GroundedStep]) -> None:
+        """
+        :param grounded: Steps grounded just now; the motion of each that was tried is
+            handed to :attr:`preview`.
+        """
+        if self.preview is None:
+            return
+        for step in grounded:
+            if step.motion is not None:
+                self.preview.hand_on(step.motion)
+
+    def standing_still(self, grounded: GroundedStep, number: int) -> GroundedStep:
+        """
+        :param grounded: A step that failed before anything moved.
+        :param number: Its number among the robot's steps.
+        :return: It, with where the robot stands as its motion when motions are
+            sampled.
+        """
+        if self.recorder is None:
+            return grounded
+        return replace(
+            grounded,
+            motion=self.recorder.still().motion(
+                step=grounded.step.identifier,
+                number=number,
+                robot=self.preview.robot,
+                failed=not grounded.succeeded,
+            ),
+        )
 
     def find_place_before_pick(self, step: PlanStep) -> Optional[PlaceBeforePick]:
         """
@@ -688,6 +752,7 @@ class PlanGrounding:
         return [
             GroundedStep(
                 step=opening,
+                motion=self.joined_motion(attempts[0]),
                 check=EveryArmFailed(
                     verdict=ValidationVerdict.FAILED,
                     failure=NoArmCarriesObject(
@@ -701,6 +766,22 @@ class PlanGrounding:
             ),
             *[GroundedStep(step=step) for step in later],
         ]
+
+    @staticmethod
+    def joined_motion(attempt: List[GroundedStep]) -> Optional[StepMotion]:
+        """
+        :param attempt: The steps an arm that failed carried its object through.
+        :return: Their motions one after another as the failed motion of the first,
+            which the steps are reported as; None when motions are not sampled.
+        """
+        motions = [step.motion for step in attempt if step.motion is not None]
+        if not motions:
+            return None
+        return replace(
+            motions[0],
+            failed=True,
+            frames=[frame for motion in motions for frame in motion.frames],
+        )
 
     def workspace_cause(self, body: Body, step: PlanStep) -> Optional[str]:
         """
@@ -801,6 +882,26 @@ class PlanGrounding:
         return f"where {step.identifier} leaves it"
 
     def ground_step(self, step: PlanStep) -> GroundedStep:
+        """
+        :param step: The next step of the performing robot.
+        :return: How it was grounded where the steps before it left the copy, with how
+            the robot moved meanwhile when motions are sampled.
+        """
+        if self.recorder is None:
+            return self.try_step(step)
+        with self.recorder.recording() as recording:
+            grounded = self.try_step(step)
+        return replace(
+            grounded,
+            motion=recording.motion(
+                step=step.identifier,
+                number=self.step_numbers.get(step.identifier, 0),
+                robot=self.preview.robot,
+                failed=not grounded.succeeded,
+            ),
+        )
+
+    def try_step(self, step: PlanStep) -> GroundedStep:
         """
         :param step: The next step of the performing robot.
         :return: How it was grounded where the steps before it left the copy.

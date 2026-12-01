@@ -5,6 +5,8 @@ failed or went unchecked, and the run mode that starts only for a validated plan
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from cramera_protocol.browser import BROWSER_ENUMERATIONS
@@ -17,8 +19,13 @@ from cramera_protocol.plan_builder import (
 )
 from cramera_protocol.bundle.scene import PerceptionImageSource
 from cramera_protocol.detection import InlineImage
+from cramera_protocol.plan_builder import PlanBuilderRoute, PlanBuilderTopic
 from cramera_protocol.validation import (
     GroundedStepDocument,
+    MotionFrame,
+    MotionFrameKey,
+    StepMotion,
+    StepMotionKey,
     StepFailureReason,
     StepValidation,
     StepValidationKey,
@@ -28,6 +35,8 @@ from cramera_protocol.validation import (
     ValidatedGrounding,
     ValidationReport,
     ValidationReportKey,
+    ValidationPreview,
+    ValidationPreviewKey,
     ValidationRequest,
 )
 
@@ -162,3 +171,65 @@ def test_a_grounding_describes_only_the_demo_it_was_made_in():
 
     assert grounding.describes(DemoDocument(plan=PlanDocument(name="tower")))
     assert not grounding.describes(DemoDocument(plan=PlanDocument(name="sort")))
+
+
+# %% the motion a validation shows while it runs
+
+
+def placing_motion(failed: bool = False) -> StepMotion:
+    return StepMotion(
+        step="step_3",
+        number=3,
+        robot="tracy",
+        failed=failed,
+        joints=["tracy/left_shoulder_pan_joint", "tracy/left_elbow_joint"],
+        frames=[
+            MotionFrame(
+                pose=[0, 0, 0, 0, 0, 0, 1],
+                positions=[0.1, -1.2],
+                objects={"red_cube": [0.6, 0.1, 1.0, 0, 0, 0, 1]},
+            ),
+            MotionFrame(pose=[0, 0, 0, 0, 0, 0, 1], positions=[0.2, -1.1]),
+        ],
+    )
+
+
+def test_a_steps_motion_survives_its_json():
+    motion = placing_motion(failed=True)
+
+    assert StepMotion.from_json(motion.to_json()) == motion
+
+
+def test_a_steps_motion_is_not_failed_unless_it_says_so():
+    written = placing_motion().to_json()
+    del written[StepMotionKey.FAILED]
+
+    assert StepMotion.from_json(written).failed is False
+
+
+def test_a_frame_without_moved_objects_writes_none():
+    frame = MotionFrame(pose=[0, 0, 0, 0, 0, 0, 1], positions=[0.0])
+
+    assert MotionFrameKey.OBJECTS not in frame.to_json()
+
+
+def test_a_validation_preview_survives_its_json():
+    preview = ValidationPreview(validation=4, running=True, steps=[placing_motion()])
+
+    assert ValidationPreview.from_json(preview.to_json()) == preview
+
+
+def test_an_order_names_where_its_motion_is_written_only_when_asked():
+    plain = ValidationOrder(demo=DemoDocument(plan=PlanDocument(name="plan")))
+    recording = replace(plain, motion_file="/tmp/validation/motion.jsonl")
+
+    assert ValidationOrder.from_json(plain.to_json()).motion_file is None
+    assert ValidationOrder.from_json(recording.to_json()) == recording
+
+
+def test_the_browser_reads_the_names_of_a_validation_preview():
+    assert {StepMotionKey, MotionFrameKey, ValidationPreviewKey} <= set(
+        BROWSER_ENUMERATIONS
+    )
+    assert PlanBuilderRoute.VALIDATE_PREVIEW == "validate/preview"
+    assert PlanBuilderTopic.VALIDATION_PREVIEW == "validation-preview"
