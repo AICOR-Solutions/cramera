@@ -1350,6 +1350,11 @@ class PlannedRobotKey(StrEnum):
     The objects the robot's grippers hold when it starts.
     """
 
+    CONTINUED_FROM = "continuedFrom"
+    """
+    The mode of the run whose end the robot starts from.
+    """
+
     STEPS = "steps"
     """
     The robot's plan.
@@ -1399,6 +1404,16 @@ class PlannedRobot(JsonDocument):
     The objects of the plan the robot's grippers hold when it starts, as a run that
     picked them up left them: the full name of the tool frame each hangs from, by the
     object's identity.
+    """
+
+    continued_from: Optional[RunMode] = document_field(
+        PlannedRobotKey.CONTINUED_FROM, default=None
+    )
+    """
+    The mode of the simulated run the robot's start pose, posture and held objects were
+    taken from, as a plan continued from where a run left the robot has them; None for a
+    robot the plan starts otherwise. A run of another mode may not hold the objects as
+    that run did, as with and without physics a gripper holds an object differently.
     """
 
     steps: List[PlanStep] = document_field(PlannedRobotKey.STEPS, default_factory=list)

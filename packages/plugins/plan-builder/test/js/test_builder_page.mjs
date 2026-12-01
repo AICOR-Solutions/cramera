@@ -4021,10 +4021,11 @@ const LEFT_HOLDING = { milk: 'robot_1/l_gripper_tool_frame' };
 
 /**
  * End a simulated run that picked the milk up and holds it, the robot moved.
+ * @param {string} action The `PlanAction` of the button starting the run.
  * @returns {Promise<Object>} The opened page.
  */
-async function endedHoldingMilk() {
-  const opened = await runningWithMilk();
+async function endedHoldingMilk(action = PlanAction.PERFORM) {
+  const opened = await runningWithMilk(action);
   await moveLiveMilk(opened, STACKED);
   await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE, [RobotInstanceKey.JOINT_POSITIONS]: LEFT_POSTURE, [RobotInstanceKey.HELD_OBJECTS]: LEFT_HOLDING });
   await endRun(opened, RunState.FINISHED);
@@ -4107,6 +4108,106 @@ test('a plan continued from a run runs from where the run left the robot', async
   assert.deepEqual(ran[PlannedRobotKey.POSE], LEFT_POSE);
   assert.deepEqual(ran[PlannedRobotKey.JOINT_POSITIONS], LEFT_POSTURE);
   assert.deepEqual(ran[PlannedRobotKey.HELD_OBJECTS], LEFT_HOLDING);
+});
+
+// %% the mode of the run continued from
+
+const modeNote = (root) => root.findAll((element) => element.className === 'mode-note')[0];
+const offeredFirst = (root, action) => byAction(root, action)[0].classList.contains('primary');
+
+/**
+ * @param {string} action The `PlanAction` of the button starting the run continued from.
+ * @returns {Promise<Object>} The opened page, its plan continued from a run of that
+ *   button that left the robot holding the milk.
+ */
+async function continuedHoldingMilk(action) {
+  const opened = await endedHoldingMilk(action);
+  continueButton(opened.root).click();
+  await settled();
+  return opened;
+}
+
+test('after continuing, the run of the mode continued from is offered first', async () => {
+  const opened = await endedHoldingMilk(PlanAction.PERFORM);
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), false);
+  continueButton(opened.root).click();
+  await settled();
+  assert.equal(plannedRobot(opened.page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), true);
+  assert.equal(offeredFirst(opened.root, PlanAction.SIMULATE), false);
+  const physical = await continuedHoldingMilk(PlanAction.SIMULATE);
+  assert.equal(plannedRobot(physical.page)[PlannedRobotKey.CONTINUED_FROM], RunMode.SIMULATE);
+  assert.equal(offeredFirst(physical.root, PlanAction.SIMULATE), true);
+  assert.equal(offeredFirst(physical.root, PlanAction.PERFORM), false);
+});
+
+test('a robot holding an object from a run without physics notes that a run with physics may drop it', async () => {
+  const opened = await endedHoldingMilk(PlanAction.PERFORM);
+  assert.equal(modeNote(opened.root).hidden, true);
+  continueButton(opened.root).click();
+  await settled();
+  const label = plannedRobot(opened.page)[PlannedRobotKey.LABEL];
+  assert.equal(modeNote(opened.root).hidden, false);
+  assert.equal(modeNote(opened.root).textContent, `${label} holds the milk from a run without physics. Running with physics may drop it.`);
+});
+
+test('a robot holding an object from a run with physics notes that a run without physics may hold it differently', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.SIMULATE);
+  const label = plannedRobot(page)[PlannedRobotKey.LABEL];
+  assert.equal(modeNote(root).hidden, false);
+  assert.equal(modeNote(root).textContent, `${label} holds the milk from a run with physics. Running without physics may hold it differently.`);
+});
+
+test('the note on the mode goes once the robot holds nothing, the mode stays offered first', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.PERFORM);
+  page.edit(() => page.state.setObjectPose(page.state.objects()[0][PlannedObjectKey.IDENTIFIER], structuredClone(STACKED)));
+  await settled();
+  assert.equal(modeNote(root).hidden, true);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+});
+
+test('a robot continued from a run that held nothing offers the mode first without a note', async () => {
+  const opened = await runningWithMilk(PlanAction.SIMULATE);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE });
+  await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
+  assert.equal(offeredFirst(opened.root, PlanAction.SIMULATE), true);
+  assert.equal(modeNote(opened.root).hidden, true);
+});
+
+test('undoing the continuing takes the mode and its note back, redoing brings them again', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.PERFORM);
+  undoButton(root).click();
+  await settled();
+  assert.equal(PlannedRobotKey.CONTINUED_FROM in plannedRobot(page), false);
+  assert.equal(modeNote(root).hidden, true);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), false);
+  redoButton(root).click();
+  await settled();
+  assert.equal(plannedRobot(page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(modeNote(root).hidden, false);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+});
+
+test('a reload keeps the mode continued from and its note', async () => {
+  const opened = await continuedHoldingMilk(PlanAction.PERFORM);
+  const { root, page } = await reload(opened);
+  assert.equal(plannedRobot(page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+  assert.equal(modeNote(root).hidden, false);
+});
+
+test('a saved plan continued from a run opens with the mode continued from and its note', async () => {
+  const { root, api } = await continuedHoldingMilk(PlanAction.PERFORM);
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  await settled();
+  const saved = api.saved.at(-1);
+  assert.equal(saved[PlanRecordKey.DOCUMENT][PlanKey.ROBOTS][0][PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  const opened = await openPage(`${PlanBuilderPageParameter.PLAN}=${saved[PlanRecordKey.IDENTIFIER]}`, (fresh) => fresh.api.saved.push(structuredClone(saved)), { robot: false });
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), true);
+  assert.equal(modeNote(opened.root).hidden, false);
 });
 
 test('an edit after a simulated run shows the plan\'s objects again', async () => {
