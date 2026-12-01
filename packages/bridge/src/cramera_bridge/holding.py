@@ -17,6 +17,7 @@ import numpy as np
 from typing_extensions import Dict, List, Mapping
 
 from semantic_digital_twin.datastructures.definitions import GripperState
+from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.robots.robot_part_mixins import HasFingers
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, EndEffector
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
@@ -203,17 +204,16 @@ class HeldObjects:
                 if body in graspable_bodies:
                     self.world.move_branch(body, self.world.root)
 
-    def keep_gripping(self) -> None:
+    def gripping_joint_states(self) -> List[JointState]:
         """
-        Close every gripper holding an object between its fingers on it again, once
-        the physics runs: the physics starts each finger's servo where the finger
-        stands, so the fingers would hold the object without pressing and let it slip
-        out; commanded closed, as a pick leaves them, they press until they meet it.
+        :return: The closed state of every gripper holding an object between its
+            fingers. Commanded when the physics starts, the fingers press on the object
+            until they meet it; a finger's servo started where the finger stands would
+            hold the object without pressing and let it slip out.
         """
-        for end_effector in self.world.get_semantic_annotations_by_type(EndEffector):
-            if not end_effector.has_joint_state_of_type(GripperState.CLOSE):
-                continue
-            if self.between_the_fingers(end_effector):
-                end_effector.get_joint_state_by_type(GripperState.CLOSE).apply_to(
-                    self.world
-                )
+        return [
+            end_effector.get_joint_state_by_type(GripperState.CLOSE)
+            for end_effector in self.world.get_semantic_annotations_by_type(EndEffector)
+            if end_effector.has_joint_state_of_type(GripperState.CLOSE)
+            and self.between_the_fingers(end_effector)
+        ]

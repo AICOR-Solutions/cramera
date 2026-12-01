@@ -323,20 +323,11 @@ def test_a_gripper_holding_an_object_by_friction_is_commanded_closed_on_it(
     demo = PlannedTaskDemo.of_document(document, port=0)
     world = demo.build_world()
     PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
-    robot = the_robot(demo, world)
-    left, right = (
-        robot.get_left_arm_if_specified().end_effector,
-        robot.get_right_arm_if_specified().end_effector,
-    )
-    right_fingers = right.get_joint_state_by_type(GripperState.CLOSE).connections
-    right_before = [float(connection.position) for connection in right_fingers]
+    left = the_robot(demo, world).get_left_arm_if_specified().end_effector
 
-    HeldObjects(world).keep_gripping()
+    gripping = HeldObjects(world).gripping_joint_states()
 
-    closed = left.get_joint_state_by_type(GripperState.CLOSE)
-    for connection, position in zip(closed.connections, closed.target_values):
-        assert float(connection.position) == pytest.approx(position)
-    assert [float(connection.position) for connection in right_fingers] == right_before
+    assert gripping == [left.get_joint_state_by_type(GripperState.CLOSE)]
 
 
 # %% validating and running the continued plan
@@ -356,19 +347,7 @@ def test_a_continued_plan_putting_the_held_object_down_validates(ended, request)
     "ended, kind",
     [
         ("kinematic_pick", ExecutorKind.KINEMATIC),
-        pytest.param(
-            "physics_pick",
-            ExecutorKind.PHYSICS,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "MuJoCo's start keyframe takes a mimic joint's shared degree of "
-                    "freedom without its multiplier (semantic_digital_twin "
-                    "MujocoSingleJoint.home_joint_positions), so a gripper starting "
-                    "closed springs open and drops the object; needs a fix in CRAM"
-                ),
-            ),
-        ),
+        ("physics_pick", ExecutorKind.PHYSICS),
     ],
 )
 def test_a_continued_plan_puts_the_held_object_down(ended, kind, request):
