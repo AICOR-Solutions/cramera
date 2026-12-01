@@ -374,8 +374,8 @@ class PhysicalExecution(PlanExecution):
     def running(self, world: World) -> Iterator[None]:
         """
         Put the arms in their starting posture, let the free objects be held by
-        friction, start the physics, close every gripper holding an object on it again
-        and let the objects settle; stop it when the block ends.
+        friction, start the physics with every gripper holding an object commanded
+        closed on it and let the objects settle; stop it when the block ends.
 
         :param world: The world the plans are performed in.
         """
@@ -390,8 +390,9 @@ class PhysicalExecution(PlanExecution):
             draws_scenery_meshes=self.draws_scenery_meshes,
             walking_mode=PhysicalBaseMode(self.base_in_physics),
         )
-        simulation.start_stepped_simulation()
-        HeldObjects(world).keep_gripping()
+        simulation.start_stepped_simulation(
+            commanded_joint_states=HeldObjects(world).gripping_joint_states()
+        )
         note = self.held_base_note()
         if simulation.walking and note is not None:
             print(note, flush=True)

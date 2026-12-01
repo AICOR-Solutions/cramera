@@ -208,7 +208,7 @@ def test_a_physics_run_builds_the_scenery_by_its_colliders_only(monkeypatch):
         def __post_init__(self):
             built.append(self)
 
-        def start_stepped_simulation(self):
+        def start_stepped_simulation(self, *, commanded_joint_states=()):
             pass
 
         def step_simulation(self, duration):
