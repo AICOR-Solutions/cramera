@@ -37,6 +37,7 @@ export const BuilderTopic = Object.freeze({
   RUN: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.RUN}`,
   POSTURE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.POSTURE}`,
   LAYOUTS: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LAYOUTS}`,
+  VALIDATION_PREVIEW: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.VALIDATION_PREVIEW}`,
   LIVE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LIVE}`,
 });
 
@@ -284,6 +285,14 @@ export class PlanBuilderApi {
    */
   cancelValidation() {
     return this.#client.post(this.url(PlanBuilderRoute.VALIDATE_CANCEL), {});
+  }
+
+  /**
+   * @returns {Promise<Object>} The `ValidationPreview`: the motion of each step the
+   *   validation started last grounded so far.
+   */
+  validationPreview() {
+    return this.#client.get(this.url(PlanBuilderRoute.VALIDATE_PREVIEW));
   }
 
   /**

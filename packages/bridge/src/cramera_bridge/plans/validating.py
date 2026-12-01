@@ -24,6 +24,7 @@ from typing_extensions import Any, List, Optional
 from coraplex.perception import WorldPerception
 from cramera_bridge.plans.demo import PlannedTaskDemo, SceneWorlds
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding
+from cramera_bridge.plans.motion_preview import MotionPreview
 from cramera_bridge.plans.order_command import OrderCommand
 from cramera_bridge.plans.robot_perception import RobotPerception
 from cramera_bridge.plans.workspace import RobotAnnotations
@@ -76,7 +77,8 @@ class PlanValidator:
         """
         :return: How each step of the performing robot fared, starting where
             :meth:`build_world` stands the robot. A plan that looks for no objects is
-            given the twin, which it never asks, and no camera.
+            given the twin, which it never asks, and no camera. Each step's motion is
+            appended to the order's motion file as soon as the step is grounded.
         """
         demo = self.demo()
         steps = demo.steps()
@@ -104,6 +106,10 @@ class PlanValidator:
                     safety=demo.document.safety,
                     camera=camera,
                     rendered_posture=robot.rendered_posture,
+                    preview=MotionPreview.into_file(
+                        robot=demo.robot_scene.selected_namespace,
+                        path=self.order.motion_file,
+                    ),
                 ).ground(steps)
         report = ValidationReport(
             steps=[step.to_step_validation() for step in grounded]

@@ -66,6 +66,11 @@ class ProcessFile(StrEnum):
     The order it may expect, which it prepares for while it waits.
     """
 
+    MOTION = "motion.jsonl"
+    """
+    What a validator writes of each step's motion while it runs, one line each.
+    """
+
 
 class InterpreterOption(StrEnum):
     """
@@ -475,6 +480,23 @@ class BridgeProcess(ABC):
         """
         return None
 
+    def addressed(self, order: JsonDocument, process: StartedProcess) -> JsonDocument:
+        """
+        :param order: What the module is asked.
+        :param process: The process about to be handed the order.
+        :return: The order as the process is handed it, such as naming a file of the
+            process's own directory; the order itself by default.
+        """
+        return order
+
+    def ended(self, process: StartedProcess) -> None:
+        """
+        Take what is still needed of a process's files before they are removed, once it
+        ended, answered or not; nothing by default.
+
+        :param process: The ended process.
+        """
+
     def prepare(self, expected: Optional[JsonDocument] = None) -> None:
         """
         Start the process of the first order ahead, so its imports are done when the
@@ -514,7 +536,7 @@ class BridgeProcess(ABC):
             self.timeout, lambda: (timed_out.set(), process.process.kill())
         )
         deadline.start()
-        process.hand_over(order)
+        process.hand_over(self.addressed(order, process))
         process.process.wait()
         deadline.cancel()
         self.answering.remove(answering)
@@ -522,6 +544,7 @@ class BridgeProcess(ABC):
         answer_file = process.file(ProcessFile.ANSWER)
         answered = process.process.returncode == 0 and answer_file.is_file()
         answer = answer_file.read_text(encoding="utf-8") if answered else None
+        self.ended(process)
         process.end()
         self.next_process.prepare(self.command, self.expected_order(order))
         if answering.cancelled.is_set():

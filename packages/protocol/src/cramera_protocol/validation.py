@@ -405,6 +405,11 @@ class ValidationOrderKey(StrEnum):
     Whether the robot starts from the joint positions the real robot reports.
     """
 
+    MOTION_FILE = "motionFile"
+    """
+    Where the validator writes each step's motion as soon as the step is grounded.
+    """
+
 
 @dataclass(kw_only=True)
 class ValidationOrder(JsonDocument):
@@ -432,4 +437,191 @@ class ValidationOrder(JsonDocument):
     """
     Whether the robot starts from the joint positions the real robot reports, rather
     than from the posture the plan gives it.
+    """
+
+    motion_file: Optional[str] = document_field(
+        ValidationOrderKey.MOTION_FILE, default=None
+    )
+    """
+    The file the validator appends each grounded step's :class:`StepMotion` to, as one
+    line of JSON, as soon as the step is grounded, so a page can show the validation
+    while it runs; None records no motion. What it records changes no verdict.
+    """
+
+
+# %% the motion a validation shows while it runs
+
+
+class MotionFrameKey(StrEnum):
+    """
+    The keys of one moment of a step's motion.
+    """
+
+    POSE = "pose"
+    """
+    Where the robot's description starts.
+    """
+
+    POSITIONS = "positions"
+    """
+    The robot's joint positions.
+    """
+
+    OBJECTS = "objects"
+    """
+    Where the objects the step moves lie.
+    """
+
+
+@dataclass(kw_only=True)
+class MotionFrame(JsonDocument):
+    """
+    One moment of a step's motion as a validation tried it in its copy of the twin.
+    """
+
+    pose: List[float] = document_field(MotionFrameKey.POSE)
+    """
+    Where the frame the robot's description starts at stands, as x, y, z and the
+    quaternion x, y, z, w, in the world's coordinates.
+    """
+
+    positions: List[float] = document_field(
+        MotionFrameKey.POSITIONS, default_factory=list
+    )
+    """
+    The position of each of the robot's joints, in the order of
+    :attr:`StepMotion.joints`.
+    """
+
+    objects: Optional[Dict[str, List[float]]] = document_field(
+        MotionFrameKey.OBJECTS, default=None
+    )
+    """
+    The pose of each object of the plan the step moves, such as one it carries, by its
+    identity; None when it moves none.
+    """
+
+
+class StepMotionKey(StrEnum):
+    """
+    The keys of a step's motion.
+    """
+
+    STEP = "step"
+    """
+    The step's identity.
+    """
+
+    NUMBER = "number"
+    """
+    The step's number among the robot's steps.
+    """
+
+    ROBOT = "robot"
+    """
+    The robot moving.
+    """
+
+    FAILED = "failed"
+    """
+    Whether the step failed.
+    """
+
+    JOINTS = "joints"
+    """
+    The names of the robot's joints.
+    """
+
+    FRAMES = "frames"
+    """
+    The moments of the motion.
+    """
+
+
+@dataclass(kw_only=True)
+class StepMotion(JsonDocument):
+    """
+    How the robot moved in one step as a validation tried it in its copy of the twin,
+    sampled at a few moments, so a page can play the validation back; a failed step
+    ends where the robot stood when it failed.
+    """
+
+    step: str = document_field(StepMotionKey.STEP)
+    """
+    The step's identity.
+    """
+
+    number: int = document_field(StepMotionKey.NUMBER)
+    """
+    The step's number among the performing robot's steps, counted from one.
+    """
+
+    robot: str = document_field(StepMotionKey.ROBOT)
+    """
+    The identity of the plan's robot performing the step.
+    """
+
+    failed: bool = document_field(StepMotionKey.FAILED, default=False)
+    """
+    Whether the step failed; its last frame is then where the robot stood when it did.
+    """
+
+    joints: List[str] = document_field(StepMotionKey.JOINTS, default_factory=list)
+    """
+    The robot's movable joints by their prefixed names, as a live robot names them.
+    """
+
+    frames: List[MotionFrame] = document_field(
+        StepMotionKey.FRAMES, default_factory=list
+    )
+    """
+    The motion's moments in their order, the first and the last included; one frame
+    for a step that did not move.
+    """
+
+
+class ValidationPreviewKey(StrEnum):
+    """
+    The keys of the motion of the validation started last.
+    """
+
+    VALIDATION = "validation"
+    """
+    Which validation it is.
+    """
+
+    RUNNING = "running"
+    """
+    Whether the validation still runs.
+    """
+
+    STEPS = "steps"
+    """
+    The motion of each step grounded so far.
+    """
+
+
+@dataclass(kw_only=True)
+class ValidationPreview(JsonDocument):
+    """
+    The motion of each step the validation started last grounded so far, in the order
+    the steps were grounded, which a page plays back while it waits for the report.
+    """
+
+    validation: int = document_field(ValidationPreviewKey.VALIDATION, default=0)
+    """
+    Counts the validations started, so a page tells a new one from the one before; 0
+    before any.
+    """
+
+    running: bool = document_field(ValidationPreviewKey.RUNNING, default=False)
+    """
+    Whether the validation still runs, so more steps may come.
+    """
+
+    steps: List[StepMotion] = document_field(
+        ValidationPreviewKey.STEPS, default_factory=list
+    )
+    """
+    The motion of each step grounded so far.
     """

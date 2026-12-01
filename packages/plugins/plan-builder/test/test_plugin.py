@@ -97,6 +97,7 @@ from cramera_protocol.validation import (
     StepVerdict,
     ValidationCancellation,
     ValidationOrder,
+    ValidationPreview,
     ValidationReport,
     ValidationRequest,
 )
@@ -464,6 +465,7 @@ def test_the_run_the_posture_and_the_layouts_are_topics_of_the_update_stream(
         PlanBuilderTopic.RUN,
         PlanBuilderTopic.POSTURE,
         PlanBuilderTopic.LAYOUTS,
+        PlanBuilderTopic.VALIDATION_PREVIEW,
     } | {f"{PlanBuilderTopic.LIVE}{route}" for route in LIVE_TOPICS}
     assert json.loads(json_body(topics[PlanBuilderTopic.RUN].read())) == json.loads(
         get(PlanBuilderRoute.RUN).body
@@ -971,6 +973,29 @@ def validating(serve, output, workspace_loader):
     return serve(
         validating_plugin(output, workspace_loader, DATASET / "profile" / "tracy.json")
     )
+
+
+def test_the_motion_of_the_validation_started_last_is_a_route_and_a_topic(
+    serve, output, workspace_loader, plan
+):
+    plugin = validating_plugin(
+        output, workspace_loader, DATASET / "profile" / "tracy.json"
+    )
+    answerer = serve(plugin)
+    report = validate(answerer, plan)
+
+    answer = send(answerer, HttpMethod.GET, PlanBuilderRoute.VALIDATE_PREVIEW)
+    preview = ValidationPreview.from_json(json.loads(answer.body))
+    assert preview.validation == 1 and not preview.running
+    assert [motion.step for motion in preview.steps] == [
+        step.step for step in report.steps
+    ]
+    [topic] = [
+        topic
+        for topic in plugin.topics()
+        if topic.name == PlanBuilderTopic.VALIDATION_PREVIEW
+    ]
+    assert json.loads(topic.read().text) == json.loads(answer.body)
 
 
 def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_twin(

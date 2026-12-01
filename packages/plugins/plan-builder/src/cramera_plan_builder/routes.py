@@ -118,6 +118,13 @@ POSTURE_TOPIC_INTERVALS = (0.1, 1.0)
 Seconds between two reads of the real robot's posture, while it moves and once it rests.
 """
 
+VALIDATION_PREVIEW_TOPIC_INTERVALS = (0.1, 0.5)
+"""
+Seconds between two reads of the validation's motion while steps come and once none
+came for a while: a grounded step reaches the page within a tenth of a second, and a
+page left open costs two reads a second of a value kept in memory.
+"""
+
 LAYOUTS_TOPIC_INTERVAL = 5.0
 """
 Seconds between two reads of the kept layouts; a layout kept or reset by a route is
@@ -416,6 +423,11 @@ class PlanBuilderRoutes:
                 PlanBuilderRoute.VALIDATE_CANCEL,
                 self.answer_cancel_validation,
             ),
+            PluginRoute(
+                HttpMethod.GET,
+                PlanBuilderRoute.VALIDATE_PREVIEW,
+                self.answer_validation_preview,
+            ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.CHECK, self.answer_check),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.REACH, self.answer_reach),
             PluginRoute(
@@ -449,8 +461,8 @@ class PlanBuilderRoutes:
         :return: What the plan builder's pages follow in the viewer's update stream:
             the reads of the live publisher its runs publish on, named
             ``live/<route>`` below the plugin as the viewer names the default
-            publisher's, the run's state, the real robot's posture and the kept
-            layouts.
+            publisher's, the run's state, the real robot's posture, the motion of the
+            validation started last and the kept layouts.
         """
         publisher = urlsplit(self.live_url)
         live = LiveRelay(host=publisher.hostname, port=publisher.port).topics()
@@ -468,6 +480,13 @@ class PlanBuilderRoutes:
                 read=self.mirror.shown_posture,
                 interval=POSTURE_TOPIC_INTERVALS[0],
                 resting_interval=POSTURE_TOPIC_INTERVALS[1],
+            ),
+            Topic(
+                name=PlanBuilderTopic.VALIDATION_PREVIEW,
+                read=self.validations.previews.topic_value,
+                interval=VALIDATION_PREVIEW_TOPIC_INTERVALS[0],
+                resting_interval=VALIDATION_PREVIEW_TOPIC_INTERVALS[1],
+                signal=self.validations.previews.signal,
             ),
             Topic(
                 name=PlanBuilderTopic.LAYOUTS,
@@ -991,6 +1010,13 @@ class PlanBuilderRoutes:
         return Response.of_json(
             ValidationCancellation(cancelled=self.validations.cancel())
         )
+
+    def answer_validation_preview(self, request: Request) -> Response:
+        """
+        :param request: A request for the motion of the validation started last.
+        :return: The :class:`ValidationPreview`, as far as the validation is grounded.
+        """
+        return Response.of_json(self.validations.previews.read())
 
     def report_unoffered_skills(self, plan: PlanDocument) -> Optional[ValidationReport]:
         """
