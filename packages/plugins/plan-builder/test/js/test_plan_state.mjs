@@ -17,6 +17,7 @@ import {
   PlanStepKey,
   RobotModelKey,
   RobotProfileKey,
+  RunMode,
   SkillKey,
   StepConstraintKey,
 } from 'cramera-viewer/protocol.js';
@@ -427,6 +428,21 @@ test('a robot changing its model or its posture holds nothing', () => {
   const changed = holdingMilk();
   changed.state.setRobotModel(changed.robot, 'tracy');
   assert.deepEqual(held(changed.state, changed.robot), {});
+});
+
+test('a robot remembers the mode of the run it was continued from until its posture or model changes', () => {
+  const continued = (state, robot) => state.robot(robot)[PlannedRobotKey.CONTINUED_FROM];
+  const posed = holdingMilk();
+  posed.state.setRobotContinuedFrom(posed.robot, RunMode.PERFORM);
+  assert.equal(continued(posed.state, posed.robot), RunMode.PERFORM);
+  posed.state.setObjectPose(posed.milk, PlanPose.of(1, 2, 3, 0));
+  assert.equal(continued(posed.state, posed.robot), RunMode.PERFORM);
+  posed.state.setRobotPosture(posed.robot, { 'robot_1/torso_lift_joint': 0.1 });
+  assert.equal(PlannedRobotKey.CONTINUED_FROM in posed.state.robot(posed.robot), false);
+  const changed = holdingMilk();
+  changed.state.setRobotContinuedFrom(changed.robot, RunMode.SIMULATE);
+  changed.state.setRobotModel(changed.robot, 'tracy');
+  assert.equal(continued(changed.state, changed.robot), undefined);
 });
 
 test('fields are set and left out', () => {

@@ -136,6 +136,27 @@ def test_a_robot_of_an_earlier_plan_holds_nothing(read_json):
     assert robot.held_objects == {} and standing.held_objects == {}
 
 
+def test_a_robot_continued_from_a_run_reads_the_mode_of_that_run():
+    robot = PlannedRobot.from_json(
+        {
+            PlannedRobotKey.IDENTIFIER: "robot_1",
+            PlannedRobotKey.MODEL: "tracy",
+            PlannedRobotKey.LABEL: "Tracy",
+            PlannedRobotKey.POSE: [0, 0, 0, 0, 0, 0, 1],
+            PlannedRobotKey.HELD_OBJECTS: {"red_cube": "robot_1/l_gripper_tool_frame"},
+            PlannedRobotKey.CONTINUED_FROM: RunMode.PERFORM,
+        }
+    )
+    assert robot.continued_from == RunMode.PERFORM
+    assert PlannedRobot.from_json(robot.to_json()) == robot
+
+
+def test_a_robot_of_an_earlier_plan_was_continued_from_no_run(read_json):
+    robot, standing = PlanDocument.from_json(read_json("plan_builder/plan.json")).robots
+    assert robot.continued_from is None and standing.continued_from is None
+    assert PlannedRobotKey.CONTINUED_FROM not in robot.to_json()
+
+
 def test_a_step_keeps_the_monitor_and_the_switch_its_constraints_compiled_to(
     read_json,
 ):

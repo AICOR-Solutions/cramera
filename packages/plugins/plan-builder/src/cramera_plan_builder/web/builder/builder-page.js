@@ -337,6 +337,23 @@ export const EXECUTOR_TITLES = Object.freeze({
 });
 
 /**
+ * @param {string} robot The robot's name.
+ * @param {Array<string>} objects The identities of the objects the robot holds when the
+ *   plan starts, as a run left them in its grippers.
+ * @param {boolean} physical Whether that run ran with physics.
+ * @returns {string} The note beside the run buttons that a run of the other kind may
+ *   not hold the objects as that run did: without physics the fingers close through an
+ *   object, which a physics start then pushes out; with physics friction holds it.
+ */
+export function heldModeNote(robot, objects, physical) {
+  const names = objects.map((identifier) => `the ${identifier.replaceAll('_', ' ')}`);
+  const held = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const them = names.length === 1 ? 'it' : 'them';
+  const risk = physical ? `Running without physics may hold ${them} differently.` : `Running with physics may drop ${them}.`;
+  return `${robot} holds ${held} from a run ${physical ? 'with' : 'without'} physics. ${risk}`;
+}
+
+/**
  * What the button starting the live scene says when pointed at, while the scene is
  * simulated.
  */
@@ -2349,7 +2366,7 @@ export class BuilderPage {
     }
     const movedRobots = this.#robotsMovedByRun(robots);
     const held = new Set([...movedRobots.values()].flatMap((robot) => Object.keys(robot[PlannedRobotKey.HELD_OBJECTS])));
-    const end = new RunEnd(this.#movedByRun(left, held), movedRobots);
+    const end = new RunEnd(this.#movedByRun(left, held), movedRobots, this.#run[RunStatusKey.MODE]);
     if (end.isEmpty()) return;
     this.#runResult = end;
     this.report(RunResultText.SIMULATED);
@@ -2408,7 +2425,7 @@ export class BuilderPage {
 
   /**
    * Put the plan's objects and robots where a run left them, its robots holding what
-   * they held, as a change of the plan like any other: unsaved and no longer
+   * they held and remembering the mode of that run, as a change of the plan like any other: unsaved and no longer
    * validated, but the run still counts against it and its validation stays used by
    * the run.
    * @param {RunEnd} end Where the run left them.
@@ -2421,6 +2438,7 @@ export class BuilderPage {
       this.state.setRobotPose(identifier, robot[PlannedRobotKey.POSE]);
       this.state.setRobotPosture(identifier, robot[PlannedRobotKey.JOINT_POSITIONS]);
       this.state.setRobotHeldObjects(identifier, robot[PlannedRobotKey.HELD_OBJECTS]);
+      if (end.mode !== null) this.state.setRobotContinuedFrom(identifier, end.mode);
     }
     const kept = JSON.stringify(this.state.document);
     this.#runResult = null;
@@ -2843,6 +2861,7 @@ export class BuilderPage {
     parts.validationState.dataset.passed = String(passed);
     this.#showFlowStatus();
     this.#showButtons(blocked, passed, active);
+    this.#showContinuedMode();
   }
 
   /**
@@ -2966,6 +2985,36 @@ export class BuilderPage {
     }
     parts.stop.title = parts.stop.disabled ? (this.#stopping ? 'Stopping the run…' : 'No run to stop.') : 'Stop the run.';
     this.#showHistory();
+  }
+
+  /**
+   * Offer first the simulated run of the mode the active robot was continued from, and,
+   * while it holds what that run left in its grippers, note beside the run buttons that
+   * a run of the other kind, with or without physics, may not hold it so. Nothing is
+   * refused: the person may run either.
+   */
+  #showContinuedMode() {
+    const parts = this.#parts;
+    const robot = this.state.activeRobot();
+    const mode = robot?.[PlannedRobotKey.CONTINUED_FROM] ?? null;
+    const offered = [[RunMode.PERFORM, parts.perform], [RunMode.SIMULATE, parts.simulate]];
+    for (const [shown, button] of offered) button.classList.toggle('primary', shown === mode && !button.hidden);
+    const held = Object.keys(robot?.[PlannedRobotKey.HELD_OBJECTS] ?? {});
+    const physical = PHYSICAL_EXECUTORS.has(this.#executorOf(mode));
+    const otherKind = offered.some(([shown, button]) => !button.hidden && PHYSICAL_EXECUTORS.has(this.#executorOf(shown)) !== physical);
+    const note = mode !== null && held.length > 0 && otherKind ? heldModeNote(robot[PlannedRobotKey.LABEL], held, physical) : '';
+    showText(parts.modeNote, note);
+    parts.modeNote.hidden = note === '';
+  }
+
+  /**
+   * @param {string|null} mode A `RunMode`.
+   * @returns {string|undefined} The `ExecutorKind` a run of the mode executes with: the
+   *   robot profile's, else the mode's default.
+   */
+  #executorOf(mode) {
+    const executors = this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.EXECUTORS] ?? {};
+    return executors[mode] ?? DEFAULT_EXECUTORS[mode];
   }
 
   /**
@@ -3378,7 +3427,10 @@ export class BuilderPage {
     parts.runtimeCheck.title = LENIENT_CHECK.TITLE;
     flowRow.append(parts.scan, parts.validate, parts.stop, parts.runtimeCheck);
     const simulatedRow = elements.create('div', 'button-row');
-    simulatedRow.append(parts.stage, parts.perform, parts.simulate);
+    parts.modeNote = elements.create('span', 'mode-note');
+    parts.modeNote.setAttribute('aria-live', 'polite');
+    parts.modeNote.hidden = true;
+    simulatedRow.append(parts.stage, parts.perform, parts.simulate, parts.modeNote);
     const toolRow = elements.create('div', 'button-row tool-actions');
     toolRow.append(
       parts.continueRun,
@@ -3583,8 +3635,10 @@ export class RunEnd {
    *   identity.
    * @param {Map<string, Object>} robots The pose, joint positions and held objects of
    *   the robots, as a `PlannedRobot`'s entries, by identity.
+   * @param {string|null} mode The `RunMode` of the run, or null where the plan's robots
+   *   do not start from where it left them.
    */
-  constructor(objects, robots) {
+  constructor(objects, robots, mode = null) {
     /**
      * The rounded poses of the objects, by identity.
      * @type {Map<string, Array<number>>}
@@ -3595,6 +3649,11 @@ export class RunEnd {
      * @type {Map<string, Object>}
      */
     this.robots = robots;
+    /**
+     * The `RunMode` of the run, or null.
+     * @type {string|null}
+     */
+    this.mode = mode;
   }
 
   /**

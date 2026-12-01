@@ -537,6 +537,7 @@ export class PlanState {
     robot[PlannedRobotKey.MODEL] = modelName;
     robot[PlannedRobotKey.JOINT_POSITIONS] = {};
     robot[PlannedRobotKey.HELD_OBJECTS] = {};
+    delete robot[PlannedRobotKey.CONTINUED_FROM];
     const offered = new Set(this.offeredActions(robot).map((schema) => schema[ActionSchemaKey.NAME]));
     const kept = robot[PlannedRobotKey.STEPS].filter((step) => offered.has(step[PlanStepKey.ACTION]));
     for (const step of kept) {
@@ -570,7 +571,7 @@ export class PlanState {
 
   /**
    * Give a robot the posture it starts in; what its grippers held stood in the old
-   * one, so it starts holding nothing.
+   * one, so it starts holding nothing, and no longer from where a run left it.
    * @param {string} identifier The robot's identity.
    * @param {Object<string, number>} positions Its start posture by joint name.
    */
@@ -578,6 +579,16 @@ export class PlanState {
     const robot = this.robot(identifier);
     robot[PlannedRobotKey.JOINT_POSITIONS] = { ...positions };
     robot[PlannedRobotKey.HELD_OBJECTS] = {};
+    delete robot[PlannedRobotKey.CONTINUED_FROM];
+  }
+
+  /**
+   * @param {string} identifier The robot's identity.
+   * @param {string} mode The `RunMode` of the simulated run whose end the robot starts
+   *   from, holding what that run left in its grippers.
+   */
+  setRobotContinuedFrom(identifier, mode) {
+    this.robot(identifier)[PlannedRobotKey.CONTINUED_FROM] = mode;
   }
 
   /**
