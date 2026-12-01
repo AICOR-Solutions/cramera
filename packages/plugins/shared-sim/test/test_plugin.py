@@ -9,5 +9,5 @@ def test_page_in_top_bar():
 
 
 def test_browser_files_present():
-    for file in (PAGE, "shared-sim-main.js", "shared-sim.css"):
+    for file in (PAGE, "shared-sim-main.js", "iframe.js", "shared-sim.css"):
         assert (WEB_DIRECTORY / file).is_file()
