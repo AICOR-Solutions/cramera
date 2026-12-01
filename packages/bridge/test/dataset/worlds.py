@@ -205,6 +205,29 @@ class TexturedWorld:
     A body drawn from :data:`UV_MAPPED_MESH` alone.
     """
 
+    tiled_floor: Body
+    """
+    Two triangles side by side, drawn from mesh files that carry :data:`BRICKS_TEXTURE`
+    themselves, each repeating it three times across.
+    """
+
+    @staticmethod
+    def tile(x: float) -> Mesh:
+        """
+        :param x: Where the tile sits along the body's x axis.
+        :return: A triangle written with :data:`BRICKS_TEXTURE`, repeated three times.
+        """
+        return Mesh.from_trimesh(
+            mesh=trimesh.Trimesh(
+                vertices=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                faces=[[0, 1, 2]],
+                process=False,
+            ),
+            uv=numpy.array([[0.0, 0.0], [3.0, 0.0], [0.0, 3.0]]),
+            texture_file_path=str(BRICKS_TEXTURE),
+            origin=HomogeneousTransformationMatrix.from_xyz_rpy(x=x),
+        )
+
     @classmethod
     def build(cls) -> TexturedWorld:
         """
@@ -242,11 +265,21 @@ class TexturedWorld:
             name=PrefixedName("bare_panel", "kitchen"),
             visual=ShapeCollection(shapes=[Mesh(filename=str(UV_MAPPED_MESH))]),
         )
+        tiled_floor = Body(
+            name=PrefixedName("tiled_floor", "kitchen"),
+            visual=ShapeCollection(shapes=[cls.tile(0.0), cls.tile(2.0)]),
+        )
         with world.modify_world():
             world.add_kinematic_structure_entity(root)
-            for body in (wall, panel, bare_panel):
+            for body in (wall, panel, bare_panel, tiled_floor):
                 world.add_connection(FixedConnection(parent=root, child=body))
-        return cls(world=world, wall=wall, panel=panel, bare_panel=bare_panel)
+        return cls(
+            world=world,
+            wall=wall,
+            panel=panel,
+            bare_panel=bare_panel,
+            tiled_floor=tiled_floor,
+        )
 
 
 @dataclass(frozen=True)

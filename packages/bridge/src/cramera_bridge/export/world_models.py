@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy
+from trimesh.visual.texture import TextureVisuals
 from typing_extensions import Dict, List, Optional, Sequence
 
 from cramera_bridge.exceptions import MissingMeshFile
@@ -252,8 +253,9 @@ class ObjectFiles:
         :param spawn: The object's pose before the run.
         :return: The object: a combined binary glTF mesh when a shape has a
             :class:`TexturedSurface`, a box for a single untransformed box, a copied
-            mesh for a single untransformed mesh at unit scale, a combined OBJ mesh
-            otherwise, and no geometry or colour for a body without shapes.
+            mesh for a single untransformed mesh at unit scale, a combined binary glTF
+            mesh when a mesh file carries a texture, a combined OBJ mesh otherwise, and
+            no geometry or colour for a body without shapes.
         :raises MissingMeshFile: When a mesh shape names a file that does not exist.
         """
         description = ObjectDescription(identifier=str(body.name), key=key, spawn=spawn)
@@ -276,6 +278,11 @@ class ObjectFiles:
             if isinstance(shapes[0], Mesh) and shapes[0].scale == Scale():
                 self.copy_mesh(shapes[0], key, description)
                 return description
+        if any(isinstance(shape, Mesh) and shape.is_textured for shape in shapes):
+            # an OBJ holds one image, so combining packs the textures into it and
+            # breaks every texture that repeats across a face
+            self.write_textured_surfaces(body, shapes, surfaces, key, description)
+            return description
         self.combine_meshes(body, shapes, key, description)
         return description
 
@@ -374,7 +381,15 @@ class ObjectFiles:
         """
         placed = []
         for shape, surface in zip(shapes, surfaces):
-            mesh = shape.mesh.copy() if surface is None else surface.mesh.copy()
+            source = shape.mesh if surface is None else surface.mesh
+            mesh = source.copy(include_visual=False)
+            if isinstance(source.visual, TextureVisuals):
+                # a copied material copies its images, once per shape
+                mesh.visual = TextureVisuals(
+                    uv=source.visual.uv, material=source.visual.material
+                )
+            else:
+                mesh.visual = source.visual.copy()
             mesh.apply_transform(shape.origin.to_np())
             placed.append(mesh)
         assets = BundledAssets(bundle_root=self.output_directory)
