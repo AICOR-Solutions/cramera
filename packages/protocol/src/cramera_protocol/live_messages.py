@@ -1464,6 +1464,11 @@ class RobotInstanceKey(StrEnum):
     The robot's joint values.
     """
 
+    HELD_OBJECTS = "heldObjects"
+    """
+    The objects the robot's grippers hold.
+    """
+
 
 @dataclass(kw_only=True)
 class RobotInstance(JsonDocument):
@@ -1496,6 +1501,14 @@ class RobotInstance(JsonDocument):
     )
     """
     The value of each of the robot's movable joints by its prefixed name.
+    """
+
+    held_objects: Dict[str, str] = document_field(
+        RobotInstanceKey.HELD_OBJECTS, default_factory=dict
+    )
+    """
+    The free objects the robot's grippers hold, as the plan builder names objects: the
+    prefixed name of the tool frame holding each, by the object's name.
     """
 
 

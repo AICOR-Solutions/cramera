@@ -264,7 +264,7 @@ export const VALIDATION_USED = 'The last run used this validation; validate agai
  */
 export const PageChange = Object.freeze({
   KEEP_OBJECTS: 'Keep the objects where the run left them',
-  CONTINUE_FROM_RUN: 'Continue from where the run left the objects',
+  CONTINUE_FROM_RUN: 'Continue from where the run left the robot and the objects',
   CAPTURE: 'Capture the live poses',
   SCAN: 'Fill the objects from the scan',
   SYNC: 'Take the objects the robot sees',
@@ -356,7 +356,7 @@ export const TASK_HINT = Object.freeze({
  * `PlanAction` value.
  */
 export const TOOL_TITLES = Object.freeze({
-  [PlanAction.CONTINUE_FROM_RUN]: 'Move the plan\'s objects to where the run left them (Undo takes them back).',
+  [PlanAction.CONTINUE_FROM_RUN]: 'Start the plan with the robot and the objects where the run left them, holding what it held (Undo takes them back).',
   [PlanAction.CAPTURE]: 'Write the live scene\'s poses into the plan.',
   [PlanAction.FRAME]: 'Fit the plan into the 3D view.',
   [PlanAction.WRITE_DEMO]: 'Save the plan\'s Python script to the demos folder.',
@@ -454,7 +454,8 @@ export const ViewMode = Object.freeze({ PLAN: 'plan', SIMULATION: 'simulation', 
 export const RUN_RESULT_VIEW = 'Where the run left the objects';
 
 /**
- * The button that moves the plan's objects to where a simulated run left them.
+ * The button that starts the plan with its robots and objects where a simulated run
+ * left them.
  */
 export const CONTINUE_FROM_RUN = 'Continue from here';
 
@@ -464,7 +465,7 @@ export const CONTINUE_FROM_RUN = 'Continue from here';
  * real robot moved the real objects, so the plan's objects follow them.
  */
 export const RunResultText = Object.freeze({
-  SIMULATED: `The plan's objects stay where they started, so the plan can run again; the 3D view shows where the run left them. "${CONTINUE_FROM_RUN}" moves them there.`,
+  SIMULATED: `The plan's robot and objects stay where they started, so the plan can run again; the 3D view shows where the run left them. "${CONTINUE_FROM_RUN}" starts the plan there.`,
   REAL: 'The robot moved the objects: the plan\'s objects now stand where the run left them. Undo takes them back.',
 });
 
@@ -919,11 +920,19 @@ export class BuilderPage {
   #runObjects = null;
 
   /**
-   * The poses a simulated run of the plan that ended left its objects at, by identity,
-   * which the 3D view shows as the run's result while the plan stays as the run ran
-   * it, and which "Continue from here" writes into the plan; null when none differs
-   * from the plan's or no such run ended.
-   * @type {Map<string, Array<number>>|null}
+   * The live robots of the run of the plan as its live world last showed them, by the
+   * plan's robot identity, kept with {@link #runObjects}; null while no run of the plan
+   * published its world.
+   * @type {Map<string, Object>|null}
+   */
+  #runRobots = null;
+
+  /**
+   * Where a simulated run of the plan that ended left its objects and robots, each
+   * that differs from the plan's, which the 3D view shows as the run's result while the
+   * plan stays as the run ran it, and which "Continue from here" writes into the plan;
+   * null when none differs or no such run ended.
+   * @type {RunEnd|null}
    */
   #runResult = null;
 
@@ -1967,6 +1976,7 @@ export class BuilderPage {
     this.#runPlan = JSON.stringify(this.state.document);
     this.#runFailedValidation = mode === RunMode.STAGE || real ? null : this.#validationFailure();
     this.#runObjects = null;
+    this.#runRobots = null;
     this.#runResult = null;
     this.#cameraImages = [];
     this.#world = PageWorld.empty();
@@ -2212,6 +2222,8 @@ export class BuilderPage {
       for (const [identifier, robot] of this.#world.robots) {
         this.state.setRobotPose(identifier, robot[RobotInstanceKey.POSE].map(PlanPose.rounded));
         this.state.setRobotPosture(identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {});
+        const objects = new Set(this.state.objects().map((object) => object[PlannedObjectKey.IDENTIFIER]));
+        this.state.setRobotHeldObjects(identifier, Object.fromEntries(Object.entries(robot[RobotInstanceKey.HELD_OBJECTS] ?? {}).filter(([object]) => objects.has(object))));
       }
       this.report('Captured the live poses into the plan.');
     }, PageChange.CAPTURE);
@@ -2303,11 +2315,13 @@ export class BuilderPage {
   }
 
   /**
-   * Note the object poses a published live world of a run of the plan shows as the
-   * last ones the run left its objects at.
+   * Note the object poses and the robots a published live world of a run of the plan
+   * shows as the last ones the run left them at.
    */
   #noteRunObjects() {
-    if (this.#world.published && this.#run[RunStatusKey.MODE] !== RunMode.STAGE) this.#runObjects = this.#world.objects;
+    if (!this.#world.published || this.#run[RunStatusKey.MODE] === RunMode.STAGE) return;
+    this.#runObjects = this.#world.objects;
+    this.#runRobots = this.#world.robots;
   }
 
   /**
@@ -2315,52 +2329,99 @@ export class BuilderPage {
    * showed the objects. A run on the real robot moved the real objects, so the plan's
    * objects follow them and the page says so; a simulated run leaves the plan as it
    * ran, so the same plan runs again, and the 3D view shows where the run left them
-   * as its result, from which "Continue from here" continues. An object it showed no
-   * pose of keeps its pose.
+   * as its result, with its robots where it left them, from which "Continue from here"
+   * continues. An object it showed no pose of keeps its pose. The real robot starts
+   * every run where it stands, so a real run leaves the plan's robots alone.
    */
   #keepRunObjects() {
     const left = this.#runObjects;
+    const robots = this.#runRobots ?? new Map();
     this.#runObjects = null;
+    this.#runRobots = null;
     if (left === null) return;
-    const moved = this.#movedByRun(left);
-    if (moved.size === 0) return;
     const real = this.#run[RunStatusKey.MODE] === RunMode.ROBOT && this.#robotExecutor() === ExecutorKind.REAL;
     if (real) {
-      this.#takeRunObjects(moved, PageChange.KEEP_OBJECTS);
+      const moved = this.#movedByRun(left);
+      if (moved.size === 0) return;
+      this.#takeRunObjects(new RunEnd(moved, new Map()), PageChange.KEEP_OBJECTS);
       this.report(RunResultText.REAL);
       return;
     }
-    this.#runResult = moved;
+    const movedRobots = this.#robotsMovedByRun(robots);
+    const held = new Set([...movedRobots.values()].flatMap((robot) => Object.keys(robot[PlannedRobotKey.HELD_OBJECTS])));
+    const end = new RunEnd(this.#movedByRun(left, held), movedRobots);
+    if (end.isEmpty()) return;
+    this.#runResult = end;
     this.report(RunResultText.SIMULATED);
     this.render();
   }
 
   /**
+   * @param {Map<string, Object>} left The live robots a run's live world last showed,
+   *   by the plan's robot identity.
+   * @returns {Map<string, Object>} Each plan robot the run left elsewhere than the plan
+   *   starts it, in another posture or holding other objects: its pose and joint
+   *   positions as the live world reports them, exactly where the run left it, and the
+   *   plan's objects its grippers hold, as a `PlannedRobot`'s entries, by identity.
+   */
+  #robotsMovedByRun(left) {
+    const objects = new Set(this.state.objects().map((object) => object[PlannedObjectKey.IDENTIFIER]));
+    const moved = new Map();
+    for (const robot of this.state.robots()) {
+      const identifier = robot[PlannedRobotKey.IDENTIFIER];
+      const instance = left.get(identifier);
+      if (instance === undefined) continue;
+      const held = Object.entries(instance[RobotInstanceKey.HELD_OBJECTS] ?? {}).filter(([object]) => objects.has(object));
+      const end = {
+        [PlannedRobotKey.POSE]: [...instance[RobotInstanceKey.POSE]],
+        [PlannedRobotKey.JOINT_POSITIONS]: { ...(instance[RobotInstanceKey.JOINT_POSITIONS] ?? {}) },
+        [PlannedRobotKey.HELD_OBJECTS]: Object.fromEntries(held),
+      };
+      const planned = {
+        [PlannedRobotKey.POSE]: robot[PlannedRobotKey.POSE],
+        [PlannedRobotKey.JOINT_POSITIONS]: robot[PlannedRobotKey.JOINT_POSITIONS] ?? {},
+        [PlannedRobotKey.HELD_OBJECTS]: robot[PlannedRobotKey.HELD_OBJECTS] ?? {},
+      };
+      if (JSON.stringify(end) !== JSON.stringify(planned)) moved.set(identifier, end);
+    }
+    return moved;
+  }
+
+  /**
    * @param {Map<string, Array<number>>} left Where a run's live world last showed the
    *   objects, by identity.
-   * @returns {Map<string, Array<number>>} The rounded poses of the plan's objects that
-   *   differ from the plan's, by identity.
+   * @param {Set<string>} held The objects a robot's gripper holds, whose poses are kept
+   *   as the live world reports them, so they stand in the gripper exactly as the run
+   *   left them, rather than rounded to the decimals a person edits.
+   * @returns {Map<string, Array<number>>} The poses of the plan's objects that differ
+   *   from the plan's, by identity, rounded but those held.
    */
-  #movedByRun(left) {
+  #movedByRun(left, held = new Set()) {
     const moved = new Map();
     for (const object of this.state.objects()) {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
-      const pose = left.get(identifier)?.map(PlanPose.rounded);
+      const pose = held.has(identifier) ? left.get(identifier) : left.get(identifier)?.map(PlanPose.rounded);
       if (pose !== undefined && JSON.stringify(pose) !== JSON.stringify(object[PlannedObjectKey.POSE])) moved.set(identifier, pose);
     }
     return moved;
   }
 
   /**
-   * Put the plan's objects where a run left them, as a change of the plan like any
-   * other: unsaved and no longer validated, but the run still counts against it and
-   * its validation stays used by the run.
-   * @param {Map<string, Array<number>>} moved The poses, by identity.
+   * Put the plan's objects and robots where a run left them, its robots holding what
+   * they held, as a change of the plan like any other: unsaved and no longer
+   * validated, but the run still counts against it and its validation stays used by
+   * the run.
+   * @param {RunEnd} end Where the run left them.
    * @param {string} label What Undo names the change.
    */
-  #takeRunObjects(moved, label) {
+  #takeRunObjects(end, label) {
     const ran = JSON.stringify(this.state.document);
-    for (const [identifier, pose] of moved) this.state.setObjectPose(identifier, pose);
+    for (const [identifier, pose] of end.objects) this.state.setObjectPose(identifier, pose);
+    for (const [identifier, robot] of end.robots) {
+      this.state.setRobotPose(identifier, robot[PlannedRobotKey.POSE]);
+      this.state.setRobotPosture(identifier, robot[PlannedRobotKey.JOINT_POSITIONS]);
+      this.state.setRobotHeldObjects(identifier, robot[PlannedRobotKey.HELD_OBJECTS]);
+    }
     const kept = JSON.stringify(this.state.document);
     this.#runResult = null;
     if (kept === ran) return;
@@ -2372,8 +2433,9 @@ export class BuilderPage {
   }
 
   /**
-   * Continue from where the simulated run that ended last left the objects: the
-   * plan's objects take those poses, which Undo takes back.
+   * Continue from where the simulated run that ended last left the robots and the
+   * objects: the plan starts them there, its robots holding what they held, which
+   * Undo takes back.
    */
   #continueFromRun() {
     if (!this.#runResultShown() || this.lockedByRun() !== null) return;
@@ -2383,7 +2445,7 @@ export class BuilderPage {
 
   /**
    * @returns {boolean} Whether the 3D view shows where the simulated run that ended
-   *   last left the objects: while no world is published and the plan stays as the run
+   *   last left the robots and the objects: while no world is published and the plan stays as the run
    *   ran it.
    */
   #runResultShown() {
@@ -2981,15 +3043,26 @@ export class BuilderPage {
       this.#readAnnotations(environment);
       this.#scene.showEnvironment(environment, layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment)).then(() => this.#scene?.frame());
     }
-    const robots = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.POSE]]));
-    const postures = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {}]));
+    const result = this.#runResultShown();
+    // the plan's own posture, unless the live world, the run's result or the real robot shows another
+    const postures = new Map(this.state.robots().filter((robot) => Object.keys(robot[PlannedRobotKey.JOINT_POSITIONS] ?? {}).length > 0).map((robot) => [robot[PlannedRobotKey.IDENTIFIER], robot[PlannedRobotKey.JOINT_POSITIONS]]));
+    const robots = new Map();
+    for (const [identifier, robot] of this.#world.robots) {
+      robots.set(identifier, robot[RobotInstanceKey.POSE]);
+      postures.set(identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {});
+    }
+    if (result) {
+      for (const [identifier, robot] of this.#runResult.robots) {
+        robots.set(identifier, robot[PlannedRobotKey.POSE]);
+        postures.set(identifier, robot[PlannedRobotKey.JOINT_POSITIONS]);
+      }
+    }
     const edited = this.state.activeRobot()?.[PlannedRobotKey.IDENTIFIER];
     if (!this.#world.published && edited !== undefined && Object.keys(this.#mirrored).length > 0) postures.set(edited, this.#mirrored);
     const stale = !this.#world.published && this.#postureStale !== null ? new Set([edited]) : new Set();
     this.#parts.posture.hidden = stale.size === 0;
     showText(this.#parts.posture, stale.size === 0 ? '' : `${this.#postureStale} — the picture may not match the robot.`);
-    const result = this.#runResultShown();
-    const objects = result ? this.#runResult : this.#world.objects;
+    const objects = result ? this.#runResult.objects : this.#world.objects;
     this.#scene.show(this.state, { objects, robots, postures, colors: this.#perceivedColors(), stale, unseen: unseenInLatestLook(this.state.objects()) }, this.#overlay());
     const shown = viewMode({ published: this.#world.published, result, starting: LIVE_STATES.includes(this.#run[RunStatusKey.STATE]), mode: this.#run[RunStatusKey.MODE] ?? null, real: this.#robotExecutor() === ExecutorKind.REAL, mirroring: this.#mirroring });
     showText(this.#parts.viewMode, shown.text);
@@ -3500,6 +3573,37 @@ export class BuilderPage {
 }
 
 // %% live world
+
+/**
+ * Where a run left the plan's objects and robots: each that differs from the plan's.
+ */
+export class RunEnd {
+  /**
+   * @param {Map<string, Array<number>>} objects The rounded poses of the objects, by
+   *   identity.
+   * @param {Map<string, Object>} robots The pose, joint positions and held objects of
+   *   the robots, as a `PlannedRobot`'s entries, by identity.
+   */
+  constructor(objects, robots) {
+    /**
+     * The rounded poses of the objects, by identity.
+     * @type {Map<string, Array<number>>}
+     */
+    this.objects = objects;
+    /**
+     * The pose, joint positions and held objects of the robots, by identity.
+     * @type {Map<string, Object>}
+     */
+    this.robots = robots;
+  }
+
+  /**
+   * @returns {boolean} Whether the run left everything where the plan starts it.
+   */
+  isEmpty() {
+    return this.objects.size === 0 && this.robots.size === 0;
+  }
+}
 
 /**
  * What the live world showed at one poll, by the plan's identities.

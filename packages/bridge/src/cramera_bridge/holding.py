@@ -1,0 +1,219 @@
+"""
+What a robot's grippers hold, and holding it again in a new world.
+
+A run without physics hangs a picked object from the gripper's tool frame; a run in
+physics leaves it free, held between the closed fingers by friction alone. Either way
+the live world names it as held, so a plan continued from where the run ended starts
+with it in the gripper: hanging from the tool frame, which a place reads its grasp off,
+and, once a physics run starts, free again for friction to hold.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from typing_extensions import Dict, List, Mapping
+
+from semantic_digital_twin.datastructures.definitions import GripperState
+from semantic_digital_twin.robots.robot_part_mixins import HasFingers
+from semantic_digital_twin.robots.robot_parts import AbstractRobot, EndEffector
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.connections import Connection6DoF
+from semantic_digital_twin.world_description.world_entity import Body
+from krrood_spatial_math.spatial_types import Point3
+
+CLOSED_SHARE = 0.1
+"""
+How far, as a share of the way from its open to its closed state, a gripper's fingers
+must have closed for an object between them to count as held: a gripper standing open
+around an object let go of it.
+"""
+
+
+GRASP_MARGIN = 0.02
+"""
+How far, in metres, a closed gripper's grasp point may lie outside an object's bounding
+box for the object to count as held between its fingers: an object grasped from above
+is held at its top, and friction lets it slip a little in the fingers while carried.
+"""
+
+
+@dataclass(frozen=True)
+class HeldObjects:
+    """
+    The objects the grippers of a world's robots hold.
+    """
+
+    world: World
+    """
+    The world.
+    """
+
+    def of_robot(self, robot: AbstractRobot) -> Dict[str, str]:
+        """
+        :param robot: A robot of the world.
+        :return: The name of each object its grippers hold, by the name of the tool
+            frame holding it: an object hanging below a tool frame, and a free graspable
+            object the point a closed gripper holds objects at lies inside of or next to.
+        """
+        held: Dict[str, str] = {}
+        for end_effector in robot.all_end_effectors:
+            tool_frame = str(end_effector.tool_frame.name)
+            for body in [
+                *end_effector.held_bodies,
+                *self.between_the_fingers(end_effector),
+            ]:
+                held[str(body.name)] = tool_frame
+        return held
+
+    def between_the_fingers(self, end_effector: EndEffector) -> List[Body]:
+        """
+        :param end_effector: A gripper of a robot of the world.
+        :return: The free graspable objects it holds by friction: none while it stands
+            open, else those whose bounding box its grasp point lies inside of, or
+            within :data:`GRASP_MARGIN` of.
+        """
+        if self.stands_open(end_effector):
+            return []
+        root_P_grasp = self.grasp_point(end_effector)
+        held = []
+        for body in self.free_graspable_bodies():
+            body_T_root = np.linalg.inv(
+                self.world.compute_forward_kinematics_np(self.world.root, body)
+            )
+            x, y, z = (body_T_root @ np.append(root_P_grasp, 1.0))[:3]
+            box = (
+                body.collision.as_bounding_box_collection_in_frame(body)
+                .bounding_box()
+                .bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN)
+            )
+            if box.contains(Point3(x, y, z, reference_frame=body)):
+                held.append(body)
+        return held
+
+    def grasp_point(self, end_effector: EndEffector) -> np.ndarray:
+        """
+        :param end_effector: A gripper of a robot of the world.
+        :return: Where, relative to the world's root, it holds an object as its fingers
+            stand now: midway between its thumb's tip and the centre of its other
+            fingers' tips, as :attr:`HasFingers.tool_P_grasp_when_closed` reads it
+            closed; its tool frame's origin for a gripper without fingers. Read without
+            changing the world's state, which a run may be moving meanwhile.
+        """
+        if not isinstance(end_effector, HasFingers):
+            return self.position_of(end_effector.tool_frame)
+        thumb = self.position_of(end_effector.thumb.tip)
+        others = np.mean(
+            [
+                self.position_of(finger.tip)
+                for finger in end_effector.fingers
+                if finger is not end_effector.thumb
+            ],
+            axis=0,
+        )
+        return (thumb + others) / 2
+
+    def position_of(self, body: Body) -> np.ndarray:
+        """
+        :param body: A body of the world.
+        :return: Where its collision's bounding box is centred, relative to the world's
+            root; its origin without collision.
+        """
+        root_T_body = self.world.compute_forward_kinematics_np(self.world.root, body)
+        if not body.has_collision():
+            return root_T_body[:3, 3]
+        center = (
+            body.collision.as_bounding_box_collection_in_frame(body)
+            .bounding_box()
+            .center
+        )
+        body_P_center = np.array(
+            [float(center.x), float(center.y), float(center.z), 1.0]
+        )
+        return (root_T_body @ body_P_center)[:3]
+
+    def free_graspable_bodies(self) -> List[Body]:
+        """
+        :return: The bodies of the world's graspable objects that stand free under the
+            world's root.
+        """
+        return [
+            graspable.root
+            for graspable in self.world.get_semantic_annotations_by_type(IsGraspable)
+            if isinstance(graspable.root.parent_connection, Connection6DoF)
+            and graspable.root.parent_connection.parent is self.world.root
+            and graspable.root.has_collision()
+        ]
+
+    @staticmethod
+    def stands_open(end_effector: EndEffector) -> bool:
+        """
+        :param end_effector: A gripper.
+        :return: Whether its fingers closed less than :data:`CLOSED_SHARE` of the way
+            from its open to its closed state; False for a gripper declaring neither.
+        """
+        if not (
+            end_effector.has_joint_state_of_type(GripperState.OPEN)
+            and end_effector.has_joint_state_of_type(GripperState.CLOSE)
+        ):
+            return False
+        opened = end_effector.get_joint_state_by_type(GripperState.OPEN)
+        closed = dict(
+            zip(
+                end_effector.get_joint_state_by_type(GripperState.CLOSE).connections,
+                end_effector.get_joint_state_by_type(GripperState.CLOSE).target_values,
+            )
+        )
+        for connection, open_position in zip(opened.connections, opened.target_values):
+            span = closed.get(connection, open_position) - open_position
+            if span == 0:
+                continue
+            if (float(connection.position) - open_position) / span >= CLOSED_SHARE:
+                return False
+        return True
+
+    def hold(self, held: Mapping[str, str]) -> None:
+        """
+        Hang each object from the tool frame holding it, where it stands, as a pick
+        leaves it in a run without physics.
+
+        :param held: The name of each held object by the full name of its tool frame.
+        """
+        for object_name, tool_frame in held.items():
+            self.world.move_branch(
+                self.world.get_body_by_name(object_name),
+                self.world.get_body_by_name(tool_frame),
+            )
+
+    def let_friction_hold(self) -> None:
+        """
+        Put every graspable object hanging from a gripper back under the world's root
+        where it stands, as a physics run leaves an object it picked up: free, so the
+        fingers hold it by friction and let go of it when they open.
+        """
+        graspable_bodies = {
+            graspable.root
+            for graspable in self.world.get_semantic_annotations_by_type(IsGraspable)
+        }
+        for end_effector in self.world.get_semantic_annotations_by_type(EndEffector):
+            for body in end_effector.held_bodies:
+                if body in graspable_bodies:
+                    self.world.move_branch(body, self.world.root)
+
+    def keep_gripping(self) -> None:
+        """
+        Close every gripper holding an object between its fingers on it again, once
+        the physics runs: the physics starts each finger's servo where the finger
+        stands, so the fingers would hold the object without pressing and let it slip
+        out; commanded closed, as a pick leaves them, they press until they meet it.
+        """
+        for end_effector in self.world.get_semantic_annotations_by_type(EndEffector):
+            if not end_effector.has_joint_state_of_type(GripperState.CLOSE):
+                continue
+            if self.between_the_fingers(end_effector):
+                end_effector.get_joint_state_by_type(GripperState.CLOSE).apply_to(
+                    self.world
+                )

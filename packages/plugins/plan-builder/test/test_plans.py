@@ -85,6 +85,25 @@ def test_a_malformed_plan_is_refused(check, read_plan, file_name, error):
         check.check(read_plan(f"invalid/{file_name}"))
 
 
+def test_a_robot_may_start_holding_an_object_of_the_plan(check, plan):
+    robot = plan.robots[0]
+    robot.held_objects = {plan.objects[0].identifier: "robot_1/l_gripper_tool_frame"}
+    check.check(plan)
+
+
+def test_a_robot_holding_an_object_the_plan_lacks_is_refused(check, plan):
+    plan.robots[0].held_objects = {"bowl": "robot_1/l_gripper_tool_frame"}
+    with pytest.raises(UnknownReference) as refusal:
+        check.check(plan)
+    assert refusal.value.reference == "bowl"
+
+
+def test_a_robot_holding_an_object_by_a_blank_tool_frame_is_refused(check, plan):
+    plan.robots[0].held_objects = {plan.objects[0].identifier: " "}
+    with pytest.raises(InvalidPlanText):
+        check.check(plan)
+
+
 @pytest.mark.parametrize("name", ["Red cube to the centre", "sort  cubes 2"])
 def test_a_plan_name_may_hold_spaces(check, plan, name):
     plan.name = name
