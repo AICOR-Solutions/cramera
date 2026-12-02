@@ -19,29 +19,25 @@ import numpy as np
 import trimesh
 from typing_extensions import List, Optional
 
-from coraplex.datastructures.enums import MovementType
-from coraplex.robot_plans.actions.core.pick_up import PickUpAction, ReachAction
-from coraplex.robot_plans.actions.core.placing import PlaceAction
-from coraplex.robot_plans.motions.base import BaseMotion
-from coraplex.robot_plans.motions.gripper import (
-    MoveGripperMotion,
-    MoveToolCenterPointMotion,
+from coraplex.robot_plans.actions.core.pick_up import (
+    GraspingAction,
+    PickUpAction,
+    ReachAction,
 )
-from coraplex.plans.attachment_nodes import ReAttachNode
-from coraplex.plans.factories import sequential
-from coraplex.plans.executables import Executable
-from coraplex.plans.plan_node import ExecutionBoundaryNode, MotionNode, PlanNode
-from giskardpy.motion_statechart.context import MotionStatechartContext
-from giskardpy.motion_statechart.goals.templates import Parallel, Sequence
-from giskardpy.motion_statechart.graph_node import MotionStatechartNode
-from giskardpy.motion_statechart.tasks.cartesian_tasks import HoldPose
+from coraplex.robot_plans.actions.core.placing import PlaceAction
+from cramph.composites import Parallel
+from cramph.node import StatechartNode
+from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPosition
 from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
+from krrood.symbolic_math.symbolic_math import FloatVariable
 from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.datastructures.joint_state import JointState
+from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.robot_parts import EndEffector
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
+from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import Body
 
 from cramera.exceptions import ViewerError
@@ -401,13 +397,42 @@ class PadContact:
 
 class CalibratedVesselApproach:
     """
-    Preserves the laboratory's approach and lift distances at the tool frame.
+    Preserves the laboratory's approach and lift distances at the tool frame: the
+    approach starts :attr:`approach_clearance` from the grasp, whatever the vessel's
+    bounding box, and the lift raises the tool frame itself.
     """
 
-    def _approach_distance(self, grasp=None) -> float:
+    def position_goal(
+        self,
+        *,
+        name: str,
+        target: Pose,
+        threshold: float,
+        cruise_velocity: Optional[float],
+    ) -> Parallel:
+        """
+        :param name: Names the goal.
+        :param target: Where the tool frame goes; its orientation is left free.
+        :param threshold: How near the tool frame must come, in metres.
+        :param cruise_velocity: How fast the tool frame moves, in metres per second, or
+            None for the default.
+        :return: Moving the tool frame there by its position only, the base held.
+        """
+        position = CartesianPosition(
+            name=name,
+            kinematic_chain=KinematicChain(
+                root=self.controlled_root, tip=self.arm.end_effector.tool_frame
+            ),
+            goal_point=target.position,
+            threshold=threshold,
+            **({} if cruise_velocity is None else {"cruise_velocity": cruise_velocity}),
+        )
+        return Parallel(nodes=[position, *self.keep_base_still()])
+
+    def _approach_distance(self, *, grasp_candidate: Optional[GraspCandidate]) -> float:
         return self.approach_clearance
 
-    def _retreat_pose(self, reference_T_grasp: Pose, tool_goal: Pose) -> Pose:
+    def _retreat_pose(self, *, reference_T_grasp: Pose, tool_goal: Pose) -> Pose:
         target = tool_goal.reference_frame
         world = target._world
         world_T_tool = world.transform(tool_goal.homogeneous_matrix, world.root)
@@ -417,93 +442,75 @@ class CalibratedVesselApproach:
         return world.transform(world_T_lift @ world_T_tool, target).pose
 
 
-@dataclass
+@dataclass(eq=False, repr=False, kw_only=True)
 class VesselReachAction(CalibratedVesselApproach, ReachAction):
     """
     Reaches the vessel using the calibrated tool-frame distances.
     """
 
-    grasp_position_threshold: Optional[float] = field(default=None, kw_only=True)
+    grasp_position_threshold: Optional[float] = None
     """
     The tool's position tolerance at the grasp itself, in metres; the reach's
     :attr:`position_threshold` when None.
     """
 
-    @property
-    def _action_plan(self) -> PlanNode:
-        plan = super()._action_plan
+    def create_steps(self) -> List[StatechartNode]:
+        steps = super().create_steps()
         if self.grasp_position_threshold is not None:
-            final_approach = [
-                node
-                for node in plan.descendants
-                if isinstance(node, MotionNode)
-                and isinstance(node.designator, MoveToolCenterPointMotion)
-            ][-1]
-            final_approach.designator.position_threshold = self.grasp_position_threshold
-        return plan
+            steps[-1].position_threshold = self.grasp_position_threshold
+        return steps
 
 
-@dataclass(eq=False, repr=False)
-class PadContactGoal(Sequence):
+@dataclass(eq=False, repr=False, kw_only=True)
+class PadContactClosing(JointPositionList):
     """
-    Resolves the finger stop when the chart starts, after the approach has finished.
-    """
-
-    motion: PadContactMotion = field(kw_only=True)
-    """
-    The closing motion.
+    Closes the fingers until both pads reach the glass. Where they stop is measured when
+    the closing starts, after the approach ended, on a copy of the world at the reached
+    grasp, and handed to the goal through a float variable of the statechart.
     """
 
-    def expand(self, context: MotionStatechartContext) -> None:
-        """
-        :param context: The statechart's context at the reached grasp.
-        """
-        self.nodes = [
-            JointPositionList(
-                goal_state=self.motion.goal_state(),
-                threshold=self.motion.joint_position_threshold,
-                max_velocity=self.motion.finger_velocity,
-            )
-        ]
-        super().expand(context)
-
-
-class ToolHolding:
+    contact: PadContact
     """
-    A gripper motion that holds the tool and the base where they are while the fingers
-    move, so collision avoidance cannot move the arm, and with it the glass the fingers
-    take or let go of.
+    Finds where the fingers stop at the glass.
     """
 
-    def tool_held(self) -> List[MotionStatechartNode]:
-        """
-        :return: The tasks holding the base and the gripper's tool frame where they are.
-        """
-        return [
-            *self.keep_base_still(),
-            HoldPose(
-                name="hold tool",
-                root_link=self.world.root,
-                tip_link=self.gripper.tool_frame,
-            ),
-        ]
-
-
-@dataclass
-class PadContactMotion(ToolHolding, BaseMotion):
+    goal_state: JointState = field(init=False)
     """
-    Closes the fingers until both pads reach the glass, the tool held where the approach
-    ended.
+    The shared finger joint at :attr:`stop`.
     """
 
-    gripper: EndEffector
+    stop: FloatVariable = field(init=False)
     """
-    The gripper at the vessel.
+    Where the shared finger joint stops, set when the closing starts.
     """
 
-    object_designator: Body
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.stop = FloatVariable(name=f"{self.name}/{self._node_id}/finger_stop")
+        self.goal_state = JointState(
+            connections=[self.contact.connection], target_values=[self.stop]
+        )
+
+    def set_up(self) -> None:
+        super().set_up()
+        self.context.float_variable_data.register_expression(expression=self.stop)
+
+    def on_start(self) -> None:
+        super().on_start()
+        stop = self.contact.goal_state().target_values[0]
+        self.context.float_variable_data.set_value(expression=self.stop, value=stop)
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class VesselGraspingAction(CalibratedVesselApproach, GraspingAction):
     """
-    The glass between the pads.
+    CRAM's grasp, reaching the vessel at the calibrated distances and closing the
+    fingers only until both pads reach the glass, the tool held at the grasp.
+    """
+
+    finger_position_threshold: float = 0.0001
+    """
+    How close the fingers must come to their stop, in radians.
     """
 
     contact_clearance: float = 0.00025
@@ -511,176 +518,158 @@ class PadContactMotion(ToolHolding, BaseMotion):
     The clearance each pad keeps from the glass, in metres.
     """
 
-    joint_position_threshold: float = 0.0001
-    """
-    How close the fingers come to their stop, in radians.
-    """
-
-    finger_velocity: float = 0.1
-    """
-    The maximum finger velocity, in radians per second.
-    """
-
-    @property
-    def _motion_chart(self) -> MotionStatechartNode:
-        return Parallel(
-            [PadContactGoal(motion=self), *self.tool_held()],
-            name=self.__class__.__name__,
-        )
-
-    def goal_state(self) -> JointState:
-        """
-        :return: The finger stop at the reached pose.
-        """
-        return PadContact(
-            self.world,
-            self.gripper,
-            self.object_designator,
-            clearance=self.contact_clearance,
-        ).goal_state()
-
-
-@dataclass(eq=False, repr=False)
-class PadContactNode(ExecutionBoundaryNode):
-    """
-    Ends the approach chart before the next chart measures the finger stop.
-    """
-
-    def notify(self) -> None:
-        """
-        This boundary has no children to expand.
-        """
-
-    def parse(self) -> Executable:
-        """
-        :return: An empty boundary between the approach and closing charts.
-        """
-        return Executable(context=self.context)
-
-
-@dataclass
-class VesselPickUpAction(CalibratedVesselApproach, PickUpAction):
-    """
-    CRAM's pickup, closing the fingers only until both pads reach the glass.
-    """
-
-    grasp_joint_position_threshold: float = field(default=0.0001, kw_only=True)
-    """
-    How close the fingers must come to their stop, in radians.
-    """
-
-    contact_clearance: float = field(default=0.00025, kw_only=True)
-    """
-    The clearance each pad keeps from the glass, in metres.
-    """
-
-    grasp_position_threshold: Optional[float] = field(default=None, kw_only=True)
+    grasp_position_threshold: Optional[float] = None
     """
     The tool's position tolerance at the grasp itself, before the fingers close, in
     metres; :attr:`position_threshold` when None.
     """
 
-    lift_movement: MovementType = field(default=MovementType.TRANSLATION, kw_only=True)
+    def create_steps(self) -> List[StatechartNode]:
+        gripper = self.arm.end_effector
+        return [
+            VesselReachAction(
+                grasp_candidate=self.grasp_candidate,
+                arm=self.arm,
+                approach_clearance=self.approach_clearance,
+                retreat_distance=self.retreat_distance,
+                pre_approach_cruise_linear_velocity=self.pre_approach_cruise_linear_velocity,
+                final_approach_cruise_linear_velocity=self.final_approach_cruise_linear_velocity,
+                open_gripper_at_pre_pose=True,
+                position_threshold=self.position_threshold,
+                orientation_threshold=self.orientation_threshold,
+                grasp_detection_threshold=self.grasp_detection_threshold,
+                grasp_position_threshold=self.grasp_position_threshold,
+            ),
+            self.closing_step(
+                closing_goal=PadContactClosing(
+                    contact=PadContact(
+                        world=self.world,
+                        end_effector=gripper,
+                        body=self.grasp_candidate.graspable.root,
+                        clearance=self.contact_clearance,
+                    ),
+                    threshold=self.finger_position_threshold,
+                    **(
+                        {}
+                        if self.max_grasp_closing_velocity is None
+                        else {"cruise_velocity": self.max_grasp_closing_velocity}
+                    ),
+                )
+            ),
+        ]
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class VesselPickUpAction(CalibratedVesselApproach, PickUpAction):
     """
-    How the lift moves the tool: by its position only, as CRAM's pickup does, which lets
-    the vessel tilt, or with its orientation kept, which keeps the vessel upright.
+    CRAM's pickup, closing the fingers only until both pads reach the glass.
     """
 
-    @property
-    def _action_plan(self) -> PlanNode:
-        plan = super()._action_plan
-        plan.children[-1].designator.movement_type = self.lift_movement
-        return plan
+    finger_position_threshold: float = 0.0001
+    """
+    How close the fingers must come to their stop, in radians.
+    """
 
-    def _grasp_attempt_plan(self) -> PlanNode:
+    contact_clearance: float = 0.00025
+    """
+    The clearance each pad keeps from the glass, in metres.
+    """
+
+    grasp_position_threshold: Optional[float] = None
+    """
+    The tool's position tolerance at the grasp itself, before the fingers close, in
+    metres; :attr:`position_threshold` when None.
+    """
+
+    upright: bool = False
+    """
+    Whether the lift keeps the tool's orientation, and with it the vessel upright, as
+    CRAM's pickup does; otherwise the lift moves the tool's position only and lets the
+    vessel tilt, which is how the arm lifts a vessel straight out of the rack.
+    """
+
+    def create_steps(self) -> List[StatechartNode]:
+        steps = super().create_steps()
+        if self.upright:
+            return steps
+        lift = self.grasp_pose_sequence(
+            reference_T_grasp=self.grasp_candidate.grasp_pose,
+            end_effector=self.arm.end_effector,
+            grasp_candidate=self.grasp_candidate,
+        ).retreat
+        return [
+            *steps[:-1],
+            self.position_goal(
+                name="lift",
+                target=lift,
+                threshold=self.position_threshold,
+                cruise_velocity=self.lift_cruise_linear_velocity,
+            ),
+        ]
+
+    def _grasp_steps(self) -> List[StatechartNode]:
         """
         :return: Reach the grasp, close to contact, then attach the carried vessel.
         """
-        return sequential(
-            children=[
-                VesselReachAction(
-                    grasp=self.grasp,
-                    arm=self.arm,
-                    approach_clearance=self.approach_clearance,
-                    retreat_distance=self.retreat_distance,
-                    pre_approach_linear_velocity=self.pre_approach_linear_velocity,
-                    final_approach_linear_velocity=self.final_approach_linear_velocity,
-                    open_gripper_at_pre_pose=True,
-                    position_threshold=self.position_threshold,
-                    orientation_threshold=self.orientation_threshold,
-                    grasp_position_threshold=self.grasp_position_threshold,
-                ),
-                PadContactNode(),
-                PadContactMotion(
-                    gripper=self.arm.end_effector,
-                    object_designator=self.grasp.graspable.root,
-                    contact_clearance=self.contact_clearance,
-                    finger_velocity=self.grasp_closing_velocity,
-                    joint_position_threshold=self.grasp_joint_position_threshold,
-                ),
-                ReAttachNode(
-                    body=self.grasp.graspable.root,
-                    new_parent=self.arm.end_effector.tool_frame,
-                ),
-            ]
-        )
+        return [
+            VesselGraspingAction(
+                grasp_candidate=self.grasp_candidate,
+                arm=self.arm,
+                approach_clearance=self.approach_clearance,
+                retreat_distance=self.retreat_distance,
+                pre_approach_cruise_linear_velocity=self.pre_approach_cruise_linear_velocity,
+                final_approach_cruise_linear_velocity=self.final_approach_cruise_linear_velocity,
+                max_grasp_closing_velocity=self.max_grasp_closing_velocity,
+                grasp_detection_threshold=self.grasp_detection_threshold,
+                position_threshold=self.position_threshold,
+                orientation_threshold=self.orientation_threshold,
+                finger_position_threshold=self.finger_position_threshold,
+                contact_clearance=self.contact_clearance,
+                grasp_position_threshold=self.grasp_position_threshold,
+            ),
+            *self.reattach(
+                branch_root=self.grasp_candidate.graspable.root,
+                new_parent=self.arm.end_effector.tool_frame,
+            ),
+        ]
 
 
-@dataclass
-class HeldToolGripperMotion(ToolHolding, MoveGripperMotion):
-    """
-    CRAM's gripper motion, with the tool and the base held where they are.
-    """
-
-    @classmethod
-    def of(cls, motion: MoveGripperMotion) -> HeldToolGripperMotion:
-        """
-        :param motion: A gripper motion.
-        :return: The same gripper motion with the tool and the base held.
-        """
-        return cls(
-            motion.motion,
-            motion.gripper,
-            allow_gripper_collision=motion.allow_gripper_collision,
-            finger_velocity=motion.finger_velocity,
-            stall_minimum_time=motion.stall_minimum_time,
-            tolerate_stall=motion.tolerate_stall,
-        )
-
-    @property
-    def _motion_chart(self) -> MotionStatechartNode:
-        return Parallel(
-            [super()._motion_chart, *self.tool_held()],
-            name=self.__class__.__name__,
-        )
-
-
-@dataclass
+@dataclass(eq=False, repr=False, kw_only=True)
 class RackPlaceAction(CalibratedVesselApproach, PlaceAction):
     """
-    CRAM's placing, with looser tolerance above the rack and tight insertion tolerance,
-    the tool held where it set the vessel down while the fingers let go.
+    CRAM's placing, with looser tolerance above the rack and tight insertion tolerance;
+    CRAM holds the tool where it set the vessel down while the fingers let go.
     """
 
-    approach_position_threshold: float = field(default=0.003, kw_only=True)
+    approach_position_threshold: float = 0.003
     """
     The tool's position tolerance above the rack, in metres.
     """
 
-    @property
-    def _action_plan(self) -> PlanNode:
-        plan = super()._action_plan
-        for node in plan.descendants:
-            if isinstance(node, MotionNode) and isinstance(
-                node.designator, MoveToolCenterPointMotion
-            ):
-                node.designator.position_threshold = self.approach_position_threshold
-                break
-        for node in plan.descendants:
-            if (
-                isinstance(node, MotionNode)
-                and type(node.designator) is MoveGripperMotion
-            ):
-                node.designator = HeldToolGripperMotion.of(node.designator)
-                node.designator.plan_node = node
-        return plan
+    upright: bool = False
+    """
+    Whether the tool keeps its orientation on the way above the target and back out of
+    it, as CRAM's placing does; otherwise it moves there by its position only, as it
+    lifted the vessel, and sets the vessel upright only as it lowers it.
+    """
+
+    def create_steps(self) -> List[StatechartNode]:
+        steps = super().create_steps()
+        steps[0].position_threshold = self.approach_position_threshold
+        if self.upright:
+            return steps
+        return [
+            self.position_goal(
+                name="carry",
+                target=self._tool_goals.retreat,
+                threshold=self.approach_position_threshold,
+                cruise_velocity=self.transport_cruise_linear_velocity,
+            ),
+            *steps[1:-1],
+            self.position_goal(
+                name="retract",
+                target=self._tool_goals.pre_grasp,
+                threshold=self.position_threshold,
+                cruise_velocity=self.retract_cruise_linear_velocity,
+            ),
+        ]

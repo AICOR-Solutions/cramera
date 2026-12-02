@@ -13,9 +13,9 @@ from pathlib import Path
 
 from typing_extensions import List, Optional
 
-from coraplex.datastructures.dataclasses import Context, MotionToleranceConfig
-from coraplex.datastructures.enums import MovementType
-from coraplex.plans.plan import Plan
+from coraplex.robot_plans.actions.base import Action
+from cramph.data_types import LifeCycleValue
+from cramph.composites import Sequence
 from krrood.entity_query_language.factories import entity, the, variable
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
@@ -35,6 +35,7 @@ from semantic_digital_twin.world_description.world_entity import Body
 
 from cramera_bridge.laboratory.grasping import RackPlaceAction, VesselPickUpAction
 from cramera_bridge.laboratory.world import LaboratoryEnvironment
+from cramera_bridge.performing import TaskContext
 from cramera_bridge.robot_task import RobotTaskDemo
 from cramera_bridge.visualization import LiveVisualization
 from cramera_protocol.live_messages import SavedScene
@@ -123,8 +124,9 @@ class VesselGrip:
 
     upright: bool = False
     """
-    Whether the lift keeps the vessel upright; CRAM's pickup lifts by the tool's
-    position only and lets the vessel tilt.
+    Whether the vessel is lifted and carried upright, as CRAM's pickup and placing do;
+    otherwise it is lifted and carried by the tool's position only, and lets the vessel
+    tilt until it is lowered.
     """
 
 
@@ -196,7 +198,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
     How fast the tool moves in each stage.
     """
 
-    plan: Optional[Plan] = field(init=False, default=None)
+    plan: Optional[Sequence] = field(init=False, default=None)
     """
     The current run's plan, once it is built.
     """
@@ -229,16 +231,13 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
 
     def posture(self, world: World) -> PR2:
         """
-        Park the arms, raise the torso and take the drive out of the controller; the arm
-        motions hold the base where it stands.
+        Park the arms and raise the torso; the arm steps hold the base where it stands.
 
         :param world: The world built for the task.
         :return: The robot.
         """
         robot = self.the_robot(world)
         robot.mobile_base.full_body_controlled = False
-        with world.modify_world():
-            world.set_dofs_has_hardware_interface(robot.drive.active_dofs, False)
         for arm in (robot.left_arm, robot.right_arm):
             arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
         robot.torso.get_joint_state_by_type(TorsoState.HIGH).apply_to(world)
@@ -286,20 +285,15 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
                     )
                 )
 
-    def tight_context(self, world: World, robot: PR2) -> Context:
+    @staticmethod
+    def task_context(world: World, robot: PR2) -> TaskContext:
         """
         :param world: The world built for the task.
         :param robot: The robot.
-        :return: The context with tight tolerances at the slots.
+        :return: The context the task's plans run in; the tight tolerances at the slots
+            are those of the actions handling the vessels.
         """
-        return Context(
-            world=world,
-            robot=robot,
-            motion_tolerances=MotionToleranceConfig(
-                default_tcp_position_threshold=self.position_tolerance,
-                tool_orientation_threshold=self.orientation_tolerance,
-            ),
-        )
+        return TaskContext(world=world, robot=robot)
 
     # %% handling
 
@@ -319,7 +313,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         )
 
     def grasp(
-        self, context: Context, body: Body, grip: Optional[VesselGrip] = None
+        self, context: TaskContext, body: Body, grip: Optional[VesselGrip] = None
     ) -> GraspCandidate:
         """
         :param context: The world and the robot.
@@ -338,7 +332,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
 
     @staticmethod
     def grasp_at(
-        context: Context, graspable: IsGraspable, tool_pose: Pose
+        context: TaskContext, graspable: IsGraspable, tool_pose: Pose
     ) -> GraspCandidate:
         """
         :param context: The world and the robot.
@@ -368,7 +362,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
 
     def pick_up(
         self,
-        context: Context,
+        context: TaskContext,
         grasp: GraspCandidate,
         grip: Optional[VesselGrip] = None,
     ) -> VesselPickUpAction:
@@ -380,29 +374,31 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         """
         grip = self.top_grip if grip is None else grip
         return VesselPickUpAction(
-            grasp=grasp,
+            grasp_candidate=grasp,
             arm=context.robot.left_arm,
             approach_clearance=grip.approach_clearance,
             retreat_distance=grip.lift,
-            pre_approach_linear_velocity=self.speeds.approach,
-            final_approach_linear_velocity=self.speeds.final_approach,
-            lift_linear_velocity=self.speeds.lift,
-            grasp_closing_velocity=self.closing_velocity,
-            grasp_joint_position_threshold=self.finger_tolerance,
+            pre_approach_cruise_linear_velocity=self.speeds.approach,
+            final_approach_cruise_linear_velocity=self.speeds.final_approach,
+            lift_cruise_linear_velocity=self.speeds.lift,
+            max_grasp_closing_velocity=self.closing_velocity,
+            finger_position_threshold=self.finger_tolerance,
             contact_clearance=self.pad_clearance,
             grasp_position_threshold=grip.grasp_tolerance,
-            lift_movement=(
-                MovementType.CARTESIAN if grip.upright else MovementType.TRANSLATION
-            ),
+            upright=grip.upright,
+            position_threshold=self.position_tolerance,
+            orientation_threshold=self.orientation_tolerance,
         )
 
     def place(
         self,
+        context: TaskContext,
         grasp: GraspCandidate,
         target: Pose,
         grip: Optional[VesselGrip] = None,
     ) -> RackPlaceAction:
         """
+        :param context: The world and the robot.
         :param grasp: The grasp the vessel is held by.
         :param target: Where the vessel's bottom ends.
         :param grip: How the vessel was taken; :attr:`top_grip` by default.
@@ -410,13 +406,45 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         """
         grip = self.top_grip if grip is None else grip
         return RackPlaceAction(
-            grasp.graspable,
-            target,
+            graspable=grasp.graspable,
+            goal_pose=target,
+            arm=context.robot.left_arm,
             approach_clearance=grip.approach_clearance,
             retreat_distance=grip.lowering,
-            transport_linear_velocity=self.speeds.transport,
-            placing_linear_velocity=self.speeds.placing,
-            retract_linear_velocity=self.speeds.retract,
+            transport_cruise_linear_velocity=self.speeds.transport,
+            placing_cruise_linear_velocity=self.speeds.placing,
+            retract_cruise_linear_velocity=self.speeds.retract,
+            upright=grip.upright,
+            position_threshold=self.position_tolerance,
+            orientation_threshold=self.orientation_tolerance,
+        )
+
+    # %% success
+
+    def action_statuses(self) -> List[str]:
+        """
+        :return: How each action of the plan ended, by its life cycle state's name: the
+            actions of its steps, and the actions they took in turn, in plan order; an
+            action that never ran is not started.
+        """
+        if self.plan is None:
+            return []
+        if not self.plan.belongs_to_statechart():
+            return [LifeCycleValue.NOT_STARTED.name for _ in self.plan.nodes]
+        return [
+            node.life_cycle_state.name
+            for node in self.plan.descendants
+            if isinstance(node, Action)
+        ]
+
+    @staticmethod
+    def all_succeeded(statuses: List[str]) -> bool:
+        """
+        :param statuses: How each action of a plan ended.
+        :return: Whether the plan holds actions and every one of them succeeded.
+        """
+        return bool(statuses) and all(
+            status == LifeCycleValue.SUCCEEDED.name for status in statuses
         )
 
     # %% running
