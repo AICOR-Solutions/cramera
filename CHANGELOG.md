@@ -32,6 +32,18 @@ which this repository was mirrored until 22 Oct 2026.
   validated like any other place; the object then travels with the container. A
   library collection may name a model's frames (`frames`): a `grasp` frame is where the
   model is held from above, a `container_volume` frame marks a container.
+- **Containers of several links, and physics.** A container whose floor is a link of
+  its own, its walls another fixed to it, reads as one container (`ObjectBodies`).
+  Where a robot's fingertips may touch what an object rests on, an object put into a
+  container is set down onto a floor that is a link of its own (let go 4 mm above it)
+  as far as the walls let the gripper down; the walls stay obstacles at the robot's
+  collision buffer. An object that does not fit as held is tried turned a quarter
+  about the container's z-axis. A step putting an object into a container no longer
+  detects the container again. In a physics run a gripper may touch what it holds by
+  friction (`AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction`), every link of a
+  free object gets the grasp contact, a retry's grounding hangs the object held by
+  friction from the gripper, and an object held at the very tips of the fingers counts
+  as held.
 - **Pushed updates instead of polling.** The viewer streams what its pages follow as
   server-sent events, `GET /api/updates?topics=...` (`cramera.updates`, no new
   dependency): the live publisher's observations, and plugin topics
