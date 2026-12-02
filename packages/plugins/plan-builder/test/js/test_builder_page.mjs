@@ -28,6 +28,7 @@ import {
   PlanBuilderCatalogKey,
   PlanBuilderPageParameter,
   PlanKey,
+  ObjectModelKey,
   PlannedObjectKey,
   PlannedRobotKey,
   RobotInstanceKey,
@@ -2779,6 +2780,31 @@ test('a place step goes into a zone or on top of another object', async () => {
   assert.equal(target(page, place)[DestinationKey.OBJECT], other);
   assert.deepEqual(parameter(root, DestinationKey.OBJECT).children.map((option) => option.value), [other]);
   assert.deepEqual(page.state.problems(page.state.step(place)), []);
+});
+
+test('a place step goes into a container object the plan holds, offered once it holds one', async () => {
+  const tote = { [ObjectModelKey.IDENTIFIER]: 'library/objects/tote/model.urdf', [ObjectModelKey.NAME]: 'Tote', [ObjectModelKey.CONTAINER]: true };
+  const opened = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = ZONED_PROFILE;
+    api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS] = [...api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS], tote];
+  }, { robot: false });
+  await settled();
+  await pickObject(opened.root);
+  for (const action of ['pick_up', 'place']) block(opened.root, action).click();
+  chooseFirstObject(opened.root, opened.page);
+  const place = opened.page.state.steps()[1][PlanStepKey.IDENTIFIER];
+  const modes = () => parameter(opened.root, 'target_location').children.map((option) => option.value);
+  assert.ok(!modes().includes(PlacementMode.INTO));
+  await pickObject(opened.root, tote[ObjectModelKey.IDENTIFIER]);
+  assert.ok(modes().includes(PlacementMode.INTO));
+  const select = parameter(opened.root, 'target_location');
+  select.value = PlacementMode.INTO;
+  select.dispatch(DomEvent.CHANGE);
+  const [, container] = opened.page.state.objects().map((item) => item[PlannedObjectKey.IDENTIFIER]);
+  assert.equal(target(opened.page, place)[DestinationKey.PLACEMENT], PlacementMode.INTO);
+  assert.equal(target(opened.page, place)[DestinationKey.OBJECT], container);
+  assert.deepEqual(parameter(opened.root, DestinationKey.OBJECT).children.map((option) => option.value), [container]);
+  assert.deepEqual(opened.page.state.problems(opened.page.state.step(place)), []);
 });
 
 test('dragging the marker updates its numeric fields and editing them moves the marker', async () => {

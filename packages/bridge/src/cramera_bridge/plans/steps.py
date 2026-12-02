@@ -384,7 +384,8 @@ class StepArguments:
     def late_destination_fields(self) -> List[ActionField]:
         """
         :return: The step's fields accepting a surface whose destination is only known
-            once the plan is grounded: in a zone, on top of an object or at a marker.
+            once the plan is grounded: in a zone, on top of an object, at a marker or
+            into a container.
         """
         return [
             offered
@@ -398,7 +399,7 @@ class StepArguments:
         """
         :return: The identities of the objects the step expects where the steps before
             it left them: those it acts on, unless it puts its object down, which it
-            holds then, and the object it puts it on top of.
+            holds then, and the object it puts it on top of or into.
         """
         destinations = [
             Destination.from_json(self.step.values[offered.name])
@@ -415,24 +416,29 @@ class StepArguments:
         return [
             destination.object
             for destination in destinations
-            if destination.placement is PlacementMode.ON_TOP_OF
+            if destination.placement in (PlacementMode.ON_TOP_OF, PlacementMode.INTO)
         ]
 
     def resolved_destinations(self) -> Dict[str, Any]:
         """
         :return: The value of each field whose destination is only known once the plan
-            is grounded, as the pose it resolves to in the world as it is now.
+            is grounded, as the pose it resolves to in the world as it is now; one into
+            a container keeps naming the container.
         :raises PlacementNotFound: When a destination resolves to no pose, which
             :meth:`placement_failure` tells beforehand.
         """
         resolved = {}
         for offered in self.late_destination_fields():
-            pose = self.placing().pose(
-                Destination.from_json(self.step.values[offered.name])
-            )
+            destination = Destination.from_json(self.step.values[offered.name])
+            pose = self.placing().pose(destination)
             resolved[offered.name] = Destination(
                 placement=PlacementMode.POSE,
                 pose=NumericPose.of_matrix(pose.to_np()).published(),
+                container=(
+                    destination.object
+                    if destination.placement is PlacementMode.INTO
+                    else None
+                ),
             ).to_json()
         return resolved
 
@@ -440,8 +446,8 @@ class StepArguments:
         """
         :return: Why the first field whose destination is only known once the plan is
             grounded resolves to no pose in the world as it is now, or why the pose a
-            field names is taken by another object; None when each destination resolves
-            to a free pose.
+            field names is taken by another object, unless it lets its object go into a
+            container; None when each destination resolves to a free pose.
         """
         placing = self.placing()
         for offered in self.late_destination_fields():
@@ -449,7 +455,10 @@ class StepArguments:
             if placing.find_pose(destination) is None:
                 return placing.not_found(destination)
         for offered in self.pose_destination_fields():
-            pose = Destination.from_json(self.step.values[offered.name]).pose
+            destination = Destination.from_json(self.step.values[offered.name])
+            if destination.container is not None:
+                continue
+            pose = destination.pose
             taker = placing.find_taker(
                 Pose.from_xyz_quaternion(
                     *pose.to_json(), reference_frame=self.context.world.root
@@ -472,6 +481,22 @@ class StepArguments:
             and Destination.from_json(self.step.values[offered.name]).placement
             is PlacementMode.POSE
         ]
+
+    def container_destination(self) -> Optional[str]:
+        """
+        :return: The identity of the container the step lets its object go into, as
+            the plan names it or as its grounding resolved it; None for a step putting
+            none into a container.
+        """
+        for offered in self.action.schema.fields:
+            if not offered.accepts_surface or offered.name not in self.step.values:
+                continue
+            destination = Destination.from_json(self.step.values[offered.name])
+            if destination.placement is PlacementMode.INTO:
+                return destination.object
+            if destination.container is not None:
+                return destination.container
+        return None
 
     def object_identifier(self) -> Optional[str]:
         """

@@ -44,6 +44,7 @@ from cramera_bridge.exceptions import (
     RealRunTerminated,
 )
 from cramera_bridge.holding import HeldObjects
+from cramera_bridge.plans.containers import ContainerContents
 from cramera_bridge.real_robot import (
     ArmHalt,
     ArmStandstill,
@@ -210,6 +211,14 @@ class PlanExecution(ABC):
         """
         return False
 
+    def contact_carries_objects(self) -> bool:
+        """
+        :return: Whether a running physics carries the objects the plans move, so an
+            object let go above a container falls into it and moves with it by
+            contact, rather than the world model hanging it from the container.
+        """
+        return False
+
     @contextmanager
     def running(self, world: World) -> Iterator[None]:
         """
@@ -351,6 +360,9 @@ class PhysicalExecution(PlanExecution):
     def performs_validated_grounding(self) -> bool:
         return True
 
+    def contact_carries_objects(self) -> bool:
+        return True
+
     def held_base_note(self) -> Optional[str]:
         """
         :return: What the run reports about a walking robot whose pelvis the physics
@@ -408,7 +420,8 @@ class PhysicalExecution(PlanExecution):
         """
         Put every arm of every robot in :attr:`starting_posture`, where it has one,
         unless the robot's plan gives it a posture, let go of every object hanging from
-        a gripper, which the fingers then hold by friction, and give every free
+        a gripper, which the fingers then hold by friction, and of every object hanging
+        from a container, which then rests in it, and give every free
         graspable object the contact a gripper holds by friction, unless its geometry
         declares its own.
 
@@ -416,6 +429,7 @@ class PhysicalExecution(PlanExecution):
         """
         StartingPosture(self.starting_posture, self.posed_namespaces).apply(world)
         HeldObjects(world).let_friction_hold()
+        ContainerContents(world).let_contact_carry()
         ContactParameters.create_for_grasped_object().apply_to(
             graspable.root
             for graspable in world.get_semantic_annotations_by_type(IsGraspable)

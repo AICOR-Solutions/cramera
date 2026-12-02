@@ -1,20 +1,31 @@
 """
 Putting an object down where the plan only finds out once it is grounded: into a named
-zone of the robot profile, on top of another object, plain or found by a detection, or
-at a marker dragged across the scene; and what Tracy's arms reach at most, the quick
-check a marker gets while it is dragged.
+zone of the robot profile, on top of another object, plain or found by a detection, at
+a marker dragged across the scene, or into a container; and what Tracy's arms reach at
+most, the quick check a marker gets while it is dragged.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 
 import pytest
 
 from coraplex.perception import WorldPerception
-from cramera_bridge.exceptions import UnknownZone
-from cramera_bridge.plans.demo import PlannedTaskDemo
+from cramera_bridge.exceptions import NotAContainer, UnknownZone
+from cramera_bridge.plans.containers import ContainerInterior
+from cramera.locations import DataLocations
+
+from cramera_bridge.documents import DocumentFile
+from cramera_bridge.plans.command import PlanDemoCommand
+from cramera_bridge.plans.demo import (
+    MEASUREMENT_SEPARATOR,
+    PLACED_POSITION,
+    PLACEMENT_ERROR,
+    PlannedTaskDemo,
+)
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.placing import PlacingTargets
@@ -24,14 +35,19 @@ from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_protocol.detection import DetectionRegion, RegionKind
 from cramera_protocol.geometry import FloorRectangle, Pose, Vector3
+from cramera_protocol.bundle.acceptance import AcceptanceMetrics
+from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.plan_builder import (
     DemoDocument,
+    DemoOption,
     Destination,
     PlacementMode,
     PlanDocument,
+    PlannedObject,
     PlanStep,
 )
 from cramera_protocol.reach import ReachRequest
+from cramera_protocol.viewer import EnvironmentVariable
 from cramera_protocol.robot_profile import Zone
 from cramera_protocol.validation import (
     StepFailureReason,
@@ -80,6 +96,21 @@ The height of the top of Tracy's table, in metres.
 RELEASE = PlacingTargets.release_height
 """
 How far above the surface below an object is let go.
+"""
+
+TOTE_MODEL = "cube_library/objects/containers/rail_tote/model.urdf"
+"""
+An open box of 22 x 30 x 20 cm with a rail across its top, held at the rail.
+"""
+
+TOTE_FLOOR = 0.017
+"""
+The height of the top of the tote's floor above its bottom, in metres.
+"""
+
+TOTE_RIM = 0.15
+"""
+The height of the tote's walls, in metres.
 """
 
 OUT_OF_REACH = Pose(1.5, 0.1, 0.0, 0, 0, 0, 1)
@@ -331,3 +362,136 @@ def test_a_zone_and_a_markers_square_are_regions_above_the_table(tower):
     assert [marker.min_x, marker.max_x, marker.min_z] == pytest.approx(
         [0.4, 0.6, TABLE_TOP]
     )
+
+
+# %% into a container
+
+
+@pytest.fixture
+def kitting(tower) -> PlanDocument:
+    """
+    :return: The tower's plan with a tote on the table, the red and the yellow cube
+        put into it and the tote then carried to the middle of the table.
+    """
+    tote = PlannedObject(
+        identifier="tote",
+        model=TOTE_MODEL,
+        pose=Pose(0.7, -0.15, TABLE_TOP, 0, 0, 0, 1),
+    )
+    [park, pick_red, place_red, pick_yellow, place_yellow, *_] = (
+        tower.performing_robot().steps
+    )
+    into_tote = Destination(placement=PlacementMode.INTO, object="tote").to_json()
+    steps = [
+        park,
+        pick_red,
+        replace(place_red, values={**place_red.values, "target_location": into_tote}),
+        pick_yellow,
+        replace(
+            place_yellow, values={**place_yellow.values, "target_location": into_tote}
+        ),
+        PlanStep(
+            identifier="step_6",
+            action="pick_up",
+            values={"grasp": "tote", "arm": "automatic"},
+        ),
+        PlanStep(
+            identifier="step_7",
+            action="place",
+            values={
+                "object_designator": "tote",
+                "target_location": Destination(
+                    placement=PlacementMode.MARKER,
+                    pose=Pose(0.7, 0.15, TABLE_TOP, 0, 0, 0, 1),
+                ).to_json(),
+            },
+        ),
+        park,
+    ]
+    return replace(with_steps(tower, steps), objects=[*tower.objects, tote])
+
+
+def test_a_cube_put_into_a_tote_is_let_go_over_a_free_spot_above_its_rim(kitting):
+    planning = grounding(kitting, [CENTRE])
+    steps = planning.ground(kitting.performing_robot().steps)
+
+    assert all(step.succeeded for step in steps), [
+        step.to_step_validation() for step in steps
+    ]
+    red, yellow = (resolved_position(steps[index]) for index in (2, 4))
+    for released in (red, yellow):
+        assert 0.7 - 0.09 < released[0] < 0.7 + 0.09
+        assert -0.15 - 0.13 < released[1] < -0.15 + 0.13
+        assert released[2] - CUBE_SIZE / 2 > TABLE_TOP + TOTE_RIM
+    assert math.dist(red[:2], yellow[:2]) >= CUBE_SIZE
+    resolved = Destination.from_json(steps[2].resolved_step().values["target_location"])
+    assert resolved.container == "tote"
+
+
+def test_cubes_put_into_a_tote_rest_on_its_floor_and_travel_with_it(kitting):
+    planning = grounding(kitting, [CENTRE])
+    steps = planning.ground(kitting.performing_robot().steps)
+
+    assert all(step.succeeded for step in steps), [
+        step.to_step_validation() for step in steps
+    ]
+    tote = planning.copied_bodies["tote"]
+    world = planning.copied_context.world
+    tote_position = tote.global_pose.to_np()[:3, 3]
+    assert tote_position[:2] == pytest.approx([0.7, 0.15], abs=0.01)
+    interior = ContainerInterior(tote)
+    for cube in ("red_cube", "yellow_cube"):
+        body = planning.copied_bodies[cube]
+        assert body.parent_connection.parent is tote
+        tote_T_cube = world.compute_forward_kinematics_np(tote, body)
+        assert interior.contains(tote_T_cube[:3, 3])
+        assert tote_T_cube[2, 3] == pytest.approx(TOTE_FLOOR + CUBE_SIZE / 2, abs=1e-3)
+
+
+def test_a_step_expects_the_tote_it_puts_a_cube_into_where_it_was_grounded(kitting):
+    steps = grounded(kitting, [CENTRE])
+
+    assert list(steps[2].expected_positions) == ["tote"]
+
+
+def test_a_cube_put_into_an_object_that_holds_nothing_fails_its_step(kitting):
+    [park, pick_red, place_red, *_] = kitting.performing_robot().steps
+    into_cube = replace(
+        place_red,
+        values={
+            **place_red.values,
+            "target_location": Destination(
+                placement=PlacementMode.INTO, object="blue_cube"
+            ).to_json(),
+        },
+    )
+    steps = grounded(with_steps(kitting, [park, pick_red, into_cube]), [CENTRE])
+
+    assert isinstance(steps[2].check.failure, NotAContainer)
+    assert "blue_cube" in steps[2].to_step_validation().detail
+
+
+def test_a_run_without_physics_carries_the_cubes_in_the_tote_to_its_place(
+    kitting, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(EnvironmentVariable.DATA, str(tmp_path / "data"))
+    locations = DataLocations(data=tmp_path / "data", shared_scenes=None)
+
+    saved = PlanDemoCommand(DemoDocument(plan=kitting, zones=[CENTRE])).main(
+        [DemoOption.PORT, "0"]
+    )
+
+    metrics = (
+        DocumentFile(
+            locations.local_scenes / saved.scene / BundleFile.ACCEPTANCE_METRICS
+        )
+        .read(AcceptanceMetrics)
+        .measurements
+    )
+    tote = metrics[MEASUREMENT_SEPARATOR.join((PLACED_POSITION, "step_7"))]
+    assert tote[:2] == pytest.approx([0.7, 0.15], abs=0.01)
+    for step in ("step_3", "step_5"):
+        assert metrics[MEASUREMENT_SEPARATOR.join((PLACEMENT_ERROR, step))] == 0.0
+        cube = metrics[MEASUREMENT_SEPARATOR.join((PLACED_POSITION, step))]
+        assert abs(cube[0] - tote[0]) < 0.11 and abs(cube[1] - tote[1]) < 0.15
+        assert cube[2] == pytest.approx(tote[2] + TOTE_FLOOR + CUBE_SIZE / 2, abs=0.003)

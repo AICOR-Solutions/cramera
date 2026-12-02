@@ -15,6 +15,7 @@ from datetime import timedelta
 from functools import cached_property
 from pathlib import Path
 
+import numpy as np
 from typing_extensions import Callable, Dict, Iterator, List, Optional
 
 from coraplex.perception import WorldPerception
@@ -33,6 +34,7 @@ from cramera_bridge.real_robot import ReportedPosture
 from cramera_bridge.robot_task import NAME_PART_SEPARATOR, RobotTaskDemo
 from cramera_bridge.scenes.multi_robot import RobotPlacement, RobotScene
 from cramera_bridge.plans.actions import ActionDiscovery, DiscoveredActions
+from cramera_bridge.plans.containers import ContainerInterior
 from cramera_bridge.plans.detected_objects import DetectedObjects
 from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.run_log import (
@@ -123,6 +125,12 @@ class Placement:
     pose: PlannedPose
     """
     Where the step puts it.
+    """
+
+    container: Optional[str] = None
+    """
+    The identity of the container the step lets the object go into at the pose, which
+    it ends inside of, wherever the container is carried after; None for none.
     """
 
 
@@ -529,6 +537,7 @@ class PlannedTaskDemo(RobotTaskDemo):
             steps=steps,
             safety=self.document.safety,
             runtime_check=self.document.perception.runtime_check,
+            contact_carries_objects=self.execution.contact_carries_objects(),
         )
         self.first_attempt = self.step_run.attempt_plan(0)
         if self.document.safety is not None:
@@ -700,25 +709,37 @@ class PlannedTaskDemo(RobotTaskDemo):
 
     def measure(self, context: TaskContext) -> AcceptanceMetrics:
         """
-        Measure how far each object put down at a pose ended from it, and where it
-        ended.
+        Measure how far each object put down at a pose ended from it, or, put into a
+        container, how far outside the container, and where it ended.
 
         :param context: The world after the plan ran.
         :return: The distances and the positions by step.
         :raises TaskFailed: When an object ended farther than
-            :data:`PLACEMENT_TOLERANCE` from its pose.
+            :data:`PLACEMENT_TOLERANCE` from its pose, or outside the container it was
+            put into.
         """
         measurements = {}
         for placement in self.placements():
             position = NumericPose.of_entity(
                 context.world, self.bodies[placement.object_identifier]
             ).position
-            error = math.dist(position, placement.pose.to_json()[:3])
-            if error > PLACEMENT_TOLERANCE:
-                raise TaskFailed(
-                    f"{placement.object_identifier} ended {error:.3f} m from the pose "
-                    f"of {placement.step.identifier}"
+            if placement.container is not None:
+                error = self.distance_outside(
+                    context, placement.object_identifier, placement.container
                 )
+                if error > 0.0:
+                    raise TaskFailed(
+                        f"{placement.object_identifier} ended {error:.3f} m outside "
+                        f"{placement.container}, which {placement.step.identifier} "
+                        f"put it into"
+                    )
+            else:
+                error = math.dist(position, placement.pose.to_json()[:3])
+                if error > PLACEMENT_TOLERANCE:
+                    raise TaskFailed(
+                        f"{placement.object_identifier} ended {error:.3f} m from the "
+                        f"pose of {placement.step.identifier}"
+                    )
             measurements[
                 MEASUREMENT_SEPARATOR.join((PLACEMENT_ERROR, placement.step.identifier))
             ] = error
@@ -726,6 +747,26 @@ class PlannedTaskDemo(RobotTaskDemo):
                 MEASUREMENT_SEPARATOR.join((PLACED_POSITION, placement.step.identifier))
             ] = list(position)
         return AcceptanceMetrics(measurements=measurements)
+
+    def distance_outside(
+        self, context: TaskContext, object_identifier: str, container: str
+    ) -> float:
+        """
+        :param context: The world after the plan ran.
+        :param object_identifier: The identity of an object put into a container.
+        :param container: The container's identity.
+        :return: How far, in metres, the object's origin ended outside the box around
+            the container's shapes; 0 inside it.
+        """
+        container_body = self.bodies[container]
+        container_T_object = context.world.compute_forward_kinematics_np(
+            container_body, self.bodies[object_identifier]
+        )
+        low, high = ContainerInterior(container_body).extent()
+        position = container_T_object[:3, 3]
+        return float(
+            np.linalg.norm(np.maximum(0.0, np.maximum(low - position, position - high)))
+        )
 
     def placements(self) -> Iterator[Placement]:
         """
@@ -748,7 +789,10 @@ class PlannedTaskDemo(RobotTaskDemo):
                 destination = Destination.from_json(step.values[offered.name])
                 if destination.placement is PlacementMode.POSE:
                     yield Placement(
-                        step=step, object_identifier=objects[0], pose=destination.pose
+                        step=step,
+                        object_identifier=objects[0],
+                        pose=destination.pose,
+                        container=destination.container,
                     )
 
     def scene_name(self) -> str:

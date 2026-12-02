@@ -346,6 +346,38 @@ def test_a_zone_on_top_of_or_marker_destination_is_only_known_once_grounded():
     assert not Destination(pose=Pose(0, 0, 0, 0, 0, 0, 1)).is_grounded_late
 
 
+def test_an_into_destination_names_its_container_and_is_only_known_once_grounded():
+    into = Destination(placement=PlacementMode.INTO, object="tote")
+    assert into.is_grounded_late
+    assert into.to_json() == {
+        DestinationKey.PLACEMENT: PlacementMode.INTO,
+        DestinationKey.OBJECT: "tote",
+    }
+    assert Destination.from_json(into.to_json()) == into
+
+
+def test_a_resolved_pose_keeps_the_container_its_object_is_let_go_into():
+    resolved = Destination(pose=Pose(0.6, 0.2, 1.0, 0, 0, 0, 1), container="tote")
+    assert not resolved.is_grounded_late
+    assert resolved.to_json()[DestinationKey.CONTAINER] == "tote"
+    assert Destination.from_json(resolved.to_json()) == resolved
+    assert (
+        DestinationKey.CONTAINER
+        not in Destination(pose=Pose(0, 0, 0, 0, 0, 0, 1)).to_json()
+    )
+
+
+def test_an_object_model_says_whether_it_is_a_container():
+    tote = ObjectModel(
+        identifier="library/tote/model.urdf", name="Tote", container=True
+    )
+    assert tote.to_json()[ObjectModelKey.CONTAINER] is True
+    assert ObjectModel.from_json(tote.to_json()) == tote
+    cube = ObjectModel(identifier="cube.stl", name="cube")
+    assert not cube.container
+    assert ObjectModelKey.CONTAINER not in cube.to_json()
+
+
 def test_a_plan_of_another_major_version_is_refused(read_json):
     with pytest.raises(UnsupportedProtocolVersion):
         PlanDocument.from_json(

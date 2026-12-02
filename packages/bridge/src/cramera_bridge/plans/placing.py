@@ -1,7 +1,7 @@
 """
 Where a step puts an object down when that place is only found once the plan is
-grounded: into a named zone of the robot profile, on top of another object, or at a
-marker dragged across the scene. Each is resolved against the world as the steps before
+grounded: into a named zone of the robot profile, on top of another object, at a marker
+dragged across the scene, or into a container object. Each is resolved against the world as the steps before
 left it, so a stack follows the objects placed before it.
 
 Also what the robot's arms reach at most, the quick check of a marker and of a zone's
@@ -19,12 +19,19 @@ from typing_extensions import Dict, Iterator, List, Optional, Tuple
 
 from cramera_bridge.exceptions import (
     NoFreeSpotInZone,
+    NoRoomInContainer,
+    NotAContainer,
     PlacementNotFound,
     UnknownSupportingObject,
     UnknownZone,
 )
 from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.plans.arms import Arms, RobotArms
+from cramera_bridge.plans.containers import (
+    ContainedObject,
+    ContainerInterior,
+    distance_on_floor,
+)
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
 from cramera_protocol.geometry import FloorRectangle
@@ -300,6 +307,19 @@ class PlacingTargets:
     goal; it drops that far.
     """
 
+    maximum_drop: float = 0.3
+    """
+    How far, in metres, an object put into a container may fall at most onto the
+    container's floor, from where the opened gripper keeps clear of the container's
+    walls and of what lies in it.
+    """
+
+    container_grid: float = 0.005
+    """
+    How far apart, in metres, the spots of a container's floor an object is tried at
+    lie, and the heights above them it is tried to be let go at.
+    """
+
     def pose(self, destination: Destination) -> Pose:
         """
         :param destination: A destination resolved once the plan is grounded.
@@ -322,6 +342,8 @@ class PlacingTargets:
             return self.in_zone(destination.zone)
         if destination.placement is PlacementMode.ON_TOP_OF:
             return self.on_top_of(destination.object)
+        if destination.placement is PlacementMode.INTO:
+            return self.into(destination.object)
         return self.at_marker(destination.pose)
 
     def not_found(self, destination: Destination) -> PlacementNotFound:
@@ -330,6 +352,12 @@ class PlacingTargets:
             :meth:`find_pose`.
         :return: Why it resolves to none.
         """
+        if destination.placement is PlacementMode.INTO:
+            if destination.object not in self.bodies:
+                return UnknownSupportingObject(destination.object)
+            if not ContainerInterior(self.bodies[destination.object]).holds_things():
+                return NotAContainer(destination.object)
+            return NoRoomInContainer(destination.object, self.object_identifier)
         if destination.placement is not PlacementMode.ZONE:
             return UnknownSupportingObject(destination.object)
         if self.site.find_zone(destination.zone) is None:
@@ -374,6 +402,136 @@ class PlacingTargets:
             marker.qw,
             reference_frame=self.world.root,
         )
+
+    def into(self, identifier: str) -> Optional[Pose]:
+        """
+        :param identifier: The identity of a container object of the plan.
+        :return: Where the object is let go above the container: over the free spot of
+            its floor nearest the robot whose height to let go at, see
+            :meth:`released_into`, is within reach; None when the plan holds no such
+            object, it holds nothing, or no spot is free and within reach.
+        """
+        if identifier not in self.bodies:
+            return None
+        container = self.bodies[identifier]
+        if not ContainerInterior(container).holds_things():
+            return None
+        reach = ArmReaches(self.robot)
+        for spot in self.container_spots(container):
+            released = self.released_into(spot, container)
+            if released is not None and reach.reaches(*released.to_np()[:3, 3]):
+                return released
+        return None
+
+    def container_spots(self, container: Body) -> List[np.ndarray]:
+        """
+        :param container: A container object.
+        :return: Where the object rests on the container's floor, in its current
+            orientation, at each point of a grid over the container whose footprint the
+            floor carries, which keeps :attr:`clearance` from the container's walls
+            and from every other object; nearest the robot first.
+        """
+        interior = ContainerInterior(container)
+        held = ContainedObject(body=self.body, container=container)
+        world_T_container = container.global_pose.to_np()
+        container_R_body = held.container_T_body()[:3, :3]
+        spots = []
+        low, high = held.footprint(0.0, 0.0)
+        for x, y in interior.candidate_points(
+            self.container_grid, low, high, self.clearance
+        ):
+            if not interior.is_clear(*held.footprint(x, y), self.clearance):
+                continue
+            height = held.resting_height(x, y)
+            if height is None:
+                continue
+            container_T_spot = np.eye(4)
+            container_T_spot[:3, :3] = container_R_body
+            container_T_spot[:3, 3] = [x, y, height]
+            world_T_spot = world_T_container @ container_T_spot
+            if self.lies_on_another_object(world_T_spot[:3, 3], container):
+                continue
+            spots.append(world_T_spot)
+        robot = self.robot.root.global_pose.to_np()[:3, 3]
+        return sorted(
+            spots,
+            key=lambda spot: (
+                round(distance_on_floor(spot[:3, 3], robot), 3),
+                tuple(np.round(spot[:2, 3], 3)),
+            ),
+        )
+
+    def lies_on_another_object(self, position: np.ndarray, container: Body) -> bool:
+        """
+        :param position: Where the object's origin stands, in world coordinates.
+        :param container: The container it is put into.
+        :return: Whether the object there comes closer than :attr:`clearance` to an
+            object of the plan other than the container, seen from above.
+        """
+        reach = ObjectExtent(self.body).half_width() + self.clearance
+        for other in self.others():
+            if other is container:
+                continue
+            box = ObjectExtent(other).world_box()
+            if (
+                position[0] + reach > box.min_x
+                and position[0] - reach < box.max_x
+                and position[1] + reach > box.min_y
+                and position[1] - reach < box.max_y
+            ):
+                return True
+        return False
+
+    def released_into(self, spot: np.ndarray, container: Body) -> Optional[Pose]:
+        """
+        :param spot: Where the object rests on the container's floor, see
+            :meth:`container_spots`.
+        :param container: The container.
+        :return: The object's pose straight above the spot, :attr:`release_height`
+            above the lowest height at which the gripper holding it, opened there to
+            let go, keeps from the container and from every other object the distance
+            the robot's collision avoidance keeps it at; None when that height lies
+            more than :attr:`maximum_drop` above the spot.
+        """
+        position = spot[:3, 3]
+        shift = position - self.body.global_pose.to_np()[:3, 3]
+        obstacles = [
+            (box, container)
+            for box in container.collision.as_bounding_box_collection_in_frame(
+                self.world.root
+            )
+        ] + [
+            (ObjectExtent(other).world_box(), other)
+            for other in self.others()
+            if other is not container
+        ]
+        clearances: Dict[Tuple[int, int], float] = {}
+
+        def keeps_clear(
+            part: GripperPart, box: AxisAlignedBox, owner: Body, lift: float
+        ) -> bool:
+            key = (id(part.body), id(owner))
+            if key not in clearances:
+                clearances[key] = self.gripper_clearance(part.body, owner)
+            return not part.shifted(shift + [0.0, 0.0, lift]).reaches_into(
+                box, clearances[key]
+            )
+
+        for lift in np.arange(
+            0.0, self.maximum_drop + self.container_grid / 2, self.container_grid
+        ):
+            if all(
+                keeps_clear(part, box, owner, lift)
+                for part in self.opened_gripper
+                for box, owner in obstacles
+            ):
+                orientation = self.body.global_pose.orientation.to_np()
+                return Pose.from_xyz_quaternion(
+                    *(position + [0.0, 0.0, lift + self.release_height]),
+                    *orientation[:4],
+                    reference_frame=self.world.root,
+                )
+        return None
 
     def in_zone(self, identifier: str) -> Optional[Pose]:
         """

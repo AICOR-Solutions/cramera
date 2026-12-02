@@ -1325,6 +1325,48 @@ class NoFreeSpotInZone(PlacementNotFound):
 
 
 @dataclass
+class NotAContainer(PlacementNotFound):
+    """
+    An object to put another one into that has no floor and walls to hold it.
+    """
+
+    container: str
+    """
+    The identity of the object the step names as the container.
+    """
+
+    def message(self) -> str:
+        return (
+            f"{self.container} does not hold things: put the object on top of it, or "
+            f"into a container such as a tote."
+        )
+
+
+@dataclass
+class NoRoomInContainer(PlacementNotFound):
+    """
+    A container in which every spot of its floor the object fits is taken, or where
+    the object, let go above it clear of its rim, is out of the robot's reach.
+    """
+
+    container: str
+    """
+    The identity of the container.
+    """
+
+    object_identifier: str
+    """
+    The identity of the object put in.
+    """
+
+    def message(self) -> str:
+        return (
+            f"No free spot within reach in {self.container} for "
+            f"{self.object_identifier}."
+        )
+
+
+@dataclass
 class PlaceBeforePick(PlanError):
     """
     A step putting down an object that no arm holds when the step starts, since no step

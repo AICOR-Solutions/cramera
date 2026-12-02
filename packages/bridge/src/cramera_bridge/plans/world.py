@@ -154,6 +154,49 @@ class PlannedGraspableFromAbove(PlannedGraspable):
         ]
 
 
+@dataclass(eq=False)
+class PlannedGraspableAtFrame(PlannedGraspable):
+    """
+    A free object of a plan held at a frame its model names for a gripper, such as the
+    rail across the top of a tote: from straight above the frame, the fingers closing
+    along the frame's x-axis.
+    """
+
+    grasp_frame: str = ""
+    """
+    The name of the frame's link in the model's description, below the object's
+    identity.
+    """
+
+    def frame_body(self) -> Body:
+        """
+        :return: The link of :attr:`grasp_frame` of this object.
+        :raises NoGraspGeometry: When the object has no such link.
+        """
+        prefix = f"{self.root.name.name}{PREFIX_SEPARATOR}"
+        for body in self.root._world.bodies:
+            if body.name.name == self.grasp_frame and body.name.prefix == prefix:
+                return body
+        raise NoGraspGeometry(self)
+
+    def default_grasp_candidates(self) -> List[GraspCandidate]:
+        """
+        :return: The grasp approaching straight down the frame's z-axis to its origin,
+            closing along its x-axis, relative to the object's root.
+        :raises NoGraspGeometry: When the object has no link of :attr:`grasp_frame`.
+        """
+        frame = self.frame_body()
+        frame_T_grasp = Pose(
+            orientation=RotationMatrix.from_vectors(
+                x=Vector3.NEGATIVE_Z(), y=Vector3.X()
+            ).quaternion,
+            reference_frame=frame,
+        )
+        return [
+            GraspCandidate(self, self.root._world.transform(frame_T_grasp, self.root))
+        ]
+
+
 GRASPABLE_TYPES: MappingProxyType[ObjectGrasp, Type[PlannedGraspable]] = (
     MappingProxyType(
         {
@@ -234,11 +277,15 @@ class PlannedObjects:
         :param planned: An object of the plan.
         :param body: Its body.
         :return: A new annotation of the body: the one its library's collection names,
-            else the graspable one of how its model is taken hold of.
+            else the graspable one held at the frame the collection names for a
+            gripper, else the graspable one of how its model is taken hold of.
         """
         contributed = self.libraries.contributed_annotation(model=planned.model)
         if contributed is not None:
             return self.annotations.named(contributed)(root=body)
+        grasp_frame = self.libraries.grasp_frame_of(planned.model)
+        if grasp_frame is not None:
+            return PlannedGraspableAtFrame(root=body, grasp_frame=grasp_frame)
         graspable = GRASPABLE_TYPES[self.libraries.grasp_of(planned.model)](root=body)
         if isinstance(graspable, PlannedGraspableFromAbove):
             graspable.closing_axis = self.grasp_closing_axis

@@ -128,6 +128,52 @@ class CollectionKey(StrEnum):
     Since format 1.2.
     """
 
+    FRAMES = "frames"
+    """
+    The frames a model's description names for a purpose, such as where a gripper holds
+    it or the volume it holds things in, see :class:`CollectionFrame`; left out for a
+    model of none.
+    """
+
+
+class FrameKey(StrEnum):
+    """
+    The keys of a frame a collection entry names.
+    """
+
+    NAME = "name"
+    """
+    The frame's link in the model's description.
+    """
+
+    LINK = "link"
+    """
+    The link the frame is fixed to.
+    """
+
+    PURPOSE = "purpose"
+    """
+    What the frame is for, see :class:`FramePurpose`.
+    """
+
+
+class FramePurpose(StrEnum):
+    """
+    What a frame of a model is for, of those the plan builder acts on; a collection may
+    name others, which are kept as written.
+    """
+
+    GRASP = "grasp"
+    """
+    Where a parallel gripper holds the model, coming down from above and closing along
+    the frame's x-axis, such as the rail across the top of a tote.
+    """
+
+    CONTAINER_VOLUME = "container_volume"
+    """
+    The model holds things put into it from above, such as a tote or a box.
+    """
+
 
 class CategoryKey(StrEnum):
     """
@@ -151,6 +197,50 @@ The collection format version this package reads and writes.
 """
 
 # %% collections
+
+
+@dataclass(frozen=True)
+class CollectionFrame:
+    """
+    A frame a model's description names for a purpose.
+    """
+
+    name: str
+    """
+    The frame's link in the model's description.
+    """
+
+    purpose: str
+    """
+    What the frame is for, one of :class:`FramePurpose` or another word kept as written.
+    """
+
+    link: Optional[str] = None
+    """
+    The link the frame is fixed to, or None where the entry does not say.
+    """
+
+    @classmethod
+    def from_json(cls, data: Dict[str, Any]) -> Self:
+        """
+        :param data: A frame of a collection entry.
+        :return: The frame.
+        """
+        return cls(
+            name=data[FrameKey.NAME],
+            purpose=data[FrameKey.PURPOSE],
+            link=data.get(FrameKey.LINK),
+        )
+
+    def to_json(self) -> Dict[str, Any]:
+        """
+        :return: The frame as a collection entry holds it.
+        """
+        data = {FrameKey.NAME.value: self.name}
+        if self.link is not None:
+            data[FrameKey.LINK.value] = self.link
+        data[FrameKey.PURPOSE.value] = self.purpose
+        return data
 
 
 @dataclass(frozen=True)
@@ -194,6 +284,11 @@ class CollectionEntry:
     The registry identifier of the annotation its objects carry, or None.
     """
 
+    frames: List[CollectionFrame] = field(default_factory=list)
+    """
+    The frames its description names for a purpose.
+    """
+
     unknown: Dict[str, Any] = field(default_factory=dict)
     """
     The keys this reader does not know, kept as written.
@@ -214,7 +309,33 @@ class CollectionEntry:
             description=data.get(CollectionKey.DESCRIPTION),
             category=data.get(CollectionKey.CATEGORY),
             annotation=data.get(CollectionKey.ANNOTATION),
+            frames=[
+                CollectionFrame.from_json(frame)
+                for frame in data.get(CollectionKey.FRAMES, [])
+            ],
             unknown={key: value for key, value in data.items() if key not in known},
+        )
+
+    def grasp_frame(self) -> Optional[str]:
+        """
+        :return: The first frame a gripper holds the model at, or None for a model of
+            none.
+        """
+        return next(
+            (
+                frame.name
+                for frame in self.frames
+                if frame.purpose == FramePurpose.GRASP
+            ),
+            None,
+        )
+
+    def is_container(self) -> bool:
+        """
+        :return: Whether the model holds things put into it from above.
+        """
+        return any(
+            frame.purpose == FramePurpose.CONTAINER_VOLUME for frame in self.frames
         )
 
     def to_json(self) -> Dict[str, Any]:
@@ -235,6 +356,10 @@ class CollectionEntry:
             data[CollectionKey.CATEGORY.value] = self.category
         if self.annotation is not None:
             data[CollectionKey.ANNOTATION.value] = self.annotation
+        if self.frames:
+            data[CollectionKey.FRAMES.value] = [
+                frame.to_json() for frame in self.frames
+            ]
         return {**data, **self.unknown}
 
 
