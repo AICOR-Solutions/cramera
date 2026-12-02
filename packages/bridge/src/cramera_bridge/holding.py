@@ -12,10 +12,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from cramera_bridge.plans.object_bodies import ObjectBodies
+
 import numpy as np
 
 from typing_extensions import Dict, List, Mapping
 
+from semantic_digital_twin.collision_checking.collision_matrix import CollisionCheck
+from semantic_digital_twin.collision_checking.collision_rules import AllowCollisionRule
 from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.robots.robot_part_mixins import HasFingers
@@ -74,8 +78,9 @@ class HeldObjects:
         """
         :param end_effector: A gripper of a robot of the world.
         :return: The free graspable objects it holds by friction: none while it stands
-            open, else those whose bounding box its grasp point lies inside of, or
-            within :data:`GRASP_MARGIN` of.
+            open, else those whose bounding box, around every body of the object, see
+            :class:`ObjectBodies`, its grasp point lies inside of, or within
+            :data:`GRASP_MARGIN` of.
         """
         if self.stands_open(end_effector):
             return []
@@ -87,7 +92,8 @@ class HeldObjects:
             )
             x, y, z = (body_T_root @ np.append(root_P_grasp, 1.0))[:3]
             box = (
-                body.collision.as_bounding_box_collection_in_frame(body)
+                ObjectBodies(body)
+                .boxes_in_frame(body)
                 .bounding_box()
                 .bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN)
             )
@@ -217,3 +223,51 @@ class HeldObjects:
             if end_effector.has_joint_state_of_type(GripperState.CLOSE)
             and self.between_the_fingers(end_effector)
         ]
+
+
+@dataclass
+class AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction(AllowCollisionRule):
+    """
+    Allows collisions between every gripper and the objects it holds by friction, see
+    :meth:`HeldObjects.between_the_fingers`, since holding an object means touching
+    it: the counterpart, in a physics run, of
+    :class:`~semantic_digital_twin.collision_checking.collision_rules.AllowCollisionBetweenEndEffectorsAndHeldBodies`,
+    which covers an object hanging from a gripper, as a run without physics leaves it.
+    An object held stays checked against the rest of the robot and the world.
+
+    Read anew every time the collision matrix is updated, since what a gripper holds
+    changes with the world's state rather than its model: as an action putting its
+    collision rules in force or taking them out of force starts or ends, such as the
+    pick that closed the gripper on the object, or the place that opened it.
+    """
+
+    def update(self, world: World) -> None:
+        self.allowed_collision_pairs = set()
+        self.allowed_collision_bodies = set()
+        self._update(world)
+        self._last_world_model_version = world._model_manager.version
+
+    def _update(self, world: World) -> None:
+        held = HeldObjects(world)
+        self.allowed_collision_pairs = {
+            CollisionCheck.create_for_bodies_with_collision(held_body, gripper_body)
+            for end_effector in world.get_semantic_annotations_by_type(EndEffector)
+            for body in held.between_the_fingers(end_effector)
+            for held_body in ObjectBodies(body).with_collision()
+            for gripper_body in end_effector.bodies_with_collision
+            if gripper_body is not held_body
+        }
+
+    @classmethod
+    def put_in_force(cls, world: World) -> None:
+        """
+        Let the grippers of the world touch what they hold by friction from now on,
+        unless they already may.
+
+        :param world: The world a physics run performs its plans in.
+        """
+        manager = world.collision_manager
+        if any(isinstance(rule, cls) for rule in manager.ignore_collision_rules):
+            return
+        manager.ignore_collision_rules.append(cls())
+        manager.update_collision_matrix()

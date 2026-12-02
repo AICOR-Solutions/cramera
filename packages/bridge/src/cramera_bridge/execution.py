@@ -43,7 +43,10 @@ from cramera_bridge.exceptions import (
     RealRobotNotReady,
     RealRunTerminated,
 )
-from cramera_bridge.holding import HeldObjects
+from cramera_bridge.holding import (
+    AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction,
+    HeldObjects,
+)
 from cramera_bridge.plans.containers import ContainerContents
 from cramera_bridge.real_robot import (
     ArmHalt,
@@ -421,7 +424,9 @@ class PhysicalExecution(PlanExecution):
         Put every arm of every robot in :attr:`starting_posture`, where it has one,
         unless the robot's plan gives it a posture, let go of every object hanging from
         a gripper, which the fingers then hold by friction, and of every object hanging
-        from a container, which then rests in it, and give every free
+        from a container, which then rests in it, let every gripper touch what it holds
+        by friction, see :class:`AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction`,
+        and give every free
         graspable object the contact a gripper holds by friction, unless its geometry
         declares its own.
 
@@ -429,6 +434,7 @@ class PhysicalExecution(PlanExecution):
         """
         StartingPosture(self.starting_posture, self.posed_namespaces).apply(world)
         HeldObjects(world).let_friction_hold()
+        AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(world)
         ContainerContents(world).let_contact_carry()
         ContactParameters.create_for_grasped_object().apply_to(
             graspable.root

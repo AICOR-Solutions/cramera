@@ -33,6 +33,7 @@ from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
+from semantic_digital_twin.world_description.world_entity import Body
 from semantic_digital_twin.world_description.contact import ContactParameters
 
 from ..dataset.bundles import DATASET
@@ -328,6 +329,37 @@ def test_a_gripper_holding_an_object_by_friction_is_commanded_closed_on_it(
     gripping = HeldObjects(world).gripping_joint_states()
 
     assert gripping == [left.get_joint_state_by_type(GripperState.CLOSE)]
+
+
+def test_a_gripper_may_touch_what_it_holds_by_friction_and_nothing_else(
+    physics_pick,
+):
+    """
+    A physics run leaves the held object free, so the rule that lets a gripper touch
+    what hangs from it does not cover it; the gripper may touch it all the same, while
+    the object stays checked against the rest of the robot, and the other gripper
+    against it.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    robot = the_robot(demo, world)
+    left = robot.get_left_arm_if_specified().end_effector
+    right = robot.get_right_arm_if_specified().end_effector
+    cube = demo.bodies["red_cube"]
+
+    checked = {
+        check.bodies() for check in world.collision_manager.collision_matrix.collision_checks
+    }
+
+    def is_checked(body: Body) -> bool:
+        return (body, cube) in checked or (cube, body) in checked
+
+    assert left.bodies_with_collision
+    assert not any(is_checked(body) for body in left.bodies_with_collision)
+    assert any(is_checked(body) for body in right.bodies_with_collision)
 
 
 # %% validating and running the continued plan
