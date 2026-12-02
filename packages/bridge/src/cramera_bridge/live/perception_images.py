@@ -368,6 +368,9 @@ class WorldModelCamera(PerceptionCamera):
         Cast one ray through every pixel of the camera and keep the nearest surface it
         hits beyond the camera's housing.
 
+        The rays leave the camera's optical frame, so the image is upright as the
+        camera's own axes have it: its x axis to the right, its y axis down.
+
         :param world: The world.
         :param camera: The camera.
         :return: Per pixel, rows from the top: the index of the body hit (-1 for none),
@@ -377,7 +380,7 @@ class WorldModelCamera(PerceptionCamera):
         if self.tracer is None or self.tracer.world is not world:
             self.tracer = RayTracer(world)
         camera_rays = self.tracer.create_camera_rays(
-            camera.root_T_forward_view,
+            camera.world_T_forward_view,
             resolution=CAMERA_RESOLUTION,
             field_of_view=camera.field_of_view,
         )
