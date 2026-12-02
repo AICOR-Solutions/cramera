@@ -417,6 +417,14 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A perception step's camera view is upright again, and drawn for a real robot's
+  camera.** Since CRAM roots a camera at its optical frame, the pose of what it sees
+  keeps the image's axes (`world_T_forward_view`: x ahead, y down, z to the left), and
+  a camera has no `root_T_forward_view` any more. The world model camera asked a
+  robot's camera for that old pose, so a perception step failed to draw its view, and
+  its test, handing the ray tracer an x-ahead, z-up pose, drew the world turned a
+  quarter: up to the left, left down. It now traces from the camera's
+  `world_T_forward_view`, as CRAM's own visibility check does.
 - **The live view draws the ROS debug markers again.** The publisher read and served
   them, but no part of the v1 viewer asked for them. The page now reads the overlay
   whenever a state names a new version, through the viewer's relay, and draws every

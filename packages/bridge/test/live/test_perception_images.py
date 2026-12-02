@@ -6,7 +6,7 @@ and how a step's images reach the live plan, its route and a recording.
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -25,10 +25,12 @@ from cramera_bridge.live.perception_images import (
 from cramera_bridge.performing import TaskContext
 from cramera_protocol.bundle.scene import PerceptionImageSource
 from cramph.data_types import LifeCycleValues
+from semantic_digital_twin.datastructures.camera_model import FieldOfViewCameraModel
 from semantic_digital_twin.datastructures.field_of_view import FieldOfView
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import MissingDefaultCameraError
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from semantic_digital_twin.robots.robot_parts import Camera
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import FixedConnection
 from semantic_digital_twin.world_description.geometry import Box, Color, Scale
@@ -45,29 +47,12 @@ The first bytes of every PNG file.
 
 
 @dataclass
-class ForwardCamera:
-    """
-    Stands in for a robot's camera: it looks along the world's x axis from the root.
-    """
-
-    root_T_forward_view: HomogeneousTransformationMatrix
-    """
-    The camera's pose, its x axis along the direction it looks.
-    """
-
-    field_of_view: FieldOfView = field(default_factory=FieldOfView)
-    """
-    What the camera sees.
-    """
-
-
-@dataclass
 class CameraRobot:
     """
     Stands in for a robot with a default camera, or without one.
     """
 
-    camera: Optional[ForwardCamera]
+    camera: Optional[Camera]
     """
     The robot's default camera, None for a robot without one.
     """
@@ -77,7 +62,7 @@ class CameraRobot:
     The robot's name, as the error of a missing camera names the robot.
     """
 
-    def get_default_camera(self) -> ForwardCamera:
+    def get_default_camera(self) -> Camera:
         """
         :return: The default camera.
         :raises MissingDefaultCameraError: When the robot has none.
@@ -90,7 +75,8 @@ class CameraRobot:
 @dataclass
 class BoxWorld:
     """
-    A world of one red box ahead of the root, above and to the left of its x axis.
+    A world of one red box ahead of the root, above and to the left of its x axis, seen
+    by a camera at the root.
     """
 
     world: World
@@ -103,9 +89,16 @@ class BoxWorld:
     The box.
     """
 
+    camera: Camera
+    """
+    The camera, rooted at its optical frame as a robot's camera is.
+    """
+
     @classmethod
-    def build(cls) -> BoxWorld:
+    def build(cls, heading: float = 0.0) -> BoxWorld:
         """
+        :param heading: The angle about the world's z axis the camera looks along, 0
+            for along the world's x axis.
         :return: A new world.
         """
         world = World()
@@ -116,6 +109,7 @@ class BoxWorld:
             ]
         )
         box = Body(name=PrefixedName("box"), visual=shapes, collision=shapes)
+        optical = Body(name=PrefixedName("camera_optical_frame"))
         with world.modify_world():
             world.add_kinematic_structure_entity(root)
             world.add_connection(
@@ -127,19 +121,29 @@ class BoxWorld:
                     ),
                 )
             )
-        return cls(world=world, box=box)
+            # The optical frame's x axis points to the right, its y axis down and its z
+            # axis along the heading, the world's z axis up.
+            world.add_connection(
+                FixedConnection(
+                    parent=root,
+                    child=optical,
+                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                        roll=-np.pi / 2, yaw=heading - np.pi / 2
+                    ),
+                )
+            )
+        camera = Camera(
+            name=PrefixedName("camera"),
+            root=optical,
+            camera_model=FieldOfViewCameraModel(angular_extent=FieldOfView()),
+        )
+        return cls(world=world, box=box, camera=camera)
 
     def robot(self) -> CameraRobot:
         """
-        :return: A robot whose camera stands at the root.
+        :return: A robot whose default camera is the world's camera.
         """
-        return CameraRobot(
-            ForwardCamera(
-                HomogeneousTransformationMatrix.from_xyz_rpy(
-                    0.0, 0.0, 0.0, reference_frame=self.world.root
-                )
-            )
-        )
+        return CameraRobot(self.camera)
 
 
 @dataclass
@@ -220,15 +224,9 @@ def test_a_robot_without_a_default_camera_takes_no_images(boxes):
     assert WorldModelCamera().images(boxes.world, CameraRobot(None), []) == []
 
 
-def test_a_camera_that_sees_nothing_takes_no_images(boxes):
-    away = CameraRobot(
-        ForwardCamera(
-            HomogeneousTransformationMatrix.from_xyz_rpy(
-                yaw=np.pi, reference_frame=boxes.world.root
-            )
-        )
-    )
-    assert WorldModelCamera().images(boxes.world, away, []) == []
+def test_a_camera_that_sees_nothing_takes_no_images():
+    away = BoxWorld.build(heading=np.pi)
+    assert WorldModelCamera().images(away.world, away.robot(), []) == []
 
 
 # %% the plan, its route and the recording
