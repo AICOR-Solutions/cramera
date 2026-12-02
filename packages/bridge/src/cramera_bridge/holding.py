@@ -99,10 +99,11 @@ class HeldObjects:
         """
         :param end_effector: A gripper of a robot of the world.
         :return: The free graspable objects it holds by friction: none while it stands
-            open, else those whose bounding box, around every body of the object, see
-            :class:`ObjectBodies`, its grasp point lies inside of, or within
+            open, else those with a collision shape, of any body of the object, see
+            :class:`ObjectBodies`, whose box its grasp point lies inside of, or within
             :data:`GRASP_MARGIN` of, or another point of its :meth:`grasp_line` lies
-            inside of.
+            inside of: a tote by its rail, never a station whose worktop a carried tote
+            is set down on.
         """
         if self.stands_open(end_effector):
             return []
@@ -112,8 +113,7 @@ class HeldObjects:
             body_T_root = np.linalg.inv(
                 self.world.compute_forward_kinematics_np(self.world.root, body)
             )
-            box = ObjectBodies(body).boxes_in_frame(body).bounding_box()
-            near = box.bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN)
+            boxes = ObjectBodies(body).boxes_in_frame(body).bounding_boxes
             grasp, *below = [
                 Point3(
                     *(body_T_root @ np.append(root_P_point, 1.0))[:3],
@@ -121,7 +121,11 @@ class HeldObjects:
                 )
                 for root_P_point in grasp_line
             ]
-            if near.contains(grasp) or any(box.contains(point) for point in below):
+            if any(
+                box.bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN).contains(grasp)
+                or any(box.contains(point) for point in below)
+                for box in boxes
+            ):
                 held.append(body)
         return held
 
