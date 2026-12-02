@@ -17,6 +17,7 @@ from functools import cached_property
 import numpy as np
 from typing_extensions import Iterator, List, Optional, Tuple
 
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramph.world_modification_nodes import MoveBranch
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
@@ -29,7 +30,8 @@ from semantic_digital_twin.world_description.world_entity import Body
 @dataclass(frozen=True, eq=False)
 class ShapeBox:
     """
-    The box around one collision shape of a container, in the container's own frame.
+    The box around one collision shape of a container, in the container's own frame; the
+    shapes of every body of the container count, see :class:`ObjectBodies`.
     """
 
     low: np.ndarray
@@ -91,9 +93,7 @@ class ContainerInterior:
                 low=np.array([box.min_x, box.min_y, box.min_z], dtype=float),
                 high=np.array([box.max_x, box.max_y, box.max_z], dtype=float),
             )
-            for box in self.container.collision.as_bounding_box_collection_in_frame(
-                self.container
-            )
+            for box in ObjectBodies(self.container).boxes_in_frame(self.container)
         ]
 
     def extent(self) -> Tuple[np.ndarray, np.ndarray]:
@@ -215,7 +215,8 @@ class ContainerInterior:
 @dataclass(frozen=True)
 class ContainedObject:
     """
-    An object as it stands in a container's frame, keeping its own orientation.
+    An object as it stands in a container's frame, keeping its own orientation or turned
+    about the container's z-axis.
     """
 
     body: Body
@@ -228,11 +229,22 @@ class ContainedObject:
     The container.
     """
 
+    turn: float = 0.0
+    """
+    How far, in radians, the object is turned about the container's z-axis from how it
+    stands now.
+    """
+
     def container_T_body(self) -> np.ndarray:
         """
-        :return: Where the object stands in the container's frame now.
+        :return: Where the object stands in the container's frame now, turned by
+            :attr:`turn` about its own origin.
         """
-        return self.body._world.compute_forward_kinematics_np(self.container, self.body)
+        container_T_body = self.body._world.compute_forward_kinematics_np(
+            self.container, self.body
+        )
+        container_T_body[:3, :3] = turn_about_z(self.turn) @ container_T_body[:3, :3]
+        return container_T_body
 
     def corners(self) -> np.ndarray:
         """
@@ -254,9 +266,7 @@ class ContainedObject:
         """
         The corners :meth:`corners` gives, read once.
         """
-        box = self.body.collision.as_bounding_box_collection_in_frame(
-            self.body
-        ).bounding_box()
+        box = ObjectBodies(self.body).boxes_in_frame(self.body).bounding_box()
         rotation = self.container_T_body()[:3, :3]
         corners = np.array(
             [
@@ -370,3 +380,12 @@ def distance_on_floor(first: np.ndarray, second: np.ndarray) -> float:
     :return: How far apart two points lie, seen from above.
     """
     return math.dist(first[:2], second[:2])
+
+
+def turn_about_z(angle: float) -> np.ndarray:
+    """
+    :param angle: An angle in radians.
+    :return: The rotation by the angle about the z-axis.
+    """
+    cosine, sine = math.cos(angle), math.sin(angle)
+    return np.array([[cosine, -sine, 0.0], [sine, cosine, 0.0], [0.0, 0.0, 1.0]])

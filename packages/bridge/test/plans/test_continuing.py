@@ -12,15 +12,18 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from coraplex.perception import WorldPerception
 from coraplex.querying.predicates import GripperHolds
 from cramera_bridge.execution import PlanExecution
 from cramera_bridge.geometry import NumericPose
-from cramera_bridge.holding import HeldObjects
+from cramera_bridge.holding import GRASP_MARGIN, HeldObjects
 from cramera_bridge.plans.demo import PlannedTaskDemo
+from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.robots import RobotRoster
 from cramera_protocol.geometry import Pose
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from cramera_protocol.live_messages import RobotInstance
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlanStep
 from cramera_protocol.robot_profile import ExecutorKind
@@ -33,6 +36,7 @@ from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
+from semantic_digital_twin.world_description.world_entity import Body
 from semantic_digital_twin.world_description.contact import ContactParameters
 
 from ..dataset.bundles import DATASET
@@ -328,6 +332,106 @@ def test_a_gripper_holding_an_object_by_friction_is_commanded_closed_on_it(
     gripping = HeldObjects(world).gripping_joint_states()
 
     assert gripping == [left.get_joint_state_by_type(GripperState.CLOSE)]
+
+
+def test_a_gripper_may_touch_what_it_holds_by_friction_and_nothing_else(
+    physics_pick,
+):
+    """
+    A physics run leaves the held object free, so the rule that lets a gripper touch
+    what hangs from it does not cover it; the gripper may touch it all the same, while
+    the object stays checked against the rest of the robot, and the other gripper
+    against it.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    robot = the_robot(demo, world)
+    left = robot.get_left_arm_if_specified().end_effector
+    right = robot.get_right_arm_if_specified().end_effector
+    cube = demo.bodies["red_cube"]
+
+    checked = {
+        check.bodies() for check in world.collision_manager.collision_matrix.collision_checks
+    }
+
+    def is_checked(body: Body) -> bool:
+        return (body, cube) in checked or (cube, body) in checked
+
+    assert left.bodies_with_collision
+    assert not any(is_checked(body) for body in left.bodies_with_collision)
+    assert any(is_checked(body) for body in right.bodies_with_collision)
+
+
+def test_a_grounding_amid_a_physics_run_hangs_the_object_held_by_friction(
+    physics_pick,
+):
+    """
+    A retry grounds its step anew from the world a physics run left, where the held
+    object is free between the fingers; the grounding's copy hangs it from the gripper,
+    so a place of it finds the arm holding it.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    context = demo.build_context(world)
+
+    grounding = PlanGrounding(
+        context=context,
+        bodies=dict(demo.bodies),
+        actions=demo.discovered_actions,
+        perception=WorldPerception(),
+    )
+
+    robot = grounding.copied_context.robot
+    cube = grounding.copied_bodies["red_cube"]
+    assert GripperHolds(
+        end_effector=robot.get_left_arm_if_specified().end_effector, body=cube
+    )()
+    assert demo.bodies["red_cube"].parent_connection.parent is world.root
+
+
+def test_an_object_held_at_the_very_tips_of_the_fingers_counts_as_held(physics_pick):
+    """
+    A low object, such as a nut, is held at the tips of the fingers, below the grasp
+    point between their middles; one below the fingertips is not held.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    left = the_robot(demo, world).get_left_arm_if_specified().end_effector
+    cube = demo.bodies["red_cube"]
+    held = HeldObjects(world)
+    line = held.grasp_line(left)
+    grasp, lowest = line[0], line[-1]
+    origin = cube.parent_connection.origin.to_np()
+
+    def cube_top_at(height: float) -> None:
+        moved = origin.copy()
+        moved[2, 3] = height - CUBE_HALF
+        cube.parent_connection.origin = HomogeneousTransformationMatrix(
+            moved, reference_frame=world.root
+        )
+
+    # the grasp point lies beyond the cube's margin, the fingertips reach into it
+    top = grasp[2] - GRASP_MARGIN - 0.002
+    assert lowest[2] < top
+    cube_top_at(top)
+    assert held.between_the_fingers(left) == [cube]
+    cube_top_at(lowest[2] - 0.03)
+    assert held.between_the_fingers(left) == []
+
+
+CUBE_HALF = 0.025
+"""
+Half the side of the red cube, in metres.
+"""
 
 
 # %% validating and running the continued plan

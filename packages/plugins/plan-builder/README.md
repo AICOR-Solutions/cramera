@@ -306,6 +306,15 @@ cramera
   with physics contact carries it. The run measures that it ends inside the container.
   A model whose collection names a `grasp` frame (collection key `frames`) is picked
   from straight above that frame, closing along its x-axis, such as a tote by its rail.
+  A container's links fixed to its root count as one container, so its floor may be a
+  link of its own. Where the robot's fingertips may touch what an object rests on (the
+  robot description's allowance), that floor is no obstacle for them and the object
+  is set down onto it, 4 mm above it, as low as the walls let the gripper come, the
+  lowest free spot first; a gripper without the allowance lets go as described above.
+  An object that fits no spot as it is held is tried turned a quarter about the
+  container's z-axis either way. The container itself is not detected again before
+  the step or on a retry; the check that it lies where the plan was grounded with it
+  stays.
 - **Constraints** are compiled by the rule book `rules/constraints.json` into the
   monitor the live publisher observes (`VectorsAligned`, `HeightMonitor`,
   `DistanceMonitor`) and into switches of the step's own action: a rule's switch names
