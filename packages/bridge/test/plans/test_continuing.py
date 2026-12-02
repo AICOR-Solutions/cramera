@@ -12,11 +12,13 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from coraplex.perception import WorldPerception
 from coraplex.querying.predicates import GripperHolds
 from cramera_bridge.execution import PlanExecution
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.holding import HeldObjects
 from cramera_bridge.plans.demo import PlannedTaskDemo
+from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.robots import RobotRoster
@@ -360,6 +362,36 @@ def test_a_gripper_may_touch_what_it_holds_by_friction_and_nothing_else(
     assert left.bodies_with_collision
     assert not any(is_checked(body) for body in left.bodies_with_collision)
     assert any(is_checked(body) for body in right.bodies_with_collision)
+
+
+def test_a_grounding_amid_a_physics_run_hangs_the_object_held_by_friction(
+    physics_pick,
+):
+    """
+    A retry grounds its step anew from the world a physics run left, where the held
+    object is free between the fingers; the grounding's copy hangs it from the gripper,
+    so a place of it finds the arm holding it.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    context = demo.build_context(world)
+
+    grounding = PlanGrounding(
+        context=context,
+        bodies=dict(demo.bodies),
+        actions=demo.discovered_actions,
+        perception=WorldPerception(),
+    )
+
+    robot = grounding.copied_context.robot
+    cube = grounding.copied_bodies["red_cube"]
+    assert GripperHolds(
+        end_effector=robot.get_left_arm_if_specified().end_effector, body=cube
+    )()
+    assert demo.bodies["red_cube"].parent_connection.parent is world.root
 
 
 # %% validating and running the continued plan

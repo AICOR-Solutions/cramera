@@ -43,6 +43,7 @@ from cramera_bridge.exceptions import (
     RealRobotNotReady,
     RealRunTerminated,
 )
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.holding import (
     AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction,
     HeldObjects,
@@ -426,8 +427,9 @@ class PhysicalExecution(PlanExecution):
         a gripper, which the fingers then hold by friction, and of every object hanging
         from a container, which then rests in it, let every gripper touch what it holds
         by friction, see :class:`AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction`,
-        and give every free
-        graspable object the contact a gripper holds by friction, unless its geometry
+        and give every body of every free
+        graspable object, see :class:`ObjectBodies`, such as a tote's rail on a link
+        of its own, the contact a gripper holds by friction, unless its geometry
         declares its own.
 
         :param world: The world before the physics starts.
@@ -437,9 +439,10 @@ class PhysicalExecution(PlanExecution):
         AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(world)
         ContainerContents(world).let_contact_carry()
         ContactParameters.create_for_grasped_object().apply_to(
-            graspable.root
+            body
             for graspable in world.get_semantic_annotations_by_type(IsGraspable)
             if isinstance(graspable.root.parent_connection, Connection6DoF)
+            for body in ObjectBodies(graspable.root).with_collision()
         )
 
     def executor(
