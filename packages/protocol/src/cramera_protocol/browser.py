@@ -361,6 +361,7 @@ from cramera_protocol.viewer import (
 )
 from cramera_protocol.page import PageLayout, PageParameter, PageStorageKey, Theme
 from cramera_protocol.rights import AssetRightsKey
+from cramera_protocol.robot_task import RobotTaskKey
 
 # %% module
 
@@ -372,6 +373,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     ReservedSceneName,
     IndexKey,
     IndexEntryKey,
+    RobotTaskKey,
     SceneKey,
     ModelKey,
     RobotKey,

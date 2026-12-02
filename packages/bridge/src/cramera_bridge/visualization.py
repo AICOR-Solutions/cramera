@@ -24,6 +24,7 @@ from cramera_bridge.live.marker_topics import MarkerTopicConfiguration
 from cramera_bridge.live.publisher import LivePublisher
 from cramera_bridge.live.server import LIVE_HOST, LIVE_PORT, LiveServer
 from cramera_protocol.live_messages import RecordingState
+from cramera_protocol.robot_task import RobotTask
 from cramera_bridge.questions.live import WorldHighlightKeys
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramph.executor import Executor, StatechartExecutor, TickingExecutorExtension
@@ -223,6 +224,12 @@ class LiveVisualization:
     recording lists it; by default as the process environment says.
     """
 
+    robot_task: Optional[RobotTask] = None
+    """
+    The robot task the run performs, which the publisher names to the viewer, or None
+    when the run does not say.
+    """
+
     detections: Optional[DetectionRecorder] = field(default=None, init=False)
     """
     Segmind watching the run, once started with :attr:`detect_events`; it stops before
@@ -260,6 +267,7 @@ class LiveVisualization:
                     if self.class_index is None
                     else self.class_index
                 ),
+                robot_task=self.robot_task,
             )
             if self.read_ros_markers and all(
                 importlib.util.find_spec(module) is not None for module in ROS_MODULES

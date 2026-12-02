@@ -22,6 +22,7 @@ import {
   RecordingSaveRequestKey,
   RecordingState,
   RecordingStatusKey,
+  RobotTaskKey,
   SceneDestination,
   ViewerEvent,
 } from '../../src/cramera/web/protocol.js';
@@ -174,6 +175,53 @@ test('every read gives up in time, and one that did counts the publisher as busy
   assert.equal(session.info, null);
   assert.equal(signals.length, 2);
   assert.ok(signals.every((signal) => signal instanceof AbortSignal));
+});
+
+test('a session waiting for a robot task follows only a run of it', async () => {
+  const faucet = { [RobotTaskKey.ENVIRONMENT]: 'loft', [RobotTaskKey.ROBOT]: 'panda_omron', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  const drawer = { ...faucet, [RobotTaskKey.TASK]: 'OpenDrawer' };
+  let running = drawer;
+  const { client, reads } = fakeClient({
+    [LiveRoute.INFO]: () => (running === null ? new Error('refused') : { ...INFO, [LiveInfoKey.ROBOT_TASK]: running }),
+    [LiveRoute.STATE]: { [LiveStateKey.SEQUENCE_NUMBER]: 1 },
+    [LiveRoute.PLAN]: { nodes: [] },
+  });
+  const bus = new EventBus();
+  const events = [];
+  bus.subscribe(ViewerEvent.LIVE_CONNECTED, () => events.push('connected'));
+  bus.subscribe(ViewerEvent.LIVE_DISCONNECTED, () => events.push('disconnected'));
+  const others = [];
+  const calls = [];
+  const listener = new LiveListener((scene) => calls.push(['scene', scene]), () => calls.push(['state']), () => calls.push(['plan']), () => {}, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (info) => others.push(info[LiveInfoKey.ROBOT_TASK]));
+  const session = new LiveSession(client, new ManualTimers(), bus, listener, { [RobotTaskKey.ROBOT]: 'PandaOmron', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' });
+  await session.pollInfo();
+  await session.pollPlan();
+  assert.equal(session.info, null);
+  assert.deepEqual(others, [drawer]);
+  assert.deepEqual(calls, []);
+  assert.equal(reads.includes(LiveRoute.PLAN), false);
+  running = faucet;
+  await session.pollInfo();
+  session.sceneShown();
+  await session.pollState();
+  assert.deepEqual(calls, [['scene', '__live__'], ['state']]);
+  running = drawer;
+  await session.pollInfo();
+  await session.pollState();
+  assert.deepEqual(events, ['connected', 'disconnected']);
+  assert.deepEqual(calls, [['scene', '__live__'], ['state']]);
+  running = faucet;
+  await session.pollInfo();
+  assert.deepEqual(calls.at(-1), ['scene', '__live__']);
+});
+
+test('a session waiting for a robot task does not follow a run that names none', async () => {
+  const { client } = fakeClient({ [LiveRoute.INFO]: INFO });
+  const others = [];
+  const listener = new LiveListener(() => assert.fail('no scene is shown'), () => {}, () => {}, () => {}, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (info) => others.push(info));
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), listener, { [RobotTaskKey.ROBOT]: 'pr2' });
+  await session.pollInfo();
+  assert.deepEqual(others, [INFO]);
 });
 
 test('states apply only once the scene is shown, newest first, never an older one', async () => {

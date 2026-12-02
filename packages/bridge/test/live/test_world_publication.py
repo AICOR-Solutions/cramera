@@ -30,6 +30,7 @@ from cramera_protocol.live_messages import (
     TransformFreshness,
     TransformWriter,
 )
+from cramera_protocol.robot_task import RobotTask
 from cramph.data_types import LifeCycleValue, ObservationStateValue
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix3Dimensional,
@@ -66,6 +67,15 @@ def test_nothing_is_published_before_a_world_is_attached(locations):
     assert publisher.live_scene().scene is None
     with pytest.raises(NoWorldAttached):
         publisher.surfaces()
+
+
+def test_the_information_names_the_robot_task_the_run_performs(locations):
+    robot_task = RobotTask(environment="kitchen", robot="pr2", task="carry_milk")
+    assert LivePublisher(locations=locations).info().robot_task is None
+    assert (
+        LivePublisher(locations=locations, robot_task=robot_task).info().robot_task
+        == robot_task
+    )
 
 
 # %% objects

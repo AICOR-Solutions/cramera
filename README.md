@@ -171,7 +171,14 @@ overlay and the playback controls on the left, questions and graphs on the right
 alone in a window of its own.
 
 The page address names the shown bundle, `?scene=<name>`, so a view can be shared;
-`?panel=<name>` opens a panel first.
+`?panel=<name>` opens a panel first. `?robot=<robot>&task=<task>` names a robot task
+instead, by the parts a robot task demo names its recording with,
+`<environment>_<robot>_<task>`: the page opens the newest bundle of it, `&environment=`
+narrows it to one environment, and when several bundles match, the scene picker offers
+only them until **All scenes** is pressed. Choosing in the picker writes the robot and
+task back into the address. Together with `?live=`, as in
+`?robot=panda_omron&task=TurnOnSinkFaucet&live=http://127.0.0.1:8765`, the page waits
+for a run of that robot task instead of showing whatever runs.
 The server listens on `127.0.0.1` and answers only pages served from the same
 machine, unless `--lan` lets a phone watch.
 

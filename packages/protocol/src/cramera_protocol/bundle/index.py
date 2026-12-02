@@ -13,6 +13,7 @@ from typing_extensions import List, Optional
 
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.exceptions import ProtocolError
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.version import CURRENT_VERSION, UNVERSIONED, ProtocolVersion
 
 # %% names
@@ -121,6 +122,16 @@ class IndexEntryKey(StrEnum):
     The revision of the recording.
     """
 
+    ROBOT_TASK = "robotTask"
+    """
+    The robot task the bundle shows, by the identifiers a page address names it with.
+    """
+
+    RECORDED_AT = "recordedAt"
+    """
+    When the run was saved.
+    """
+
 
 @dataclass(kw_only=True)
 class SceneIndexEntry(JsonDocument):
@@ -151,6 +162,19 @@ class SceneIndexEntry(JsonDocument):
     version: Optional[str] = document_field(IndexEntryKey.VERSION, default=None)
     """
     The revision of the recording, when one task was recorded several times.
+    """
+
+    robot_task: Optional[RobotTask] = document_field(
+        IndexEntryKey.ROBOT_TASK, default=None
+    )
+    """
+    The robot task the bundle shows, or None for a bundle no robot task demo recorded.
+    """
+
+    recorded_at: Optional[str] = document_field(IndexEntryKey.RECORDED_AT, default=None)
+    """
+    When the run was saved, as an ISO 8601 date and time in UTC; of the bundles of one
+    robot task a page address names, the most recent is opened.
     """
 
 

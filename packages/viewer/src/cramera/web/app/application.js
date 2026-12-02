@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 
 import { EventBus } from '../core/event-bus.js';
-import { layoutOf, liveAddressOf, panelOf, sceneAlone, sceneOf, withLive, withScene } from '../core/scene-address.js';
+import { describeRobotTask } from '../core/robot-task.js';
+import { layoutOf, liveAddressOf, panelOf, robotTaskOf, sceneAlone, sceneOf, withLive, withScene } from '../core/scene-address.js';
 import { PageStatus } from '../core/page-status.js';
 import { Progress } from '../core/busy.js';
 import {
@@ -517,10 +518,11 @@ export class Application {
     this.#header.show(info);
     const layout = layoutOf(this.#location.href);
     if (layout) this.#elements.document.documentElement.dataset.layout = layout;
-    const choice = new SceneChoice(index);
     this.#remembered = this.#memory.recall();
-    const requested = sceneOf(this.#location.href) ?? this.#remembered?.scene;
-    if (requested) choice.chooseScene(requested);
+    const wanted = robotTaskOf(this.#location.href);
+    // a robot task picks its newest bundle itself; the remembered view continues if it is that one
+    const requested = sceneOf(this.#location.href) ?? (wanted ? null : this.#remembered?.scene);
+    const choice = new SceneChoice(index, requested, wanted);
     const liveAddress = liveAddressOf(this.#location.href);
     if (!choice.scene && !liveAddress) {
       this.#fail('No scenes found. Record a run or add a scenes directory.');
@@ -569,8 +571,11 @@ export class Application {
     for (const part of [this.#sceneGraph, this.#perception, this.#segmind, this.#resolutions, this.#querySteps, this.#details, this.#livePanel]) this.#panels.add(part.panel);
     const panel = panelOf(this.#location.href);
     if (panel && this.#panels.identifiers().includes(panel)) this.#panels.show(panel);
-    if (liveAddress) this.connectLive(liveAddress);
+    if (liveAddress) this.connectLive(liveAddress, wanted);
     else await this.show(choice.scene);
+    if (!liveAddress && choice.missed && this.#scene?.name === choice.scene) {
+      this.#status.ready(`No scene shows ${describeRobotTask(wanted)}; showing ${choice.scene}`);
+    }
   }
 
   /**
@@ -641,8 +646,10 @@ export class Application {
    * view it remembered, so the scene page opened again does not go back to the scene
    * shown before the run.
    * @param {string} address The publisher's address.
+   * @param {Object|null} wanted The robot task whose run to show, by `RobotTaskKey`, or
+   *   null to show whatever runs.
    */
-  connectLive(address) {
+  connectLive(address, wanted = null) {
     this.disconnectLive();
     this.#memory.forget();
     const client = new LiveClient(this.#fetch, readAddressOf(address, this.#api.url(ViewerRoute.LIVE_RELAY)));
@@ -666,15 +673,28 @@ export class Application {
         (overlay) => this.#showMarkers(overlay),
         (topics) => this.#livePanel.showMarkerTopics(topics),
         (busy) => this.#showLiveBusy(busy),
+        (info) => this.#showOtherRun(info, address, wanted),
       ),
+      wanted,
     );
     this.#liveAddress = address;
     this.#livePanel.showConnecting(true, null, address);
     this.#liveBadge.show(LiveBadgeState.CONNECTING, address);
     this.#timeline.setLive(true, WAITING_NOTE);
-    this.#status.loading(`Waiting for the live publisher at ${address}…`);
-    this.#history.replaceState(null, '', withLive(this.#location.href, address));
+    this.#status.loading(wanted ? `Waiting for a run of ${describeRobotTask(wanted)} at ${address}…` : `Waiting for the live publisher at ${address}…`);
+    this.#history.replaceState(null, '', withLive(this.#location.href, address, wanted));
     this.#live.start();
+  }
+
+  /**
+   * @param {Object} info The information of a publisher running another robot task.
+   * @param {string} address The publisher's address.
+   * @param {Object} wanted The robot task whose run the page waits for, by `RobotTaskKey`.
+   */
+  #showOtherRun(info, address, wanted) {
+    const running = info[LiveInfoKey.ROBOT_TASK];
+    const other = running ? describeRobotTask(running) : 'a run that names no robot task';
+    this.#status.loading(`The publisher at ${address} runs ${other}; waiting for ${describeRobotTask(wanted)}…`);
   }
 
   /**
@@ -917,12 +937,13 @@ export class Application {
   }
 
   /**
-   * Put the shown scene into the page's address, so it can be shared and reloaded.
+   * Put the shown scene and its robot task into the page's address, so it can be shared
+   * and reloaded.
    * @param {string} name The bundle's name.
    */
   #rememberScene(name) {
     if (this.#live) return;
-    this.#history.replaceState(null, '', withScene(this.#location.href, name));
+    this.#history.replaceState(null, '', withScene(this.#location.href, name, this.#choice?.robotTaskOf(name) ?? null));
   }
 
   /**

@@ -17,6 +17,7 @@ from cramera_protocol.document import (
     extension_field,
 )
 from cramera_protocol.geometry import Bounds, FloorRectangle, Pose, Vector3
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.version import CURRENT_VERSION, UNVERSIONED, ProtocolVersion
 
 # %% models
@@ -1626,6 +1627,16 @@ class SceneKey(StrEnum):
     The environment's display name.
     """
 
+    ROBOT_TASK = "robotTask"
+    """
+    The robot task the bundle shows, by the identifiers a page address names it with.
+    """
+
+    RECORDED_AT = "recordedAt"
+    """
+    When the run was saved.
+    """
+
     CAMERA = "camera"
     """
     The initial view.
@@ -1791,6 +1802,17 @@ class SceneDescription(JsonDocument):
     )
     """
     The environment's display name; bundles of the same environment share it.
+    """
+
+    robot_task: Optional[RobotTask] = document_field(SceneKey.ROBOT_TASK, default=None)
+    """
+    The robot task the bundle shows, or None for a bundle no robot task demo recorded.
+    """
+
+    recorded_at: Optional[str] = document_field(SceneKey.RECORDED_AT, default=None)
+    """
+    When the run was saved, as an ISO 8601 date and time in UTC, or None for a bundle
+    that is no saved run or was saved before the time was kept.
     """
 
     camera: Optional[Camera] = document_field(SceneKey.CAMERA, default=None)

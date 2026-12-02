@@ -230,6 +230,8 @@ class BundleEntryReader:
             robot=robot,
             environment=environment,
             task=description.task,
+            robot_task=description.robot_task,
+            recorded_at=description.recorded_at,
         )
 
 

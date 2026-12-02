@@ -34,6 +34,24 @@ class PageParameter(StrEnum):
     The identity of the panel the page shows first.
     """
 
+    ROBOT = "robot"
+    """
+    The robot of the :class:`~cramera_protocol.robot_task.RobotTask` the page shows: its
+    newest bundle, the scene picker offering every match when several match, or the live
+    publisher's run of it once one is published.
+    """
+
+    TASK = "task"
+    """
+    The task of the robot task the page shows.
+    """
+
+    ENVIRONMENT = "environment"
+    """
+    The environment of the robot task the page shows, when the address narrows it to
+    one.
+    """
+
 
 class PageLayout(StrEnum):
     """
