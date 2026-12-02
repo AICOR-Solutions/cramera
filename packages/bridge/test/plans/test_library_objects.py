@@ -222,6 +222,8 @@ def test_a_model_its_collection_names_a_grip_frame_of_is_held_there_from_above(w
     # approaching down the tote's z-axis, closing along its x-axis, across the rail
     assert tote_T_grasp[:3, 0] == pytest.approx([0.0, 0.0, -1.0])
     assert tote_T_grasp[:3, 1] == pytest.approx([1.0, 0.0, 0.0])
+    # the fingers close on the rail, not across the whole tote
+    assert grasp.width_along_closing_axis == pytest.approx(0.02)
 
 
 def test_the_catalog_marks_a_model_with_a_container_volume_as_a_container():

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 from typing_extensions import Iterator, List, Optional, Tuple
@@ -77,6 +78,13 @@ class ContainerInterior:
     def boxes(self) -> List[ShapeBox]:
         """
         :return: The box around each collision shape, in the container's own frame.
+        """
+        return self.shape_boxes
+
+    @cached_property
+    def shape_boxes(self) -> List[ShapeBox]:
+        """
+        The box around each collision shape, in the container's own frame, read once.
         """
         return [
             ShapeBox(
@@ -232,6 +240,20 @@ class ContainedObject:
             frame, turned as the object is turned in the container's frame, relative to
             the object's origin.
         """
+        return self.turned_corners
+
+    @cached_property
+    def interior(self) -> ContainerInterior:
+        """
+        The container's inside.
+        """
+        return ContainerInterior(self.container)
+
+    @cached_property
+    def turned_corners(self) -> np.ndarray:
+        """
+        The corners :meth:`corners` gives, read once.
+        """
         box = self.body.collision.as_bounding_box_collection_in_frame(
             self.body
         ).bounding_box()
@@ -271,7 +293,7 @@ class ContainedObject:
         :return: The height of its origin, in the container's frame, resting on the
             floor there; None where no floor lies below all of it.
         """
-        floor = ContainerInterior(self.container).floor_height(*self.footprint(x, y))
+        floor = self.interior.floor_height(*self.footprint(x, y))
         return None if floor is None else floor + self.bottom_offset()
 
     def resting(self) -> np.ndarray:

@@ -469,10 +469,9 @@ class PlacingTargets:
             object of the plan other than the container, seen from above.
         """
         reach = ObjectExtent(self.body).half_width() + self.clearance
-        for other in self.others():
+        for other, box in self.other_boxes:
             if other is container:
                 continue
-            box = ObjectExtent(other).world_box()
             if (
                 position[0] + reach > box.min_x
                 and position[0] - reach < box.max_x
@@ -500,11 +499,7 @@ class PlacingTargets:
             for box in container.collision.as_bounding_box_collection_in_frame(
                 self.world.root
             )
-        ] + [
-            (ObjectExtent(other).world_box(), other)
-            for other in self.others()
-            if other is not container
-        ]
+        ] + [(box, other) for other, box in self.other_boxes if other is not container]
         clearances: Dict[Tuple[int, int], float] = {}
 
         def keeps_clear(
@@ -631,6 +626,14 @@ class PlacingTargets:
             ):
                 return other
         return None
+
+    @cached_property
+    def other_boxes(self) -> List[Tuple[Body, AxisAlignedBox]]:
+        """
+        Each other object of the plan with the box around it in the world's root frame,
+        as it stands now.
+        """
+        return [(other, ObjectExtent(other).world_box()) for other in self.others()]
 
     @cached_property
     def opened_gripper(self) -> List[GripperPart]:
