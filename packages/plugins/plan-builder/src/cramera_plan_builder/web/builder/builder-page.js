@@ -32,6 +32,7 @@ import {
   SurfaceKey,
   SurfacesKey,
 } from '../../../protocol.js';
+import { Progress, showBusy } from '../../../core/busy.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { Elements, PlanAction } from './elements.js';
@@ -245,6 +246,12 @@ export class BuilderPage {
   #pageStatus;
 
   /**
+   * What the status line says once the page waits for nothing.
+   * @type {string}
+   */
+  #readyText = '';
+
+  /**
    * The page's root element.
    * @type {HTMLElement}
    */
@@ -269,7 +276,12 @@ export class BuilderPage {
     const statusLine = elements.create('p', 'status-line');
     this.#pageStatus = new PageStatus(this.#environment.document.documentElement, statusLine);
     this.#pageStatus.loading('Loading the catalog…');
-    const catalog = await this.#environment.api.catalog();
+    this.#root.replaceChildren(statusLine);
+    const catalog = await this.#environment.api.catalog().catch((error) => {
+      this.#pageStatus.failed(`Could not load the catalog: ${error.message}`);
+      return null;
+    });
+    if (!catalog) return;
     this.#live = this.#environment.live(catalog[PlanBuilderCatalogKey.LIVE_URL]);
     const query = this.#environment.query;
     const environments = catalog[PlanBuilderCatalogKey.ENVIRONMENTS].map((entry) => entry[IndexEntryKey.NAME]);
@@ -279,9 +291,10 @@ export class BuilderPage {
     this.#layout(statusLine);
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     if (saved) await this.#open(saved);
-    this.render();
     const missing = catalog[PlanBuilderCatalogKey.MISSING];
-    this.#pageStatus.ready(missing.length ? `The CRAM workspace is not importable here (missing ${missing.join(', ')}); plans can be composed and saved, not run.` : 'Compose the plan, then start the live scene or run it.');
+    this.#readyText = missing.length ? `The CRAM workspace is not importable here (missing ${missing.join(', ')}); plans can be composed and saved, not run.` : 'Compose the plan, then start the live scene or run it.';
+    this.#pageStatus.ready(this.#readyText);
+    this.render();
     this.#polling = this.#environment.timer.repeat(() => this.#poll(), POLL_INTERVAL);
   }
 
@@ -329,7 +342,7 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the environment is chosen or refused.
    */
   async loadEnvironment(path) {
-    this.report(`Loading ${path}…`);
+    this.report(`Loading ${path}…`, true);
     const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => {
       this.report(error.message);
       return null;
@@ -371,9 +384,12 @@ export class BuilderPage {
 
   /**
    * @param {string} message What the person should know.
+   * @param {boolean=} waiting Whether it says what the page waits for, shown with the
+   *   waiting sign until the next message.
    */
-  report(message) {
+  report(message, waiting = false) {
     this.#parts.message.textContent = message;
+    showBusy(this.#parts.message, waiting);
   }
 
   /**
@@ -698,6 +714,7 @@ export class BuilderPage {
     const live = this.#world.published;
     this.#parts.runState.textContent = `${RUN_LABELS[state]}${running && live ? ' Its world is live.' : ''}`;
     this.#parts.runState.dataset.state = state;
+    showBusy(this.#parts.runState, running && !live);
     this.#parts.log.textContent = this.#run[RunStatusKey.LOG] ?? '';
     this.#parts.stop.disabled = !running;
     this.#parts.capture.disabled = !live;
@@ -714,10 +731,24 @@ export class BuilderPage {
     if (environment !== this.#shownEnvironment) {
       this.#shownEnvironment = environment;
       this.#readAnnotations(environment);
-      this.#scene.showEnvironment(environment).then(() => this.#scene?.frame());
+      this.#showEnvironment(environment);
     }
     const robots = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.POSE]]));
     this.#scene.show(this.state, { objects: this.#world.objects, robots });
+  }
+
+  /**
+   * Load an environment into the 3D view, saying in the status line how far it is.
+   * @param {string|null} environment The environment's bundle, or null for the floor.
+   */
+  #showEnvironment(environment) {
+    if (environment) this.#pageStatus.loading(`Loading ${environment}…`);
+    const progress = (done, total) => this.#pageStatus.loading(`Loading ${environment}: ${done} of ${total} files`, new Progress(done, total));
+    this.#scene.showEnvironment(environment, progress).then(() => {
+      if (environment !== this.#shownEnvironment) return;
+      this.#pageStatus.ready(this.#readyText);
+      this.#scene?.frame();
+    });
   }
 
   // %% layout

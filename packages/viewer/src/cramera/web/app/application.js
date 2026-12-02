@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { EventBus } from '../core/event-bus.js';
 import { layoutOf, liveAddressOf, panelOf, sceneAlone, sceneOf, withLive, withScene } from '../core/scene-address.js';
 import { PageStatus } from '../core/page-status.js';
+import { Progress } from '../core/busy.js';
 import {
   Capability,
   ExecutionRequestKey,
@@ -554,13 +555,15 @@ export class Application {
     const loading = new AbortController();
     this.#loading = loading;
     this.#status.loading(`Loading ${name}…`);
+    this.#picker?.setBusy(true);
     this.bus.publish(ViewerEvent.SCENE_LOADING, name);
     const loader = new SceneLoader(this.#api);
-    const progress = (loaded, total) => this.#status.loading(`Loading ${name}: ${loaded} of ${total} files`);
+    const progress = (loaded, total) => this.#status.loading(`Loading ${name}: ${loaded} of ${total} files`, new Progress(loaded, total));
     const loaded = await loader.load(name, this.#view, this.#lighting, loading.signal, progress).catch((error) => {
       if (!loading.signal.aborted) this.#fail(`Could not show ${name}: ${error.message}`);
       return null;
     });
+    if (!loading.signal.aborted) this.#picker?.setBusy(false);
     if (!loaded) return;
     this.#highlights.clear();
     this.#scene?.dispose();

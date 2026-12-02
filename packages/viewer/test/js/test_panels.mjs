@@ -78,6 +78,15 @@ test('the scene picker offers the recorded combinations and reports the chosen b
   assert.deepEqual(chosen, ['two']);
 });
 
+test('the scene picker says while the chosen scene loads', () => {
+  const root = new FakeDocument().createElement('nav');
+  const picker = new ScenePickerView(root, new SceneChoice({}), () => {});
+  picker.setBusy(true);
+  assert.equal(root.getAttribute('aria-busy'), 'true');
+  picker.setBusy(false);
+  assert.equal(root.getAttribute('aria-busy'), 'false');
+});
+
 // %% timeline
 
 test('the controls stay disabled for a still scene and follow a recording\'s clock', () => {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { BUSY_CLASS } from '../../src/cramera/web/core/busy.js';
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
 import { liveAddressOf, sceneOf, withLive } from '../../src/cramera/web/core/scene-address.js';
 import { LiveClient, readAddressOf } from '../../src/cramera/web/live/live-client.js';
@@ -306,6 +307,18 @@ test('the Live panel connects, reports what the publisher offers, and drives the
   assert.equal(recording.children.length, 0);
 });
 
+test('the Live panel shows the waiting sign until the publisher answers', () => {
+  const panel = new LivePanel(new FakeDocument(), new LiveActions(() => {}, () => {}, async () => {}, async () => {}, async () => {}));
+  const [, state] = panel.panel.element.children;
+  panel.showConnecting(true, null, 'http://127.0.0.1:9000');
+  assert.match(state.textContent, /Waiting for the publisher/);
+  assert.equal(state.classList.contains(BUSY_CLASS), true);
+  panel.showConnecting(true, INFO);
+  assert.equal(state.classList.contains(BUSY_CLASS), false);
+  panel.showConnecting(false, null);
+  assert.equal(state.classList.contains(BUSY_CLASS), false);
+});
+
 test('the Live panel chooses the marker topics read and the namespaces drawn', async () => {
   const actions = [];
   const panel = new LivePanel(new FakeDocument(), new LiveActions(
@@ -370,9 +383,11 @@ test('the badge waits, shows the live run, says when it ended, and opens the Liv
   assert.equal(element.hidden, true);
   badge.show(LiveBadgeState.CONNECTING, 'http://127.0.0.1:18765');
   assert.equal(element.hidden, false);
-  assert.match(element.textContent, /Waiting for 127\.0\.0\.1:18765/);
+  assert.match(element.textContent, /^Waiting for 127\.0\.0\.1:18765/);
+  assert.equal(element.classList.contains(BUSY_CLASS), true);
   badge.show(LiveBadgeState.LIVE);
   assert.equal(element.dataset.state, LiveBadgeState.LIVE);
+  assert.equal(element.classList.contains(BUSY_CLASS), false);
   assert.match(element.textContent, /LIVE/);
   badge.show(LiveBadgeState.LOST);
   assert.match(element.textContent, /ended/);

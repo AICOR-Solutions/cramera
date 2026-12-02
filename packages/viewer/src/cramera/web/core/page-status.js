@@ -1,9 +1,11 @@
 /**
  * How far the page is: written to the root element's data attributes for tools such
- * as the screenshot command, and shown in the status line for people.
+ * as the screenshot command, and shown in the status line for people, with the waiting
+ * sign while the page loads.
  */
 
 import { PageState, PageStateAttribute } from '../protocol.js';
+import { showBusy } from './busy.js';
 
 // %% status
 
@@ -31,9 +33,11 @@ export class PageStatus {
 
   /**
    * @param {string} text What the page is loading.
+   * @param {import('./busy.js').Progress|null=} progress How much has arrived, where known.
    */
-  loading(text) {
+  loading(text, progress = null) {
     this.#show(PageState.LOADING, text);
+    showBusy(this.#line, true, progress);
   }
 
   /**
@@ -41,6 +45,7 @@ export class PageStatus {
    */
   ready(text) {
     this.#show(PageState.READY, text);
+    showBusy(this.#line, false);
   }
 
   /**
@@ -48,6 +53,7 @@ export class PageStatus {
    */
   failed(text) {
     this.#show(PageState.FAILED, text);
+    showBusy(this.#line, false);
   }
 
   /**
