@@ -11,6 +11,12 @@ from enum import StrEnum
 
 from typing_extensions import List, Tuple, Type
 
+from cramera_protocol.bundle.collision_checks import (
+    CollisionCheckKey,
+    CollisionPairKey,
+    CollisionProximity,
+    RecordedCollisionChecksKey,
+)
 from cramera_protocol.bundle.files import BundleFile, MeshFormat, ScenesDirectoryFile
 from cramera_protocol.bundle.index import IndexEntryKey, IndexKey, ReservedSceneName
 from cramera_protocol.bundle.lighting import LightingKey, LightKey
@@ -234,6 +240,7 @@ from cramera_protocol.scene_builder import (
 )
 from cramera_protocol.live_messages import (
     AcknowledgementKey,
+    CollisionChecksKey,
     ConnectionKind,
     ConnectionStateKey,
     ConstraintActivation,
@@ -402,6 +409,10 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     ChartNodeKey,
     ChartEdgeKey,
     MomentKey,
+    RecordedCollisionChecksKey,
+    CollisionPairKey,
+    CollisionCheckKey,
+    CollisionProximity,
     LightingKey,
     LightKey,
     LiveRoute,
@@ -424,6 +435,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     MarkerKind,
     MarkerTopicsKey,
     MarkerTopicRequestKey,
+    CollisionChecksKey,
     ObjectCatalogKey,
     LiveObjectKey,
     ShapeKey,

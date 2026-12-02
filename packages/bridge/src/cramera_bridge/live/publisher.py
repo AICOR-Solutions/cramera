@@ -38,6 +38,7 @@ from cramera_bridge.exceptions import (
 )
 from cramera_bridge.live.activity import SimulationActivity
 from cramera_bridge.live.bundles import LiveBundleWriter, WorldSignature
+from cramera_bridge.live.collision_checks import CollisionCheckBoard
 from cramera_bridge.live.constraints import (
     AttachedConstraint,
     ConstraintBoard,
@@ -71,6 +72,7 @@ from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_protocol.live import Capability, LiveInfo
 from cramera_protocol.live_messages import (
     Acknowledgement,
+    CollisionChecks,
     ConstraintRequest,
     DetectedEvents,
     JointRequest,
@@ -291,6 +293,13 @@ class LivePublisher:
     The debug markers.
     """
 
+    collision_checks: CollisionCheckBoard = field(
+        default_factory=CollisionCheckBoard, init=False
+    )
+    """
+    The newest collision checks of the attached world.
+    """
+
     edits: WorldEdits = field(default_factory=WorldEdits, init=False)
     """
     The changes a person made that wait to be written.
@@ -335,13 +344,15 @@ class LivePublisher:
         self.bundle_writer = LiveBundleWriter(self.locations.local_scenes)
         self.pacing = SnapshotPacing(clock=self.clock, interval=self.snapshot_interval)
         self.markers.change_listener = self.observe_state_change
+        self.collision_checks.change_listener = self.observe_state_change
 
     # %% simulation thread
 
     def attach(self, world: World) -> None:
         """
-        Start publishing a world and recording its run, deleting an unsaved bundle an
-        earlier recording left, so that no save takes it for this run.
+        Start publishing a world, its collision checks included, and recording its run,
+        deleting an unsaved bundle an earlier recording left, so that no save takes it
+        for this run.
 
         :param world: The world.
         """
@@ -354,6 +365,7 @@ class LivePublisher:
                 world, self.current_objects, self.class_index
             ).desk()
             self.recording.start()
+            self.collision_checks.watch(world)
             self.observe_model_change()
 
     def current_objects(self) -> List[Body]:
@@ -400,8 +412,9 @@ class LivePublisher:
 
     def observe_state_change(self) -> None:
         """
-        Note that the world's state or its debug markers changed, and take a snapshot
-        unless a plan performs, whose ticks take them, or the last one is too recent.
+        Note that the world's state, its debug markers or its collision checks changed,
+        and take a snapshot unless a plan performs, whose ticks take them, or the last
+        one is too recent.
         """
         with self.world_lock:
             if self.model is not None and self.pacing.state_changed():
@@ -417,14 +430,23 @@ class LivePublisher:
             self.pacing.taken()
             self.markers.refresh(self.model.world)
             markers_version, marker_poses = self.markers.placed(self.model.world)
+            highlight_keys = WorldHighlightKeys(self.current_objects)
+            collision_checks = self.collision_checks.refresh(
+                lambda body: highlight_keys.keys_of(body)[0]
+            )
             snapshot = self.state.refresh(
-                self.model, self.selected_robot, markers_version, marker_poses
+                self.model,
+                self.selected_robot,
+                markers_version,
+                marker_poses,
+                collision_checks.version,
             )
             self.transforms.observe(self.model.world, self.clock())
             self.recording.append(
                 snapshot,
                 self.plan.running(),
                 self.statechart.current() if self.motion_running else None,
+                collision_checks if collision_checks.version else None,
             )
 
     def begin_plan(self, executor: PlanExecutor) -> None:
@@ -557,6 +579,8 @@ class LivePublisher:
             offered.append(Capability.QUERY_STEPPING)
         if self.detections is not None:
             offered.append(Capability.DETECTED_EVENTS)
+        if self.collision_checks.is_watching():
+            offered.append(Capability.COLLISION_CHECKS)
         return offered
 
     def info(self) -> LiveInfo:
@@ -655,6 +679,12 @@ class LivePublisher:
         :return: The debug markers posed in the world.
         """
         return self.markers.current()
+
+    def current_collision_checks(self) -> CollisionChecks:
+        """
+        :return: The newest collision checks of the world.
+        """
+        return self.collision_checks.current()
 
     def marker_topics(self) -> MarkerTopics:
         """

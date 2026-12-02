@@ -1562,6 +1562,11 @@ class SceneKey(StrEnum):
     The query steps file.
     """
 
+    COLLISION_CHECKS = "collisionChecks"
+    """
+    The collision checks file.
+    """
+
     MODELS = "models"
     """
     The kinematic models.
@@ -1719,6 +1724,14 @@ class SceneDescription(JsonDocument):
     """
     The query steps file, relative to the bundle, or None for a run that published no
     queries.
+    """
+
+    collision_checks: Optional[str] = document_field(
+        SceneKey.COLLISION_CHECKS, default=None
+    )
+    """
+    The collision checks file, relative to the bundle, or None for a run in which no
+    collisions were checked.
     """
 
     models: List[ModelDescription] = document_field(

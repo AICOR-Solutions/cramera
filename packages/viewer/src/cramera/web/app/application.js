@@ -12,6 +12,7 @@ import { PageStatus } from '../core/page-status.js';
 import { Progress } from '../core/busy.js';
 import {
   Capability,
+  CollisionChecksKey,
   ExecutionRequestKey,
   LiveInfoKey,
   LiveRoute,
@@ -39,6 +40,7 @@ import { QuerySlot } from '../panels/query-slot.js';
 import { COLUMNS, PaneSplit, ROWS } from './pane-split.js';
 import { CameraFollow } from '../scene/camera-follow.js';
 import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
+import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
 import { ObjectLabels } from '../scene/object-labels.js';
@@ -308,6 +310,12 @@ export class Application {
   #markers = null;
 
   /**
+   * The collision checks of the live world or the recording, once the 3D view exists.
+   * @type {CollisionChecks|null}
+   */
+  #collisions = null;
+
+  /**
    * Moves the camera with the robot, once the 3D view exists.
    * @type {CameraFollow|null}
    */
@@ -538,6 +546,7 @@ export class Application {
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
+    this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
     this.#cinematic = new CinematicCamera(this.#view);
     this.#addLayers(this.#view);
@@ -606,6 +615,8 @@ export class Application {
     this.#layers.showObjects(loaded.objects.named().map(({ key, name }) => new LayerObject(key, name)));
     this.#labels.show(loaded.objects.named().map(({ key, name }) => ({ name, frame: loaded.objects.holderOf(key) })));
     this.#axes.show(framesOf(loaded));
+    this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
+    this.#collisions.showFrame(0);
     this.#follow.reset(loaded.robotPosition());
     this.#layers.refresh();
     this.#clock = new PlaybackClock(loaded.frames.framesPerSecond, loaded.frames.frameCount);
@@ -674,6 +685,7 @@ export class Application {
         (topics) => this.#livePanel.showMarkerTopics(topics),
         (busy) => this.#showLiveBusy(busy),
         (info) => this.#showOtherRun(info, address, wanted),
+        (checks) => this.#showCollisionChecks(checks),
       ),
       wanted,
     );
@@ -708,6 +720,8 @@ export class Application {
     this.#resolutions.stop();
     this.#querySteps.stop();
     this.#markers?.clear();
+    this.#markers?.hideByDefault([]);
+    this.#collisions?.clear();
     this.#livePanel.showMarkerNamespaces([]);
     this.#livePanel.showConnecting(false, null);
     this.#elements.statusLine.dataset.live = 'false';
@@ -742,6 +756,17 @@ export class Application {
    */
   #showMarkers(overlay) {
     this.#markers.show(overlay);
+    this.#livePanel.showMarkerNamespaces(this.#markers.namespaces());
+  }
+
+  /**
+   * Draw a live publisher's newest collision checks instead of the debug markers that
+   * draw the same checks for RViz.
+   * @param {Object} checks The checks.
+   */
+  #showCollisionChecks(checks) {
+    this.#collisions.show(checks);
+    this.#markers.hideByDefault(checks[CollisionChecksKey.MARKER_NAMESPACES] ?? []);
     this.#livePanel.showMarkerNamespaces(this.#markers.namespaces());
   }
 
@@ -851,6 +876,7 @@ export class Application {
   #showFrame() {
     const frame = this.#clock.frame;
     this.#scene.showFrame(frame);
+    this.#collisions.showFrame(frame);
     const segment = this.#scene.frames.segmentAt(frame);
     this.#timeline.update(segment);
     const robot = this.#scene.robotPosition();
@@ -873,6 +899,9 @@ export class Application {
         new ViewSwitch('Objects', () => this.#objectsShown, (shown) => this.#showObjects(shown)),
         new ViewSwitch('TF frames', () => this.#axes.shown, (shown) => this.#axes.setShown(shown)),
         new ViewSwitch('ROS markers', () => this.#markers.shown, (shown) => this.#markers.setShown(shown)),
+        new ViewSwitch('Collision checks', () => this.#collisions.shown, (shown) => this.#collisions.setShown(shown)),
+        new ViewSwitch('Collision labels', () => this.#collisions.labelsShown, (shown) => this.#collisions.setLabelsShown(shown)),
+        new ViewSwitch('Clear pairs', () => this.#collisions.clearShown, (shown) => this.#collisions.setClearShown(shown)),
         new ViewSwitch('Object labels', () => this.#labels.shown, (shown) => this.#labels.setShown(shown)),
         new ViewSwitch('Floor shadow', () => view.ground.visible, (shown) => view.showGround(shown)),
         new ViewSwitch('Ambient occlusion', () => view.ambientOcclusion, (enabled) => view.setAmbientOcclusion(enabled)),

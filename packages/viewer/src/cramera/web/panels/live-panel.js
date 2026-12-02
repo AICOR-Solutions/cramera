@@ -35,6 +35,7 @@ export const CAPABILITY_LABELS = Object.freeze({
   [Capability.OBJECT_PLACEMENT]: 'moving objects',
   [Capability.ROBOT_SELECTION]: 'choosing the robot',
   [Capability.DETECTED_EVENTS]: 'segmind’s events',
+  [Capability.COLLISION_CHECKS]: 'collision checks',
 });
 
 /**

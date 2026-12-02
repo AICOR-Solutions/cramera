@@ -19,6 +19,7 @@ from cramera_bridge.export.assets import FileWork
 from cramera_bridge.export.world_models import ObjectFiles, WorldModels
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.live.perception_images import bundle_file
+from cramera_bridge.live.recorded_collision_checks import RecordedCollisionCheckSets
 from cramera_bridge.live.recorded_statecharts import RecordedStatecharts
 from cramera_bridge.live.recording import FrameRange, FrameTiming, RecordedFrame
 from cramera_bridge.live.segments import RecordedRun
@@ -491,6 +492,9 @@ class LiveBundleWriter:
             statecharts = RecordedStatecharts.of_frames(
                 [frame.statechart for frame in frames]
             )
+            collision_checks = RecordedCollisionCheckSets.of_frames(
+                [frame.collision_checks for frame in frames]
+            )
             scene = SceneDescription(
                 name=ReservedSceneName.RECORDING,
                 format_version=CURRENT_VERSION,
@@ -498,6 +502,9 @@ class LiveBundleWriter:
                 trajectory=BundleFile.TRAJECTORY,
                 statecharts=None if statecharts.is_empty() else BundleFile.STATECHARTS,
                 query_steps=None if query_steps is None else BundleFile.QUERY_STEPS,
+                collision_checks=(
+                    None if collision_checks.is_empty() else BundleFile.COLLISION_CHECKS
+                ),
                 models=models.models,
                 robot=models.robot,
                 objects=objects,
@@ -520,6 +527,10 @@ class LiveBundleWriter:
                 )
             if query_steps is not None:
                 DocumentFile(staging / BundleFile.QUERY_STEPS).write(query_steps)
+            if not collision_checks.is_empty():
+                DocumentFile(staging / BundleFile.COLLISION_CHECKS).write(
+                    collision_checks.document(), indent=None
+                )
             DocumentFile(staging / BundleFile.SCENE).write(scene)
 
         work.do(describe)

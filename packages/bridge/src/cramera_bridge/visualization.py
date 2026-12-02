@@ -282,6 +282,7 @@ class LiveVisualization:
                 acquired.callback(listener.stop)
                 publisher.plan.images.cameras.append(listener)
             publisher.attach(self.world)
+            acquired.callback(publisher.collision_checks.stop)
             acquired.callback(self.finish_recording, publisher)
             if self.detect_events:
                 self.detections = DetectionRecorder(
@@ -358,7 +359,7 @@ class LiveVisualization:
     def stop(self) -> None:
         """
         Write the recording and release the callbacks, the server, hand control, the
-        marker listener and the detectors.
+        marker listener, the detectors and the collision checks.
         """
         atexit.unregister(self.stop)
         self.resources.close()

@@ -340,6 +340,7 @@ class PlanDatabase:
             BundleFile.TRAJECTORY,
             BundleFile.STATECHARTS,
             BundleFile.QUERY_STEPS,
+            BundleFile.COLLISION_CHECKS,
             BundleFile.ACCEPTANCE_METRICS,
             BundleFile.RECORDED_ANSWERS,
         )

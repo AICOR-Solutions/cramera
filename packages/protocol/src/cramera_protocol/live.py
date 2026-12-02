@@ -96,6 +96,11 @@ class LiveRoute(StrEnum):
     The ROS topics markers are read from.
     """
 
+    COLLISION_CHECKS = "/collision_checks"
+    """
+    The newest result of collision checking.
+    """
+
     PRESETS = "/presets"
     """
     Ready-made questions about the running world.
@@ -292,6 +297,11 @@ class Capability(StrEnum):
     DETECTED_EVENTS = "detected_events"
     """
     Segmind's detectors watch the run and the events they saw are published.
+    """
+
+    COLLISION_CHECKS = "collision_checks"
+    """
+    The body pairs collision checking reports are published with their distances.
     """
 
 

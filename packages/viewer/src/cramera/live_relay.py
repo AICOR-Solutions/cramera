@@ -47,6 +47,7 @@ RELAYED_READS: Mapping[LiveRoute, FrozenSet[LiveParameter]] = {
     LiveRoute.PERCEPTION_IMAGE: frozenset({LiveParameter.KEY}),
     LiveRoute.MARKERS: frozenset(),
     LiveRoute.MARKER_TOPICS: frozenset(),
+    LiveRoute.COLLISION_CHECKS: frozenset(),
 }
 """
 The routes the page reads to follow a run, each with the query parameters it takes; no

@@ -11,6 +11,7 @@ import { DEFAULT_LIVE_ADDRESS, LiveActions, LiveBadge, LiveBadgeState, LivePanel
 import { MarkerNamespace } from '../../src/cramera/web/scene/debug-markers.js';
 import {
   Capability,
+  CollisionChecksKey,
   DetectedEventsKey,
   LiveInfoKey,
   LiveRoute,
@@ -88,6 +89,9 @@ function recordingListener() {
     (detected) => calls.push(['events', detected]),
     (overlay) => calls.push(['markers', overlay[MarkerOverlayKey.VERSION]]),
     (topics) => calls.push(['topics', topics]),
+    undefined,
+    undefined,
+    (checks) => calls.push(['collisions', checks[CollisionChecksKey.VERSION]]),
   );
   return { calls, listener };
 }
@@ -342,6 +346,34 @@ test('the markers and their topics are not read from a publisher that offers non
   await session.pollState();
   await session.pollMarkerTopics();
   assert.deepEqual(reads.filter((route) => route === LiveRoute.MARKERS || route === LiveRoute.MARKER_TOPICS), []);
+});
+
+test('the collision checks are read when a state names a version not drawn yet, and only when offered', async () => {
+  const versions = [0, 3, 3, 4];
+  let sequence = 0;
+  let version = 0;
+  const state = () => {
+    version = versions.shift();
+    return { [LiveStateKey.SEQUENCE_NUMBER]: ++sequence, [LiveStateKey.COLLISION_CHECKS_VERSION]: version };
+  };
+  const { client, reads } = fakeClient({
+    [LiveRoute.INFO]: { ...INFO, [LiveInfoKey.CAPABILITIES]: [Capability.COLLISION_CHECKS] },
+    [LiveRoute.STATE]: state,
+    [LiveRoute.COLLISION_CHECKS]: () => ({ [CollisionChecksKey.VERSION]: version, [CollisionChecksKey.PAIRS]: [], [CollisionChecksKey.CHECKS]: [] }),
+  });
+  const { calls, listener } = recordingListener();
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), listener);
+  await session.pollInfo();
+  session.sceneShown();
+  for (let poll = 0; poll < 4; poll++) await session.pollState();
+  assert.deepEqual(calls.filter(([kind]) => kind === 'collisions'), [['collisions', 0], ['collisions', 3], ['collisions', 4]]);
+  assert.equal(reads.filter((route) => route === LiveRoute.COLLISION_CHECKS).length, 3);
+  const bare = fakeClient({ [LiveRoute.INFO]: INFO, [LiveRoute.STATE]: { [LiveStateKey.SEQUENCE_NUMBER]: 1, [LiveStateKey.COLLISION_CHECKS_VERSION]: 2 } });
+  const quiet = new LiveSession(bare.client, new ManualTimers(), new EventBus(), recordingListener().listener);
+  await quiet.pollInfo();
+  quiet.sceneShown();
+  await quiet.pollState();
+  assert.deepEqual(bare.reads.filter((route) => route === LiveRoute.COLLISION_CHECKS), []);
 });
 
 test('the markers are read again once the scene is shown anew', async () => {

@@ -14,6 +14,7 @@ from enum import StrEnum
 
 from typing_extensions import Any, Dict, List, Optional
 
+from cramera_protocol.bundle.collision_checks import CollisionCheck, CollisionPair
 from cramera_protocol.bundle.scene import DetectedEvent, PerceptionImage, PlanNodeKind
 from cramera_protocol.bundle.statecharts import ChartEdge
 from cramera_protocol.document import JsonDocument, document_field
@@ -148,6 +149,11 @@ class LiveStateKey(StrEnum):
     The poses of the markers that follow a body.
     """
 
+    COLLISION_CHECKS_VERSION = "collisionChecksVersion"
+    """
+    The version of the collision checks.
+    """
+
 
 @dataclass(kw_only=True)
 class LiveState(JsonDocument):
@@ -196,6 +202,13 @@ class LiveState(JsonDocument):
     The pose in the world of every marker of that overlay given in the frame of a body,
     by the marker's position among the overlay's markers; such a marker moves with its
     body while the overlay stays the same.
+    """
+
+    collision_checks_version: int = document_field(
+        LiveStateKey.COLLISION_CHECKS_VERSION, default=0
+    )
+    """
+    The version of the collision checks; a reader fetches them when it changes.
     """
 
 
@@ -1060,6 +1073,71 @@ class MarkerTopicRequest(JsonDocument):
                 self.topic,
                 "a topic starting with '/'",
             )
+
+
+# %% collision checks
+
+
+class CollisionChecksKey(StrEnum):
+    """
+    The keys of the answer to
+    :attr:`~cramera_protocol.live.LiveRoute.COLLISION_CHECKS`.
+    """
+
+    VERSION = "version"
+    """
+    The version of the checks.
+    """
+
+    PAIRS = "pairs"
+    """
+    The checked body pairs.
+    """
+
+    CHECKS = "checks"
+    """
+    The checks.
+    """
+
+    MARKER_NAMESPACES = "markerNamespaces"
+    """
+    The debug marker namespaces that draw the same checks.
+    """
+
+
+@dataclass(kw_only=True)
+class CollisionChecks(JsonDocument):
+    """
+    The newest result of collision checking in the live world.
+    """
+
+    version: int = document_field(CollisionChecksKey.VERSION, default=0)
+    """
+    Grows whenever collisions were checked again.
+    """
+
+    pairs: List[CollisionPair] = document_field(
+        CollisionChecksKey.PAIRS, default_factory=list
+    )
+    """
+    The body pairs the checks name.
+    """
+
+    checks: List[CollisionCheck] = document_field(
+        CollisionChecksKey.CHECKS, default_factory=list
+    )
+    """
+    One check per pair whose bodies were close enough to be reported, its pair a
+    position in :attr:`pairs`.
+    """
+
+    marker_namespaces: List[str] = document_field(
+        CollisionChecksKey.MARKER_NAMESPACES, default_factory=list
+    )
+    """
+    The namespaces of the debug markers in which the process may draw these same checks
+    for RViz, which the viewer hides by default while it draws the checks itself.
+    """
 
 
 # %% objects
