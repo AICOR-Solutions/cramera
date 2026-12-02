@@ -97,6 +97,13 @@ outside the class: dataclasses with a `from_json` classmethod.
 - A `ViewerServer` owns one `ThreadingHTTPServer` and stops it when its context
   ends. Routes are `Route` objects collected by a `Router`; plugins contribute routes
   of their own.
+- A file the viewer serves, such as a bundle's mesh, a browser module, a plugin's
+  browser file or the logo, carries its version as an `ETag` (its modification time
+  and size) with `Cache-Control: no-cache`: the browser keeps it and asks again with
+  the version, and gets `304 Not Modified` while the file is the same, so a page
+  opened again loads its scene from the cache. Documents a route builds, the live
+  relay's answers and the files of the reserved bundles, which the publisher writes
+  while they are shown, are sent with `no-store`.
 - Every request passes an `OriginPolicy`. The server binds to `127.0.0.1` by default
   and answers only requests whose origin is the local machine. With `--lan` it binds
   to every address and also answers requests addressed to the address they arrived

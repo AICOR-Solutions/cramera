@@ -5,6 +5,7 @@ import { ONTOLOGY_PAGE, ONTOLOGY_ROUTE, ONTOLOGY_TITLE, SCENE_PAGE, SiteHeader, 
 import { layoutOf, panelOf, sceneAlone, withPanel } from '../../src/cramera/web/core/scene-address.js';
 import { QuerySlot, SlotPanel, SlotTaken } from '../../src/cramera/web/panels/query-slot.js';
 import { COLUMNS, PaneSplit, ROWS } from '../../src/cramera/web/app/pane-split.js';
+import { RememberedView, ViewMemory } from '../../src/cramera/web/app/view-memory.js';
 import {
   BuildKey,
   NavigationGroup,
@@ -13,6 +14,8 @@ import {
   PageParameter,
   PageStorageKey,
   PluginKey,
+  SelectionKey,
+  SelectionKind,
   Theme,
   ViewerInfoKey,
 } from '../../src/cramera/web/protocol.js';
@@ -153,6 +156,36 @@ test('the top bar switches the theme with one click and shows which is chosen', 
   buttons.find((button) => button.dataset.theme === Theme.LIGHT).dispatch('click');
   assert.equal(document.documentElement.dataset.theme, Theme.LIGHT);
   assert.deepEqual(pressed(), [Theme.LIGHT]);
+});
+
+// %% view memory
+
+test('a tab remembers the scene, the camera and the selection of its scene page', () => {
+  const storage = new FakeStorage();
+  const memory = new ViewMemory(storage);
+  assert.equal(memory.recall(), null);
+  const selection = { [SelectionKey.KIND]: SelectionKind.LINK, [SelectionKey.MODEL]: 'pr2', [SelectionKey.NAME]: 'base_link' };
+  memory.keep(new RememberedView('kitchen', [1, 2, 3], [0, 0, 0.5], selection));
+  assert.deepEqual(new ViewMemory(storage).recall(), new RememberedView('kitchen', [1, 2, 3], [0, 0, 0.5], selection));
+  memory.keep(new RememberedView('kitchen', [1, 2, 3], [0, 0, 0.5], null));
+  assert.equal(memory.recall().selection, null);
+});
+
+test('what a tab cannot have remembered is no view', () => {
+  for (const kept of ['not json', '{"scene":"kitchen"}', '{"scene":"kitchen","position":[1,2],"target":[0,0,0]}', '{"scene":7,"position":[1,2,3],"target":[0,0,0]}']) {
+    const storage = new FakeStorage();
+    storage.setItem(PageStorageKey.VIEW, kept);
+    assert.equal(new ViewMemory(storage).recall(), null);
+  }
+});
+
+test('a tab whose session storage is refused remembers nothing and still works', () => {
+  const refusing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  const memory = new ViewMemory(refusing);
+  memory.keep(new RememberedView('kitchen', [1, 2, 3], [0, 0, 0], null));
+  assert.equal(memory.recall(), null);
+  const window = { get sessionStorage() { throw new Error('denied'); } };
+  assert.equal(ViewMemory.of(window).recall(), null);
 });
 
 // %% addresses

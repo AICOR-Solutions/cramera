@@ -67,7 +67,8 @@ class Theme(StrEnum):
 
 class PageStorageKey(StrEnum):
     """
-    What the viewer's pages remember in the browser's local storage.
+    What the viewer's pages remember in the browser's local storage, and for
+    :attr:`VIEW` in a tab's session storage.
     """
 
     THEME = "cramera.theme"
@@ -90,4 +91,10 @@ class PageStorageKey(StrEnum):
     QUERY_FOLDED = "cramera.query-folded"
     """
     Whether a person folded the query slot to its heading.
+    """
+
+    VIEW = "cramera.view"
+    """
+    The scene a tab's scene page showed last, with its camera and selection, so the
+    scene page opened again after another page of the viewer continues where it was.
     """

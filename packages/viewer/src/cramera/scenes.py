@@ -281,6 +281,15 @@ class SceneCatalog:
         merged.default = next((name for name in defaults if name in seen), None)
         return merged
 
+    @staticmethod
+    def is_reserved(name: str) -> bool:
+        """
+        :param name: A bundle name.
+        :return: Whether it is reserved: the live world or a recording before it is
+            saved, which this machine's publisher writes while pages show it.
+        """
+        return name in {member.value for member in ReservedSceneName}
+
     def directory_of(self, name: str) -> SceneDirectory:
         """
         A reserved bundle, the live world or a recording before it is saved, is served
@@ -290,7 +299,7 @@ class SceneCatalog:
         :return: The directory whose bundle of that name is shown.
         :raises UnknownScene: When no directory holds a valid bundle of that name.
         """
-        reserved = name in {member.value for member in ReservedSceneName}
+        reserved = self.is_reserved(name)
         if not reserved and not SceneName.is_valid(name):
             raise UnknownScene(name)
         sources = [SceneSource.LOCAL] if reserved else list(SceneSource)
