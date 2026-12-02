@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import replace
 
 import pytest
@@ -68,6 +69,11 @@ CUBE_LIBRARY = DATASET / "cube_library"
 A red, a yellow and a blue cube, each named by its color.
 """
 
+CONTAINER_LIBRARY = DATASET / "container_library"
+"""
+A tote with a rail across its top.
+"""
+
 TRACY_TOWER = DATASET / "plans" / "tracy_tower.json"
 """
 Tracy puts the red cube into the centre zone and stacks the yellow and the blue cube on
@@ -98,7 +104,7 @@ RELEASE = PlacingTargets.release_height
 How far above the surface below an object is let go.
 """
 
-TOTE_MODEL = "cube_library/objects/containers/rail_tote/model.urdf"
+TOTE_MODEL = "container_library/objects/rail_tote/model.urdf"
 """
 An open box of 22 x 30 x 20 cm with a rail across its top, held at the rail.
 """
@@ -124,9 +130,11 @@ A marker on the floor beyond Tracy's table, which no arm reaches.
 @pytest.fixture(autouse=True)
 def cube_library(monkeypatch) -> None:
     """
-    Offer the cube library the plans' cubes come from.
+    Offer the cube library the plans' cubes come from, and the container library.
     """
-    monkeypatch.setenv(LIBRARY_VARIABLE, str(CUBE_LIBRARY))
+    monkeypatch.setenv(
+        LIBRARY_VARIABLE, os.pathsep.join((str(CUBE_LIBRARY), str(CONTAINER_LIBRARY)))
+    )
 
 
 @pytest.fixture

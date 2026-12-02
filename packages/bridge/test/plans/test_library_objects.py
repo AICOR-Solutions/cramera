@@ -191,13 +191,18 @@ def test_a_detection_keeps_the_orientation_of_an_object_of_a_contributed_annotat
     assert StepRun.detection(cube, region).trust_detected_orientation
 
 
-TOTE_LIBRARY = ObjectLibraries([ObjectLibrary(DATASET / "cube_library")])
+TOTE_LIBRARY = ObjectLibraries(
+    [
+        ObjectLibrary(DATASET / "cube_library"),
+        ObjectLibrary(DATASET / "container_library"),
+    ]
+)
 """
-The cube library, which holds a tote its collection names a grip frame and a container
-volume of.
+The cube library, and the container library holding a tote its collection names a grip
+frame and a container volume of.
 """
 
-TOTE = "cube_library/objects/containers/rail_tote/model.urdf"
+TOTE = "container_library/objects/rail_tote/model.urdf"
 """
 The tote.
 """
