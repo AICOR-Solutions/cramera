@@ -29,7 +29,9 @@ from cramera_protocol.live import LiveInfo, LiveRoute
 from cramera_protocol.live_messages import LivePlan
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramph.data_types import LifeCycleValue
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 
 from .conftest import LIVE_DATASET
 
@@ -80,8 +82,10 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
     small_plan.set(small_plan.root, LifeCycleValue.RUNNING)
     progress.after_compile(executor=small_plan.executor)
     for step in range(3):
-        kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0 + step, 0.0, 0.9, reference_frame=kitchen.root
+        kitchen.milk_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                1.0 + step, 0.0, 0.9, reference_frame=kitchen.root
+            )
         )
         progress.after_tick(executor=small_plan.executor)
     with urllib.request.urlopen(started.url() + LiveRoute.PLAN) as answer:

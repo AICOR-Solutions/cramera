@@ -17,7 +17,9 @@ from cramph.data_types import ObservationStateValue
 from cramph.node import StatechartNode, SucceedsOnObservingTrue
 from cramph.statechart import Statechart
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
@@ -115,7 +117,7 @@ class SlidingBoxWorld:
                 FixedConnection(
                     parent=root,
                     child=table,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         0.0, 0.0, TABLE_HEIGHT - 0.025
                     ),
                 )
@@ -132,8 +134,10 @@ class SlidingBoxWorld:
         """
         :param height: The height the box's centre is moved to, above the table's centre.
         """
-        self.box_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.0, 0.0, height, reference_frame=self.world.root
+        self.box_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                0.0, 0.0, height, reference_frame=self.world.root
+            )
         )
 
 

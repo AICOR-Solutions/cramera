@@ -22,9 +22,9 @@ from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
 )
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import (
@@ -273,10 +273,17 @@ class SpatialValueFormat(ValueFormat):
     """
 
     def accepts(self, value: Any) -> bool:
-        return isinstance(value, (HomogeneousTransformationMatrix, Pose, Point3))
+        return isinstance(
+            value,
+            (
+                HomogeneousTransformationMatrix3Dimensional,
+                Pose3Dimensional,
+                Point3Dimensional,
+            ),
+        )
 
     def text(self, value: Any) -> str:
-        if isinstance(value, Point3):
+        if isinstance(value, Point3Dimensional):
             return "(%.2f, %.2f, %.2f)" % tuple(value.to_np()[:3])
         return NumericPose.of_matrix(value.to_np()).label
 

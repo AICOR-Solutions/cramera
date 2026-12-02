@@ -31,7 +31,9 @@ from cramera_protocol.live_messages import (
     Surfaces,
 )
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world_description.connections import Connection6DoF
 
 if TYPE_CHECKING:
@@ -86,10 +88,12 @@ class ObjectMove:
             world.root, connection.parent
         )
         local = NumericPose.of_matrix(numpy.linalg.inv(world_T_parent) @ world_T_object)
-        connection.origin = HomogeneousTransformationMatrix.from_xyz_quaternion(
-            *local.coordinates(),
-            reference_frame=connection.parent,
-            child_frame=self.body,
+        connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+                *local.coordinates(),
+                reference_frame=connection.parent,
+                child_frame=self.body,
+            )
         )
 
 

@@ -22,7 +22,7 @@ from giskardpy.motion_statechart.tasks.cartesian_tasks import (
     CartesianPose,
     CartesianPosition,
 )
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 from .expanded_plans import expanded_plan, set_life_cycle
 
@@ -75,7 +75,7 @@ def test_the_grasp_candidate_preserves_the_calibrated_tool_pose(transfer_plan):
     reach = pickup.children[0].children[0]
     approach = reach.children[0].goal_pose
     grasp = reach.children[-1].goal_pose
-    expected = Pose.from_xyz_quaternion(
+    expected = Pose3Dimensional.from_xyz_quaternion(
         0,
         0,
         demo.laboratory.vessels.grasp_height,

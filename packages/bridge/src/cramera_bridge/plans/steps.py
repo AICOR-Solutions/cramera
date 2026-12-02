@@ -35,7 +35,8 @@ from cramera_protocol.plan_builder import (
 )
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from krrood_spatial_math.spatial_types import Pose3Dimensional
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world_description.world_entity import (
     Body,
     SemanticAnnotation,
@@ -165,7 +166,9 @@ class StepArguments:
             return RobotArms(self.context.robot).value(arms, field_type)
         return ENUM_NAMES.member(field_type, value)
 
-    def pose(self, offered: ActionField, value: Any) -> Pose | Pose2D:
+    def pose(
+        self, offered: ActionField, value: Any
+    ) -> Pose3Dimensional | Pose2Dimensional:
         """
         :param offered: A pose field.
         :param value: A pose, or a destination when the field accepts a surface.
@@ -180,11 +183,13 @@ class StepArguments:
                 pose = self.native(destination.pose)
             else:
                 pose = self.surface(destination).first()
-        if self.action.field_types[offered.name] is Pose2D:
-            return Pose2D.from_pose(pose)
+        if self.action.field_types[offered.name] is Pose2Dimensional:
+            return Pose2Dimensional.from_pose(pose=pose)
         return pose
 
-    def poses(self, offered: ActionField, value: Any) -> Pose | Iterable[Pose]:
+    def poses(
+        self, offered: ActionField, value: Any
+    ) -> Pose3Dimensional | Iterable[Pose3Dimensional]:
         """
         :param offered: A field taking a pose or poses to try.
         :param value: A destination.
@@ -236,19 +241,21 @@ class StepArguments:
         """
         closest = GraspsByCloseness(
             graspable=graspable,
-            standing_position=Pose2D.from_pose(self.context.robot.root.global_pose),
+            standing_position=Pose2Dimensional.from_pose(
+                pose=self.context.robot.root.global_pose
+            ),
             number_of_grasps=1,
         )()
         if not closest:
             raise ObjectNotGraspable(identifier)
         return closest[0]
 
-    def native(self, planned: PlannedPose) -> Pose:
+    def native(self, planned: PlannedPose) -> Pose3Dimensional:
         """
         :param planned: A pose of the plan, in world coordinates.
         :return: The native pose in the world's root frame.
         """
-        return Pose.from_xyz_quaternion(
+        return Pose3Dimensional.from_xyz_quaternion(
             *planned.to_json(), reference_frame=self.context.world.root
         )
 

@@ -13,7 +13,9 @@ from cramera_bridge.geometry import (
     PublishedScale,
 )
 from cramera_protocol.geometry import Pose, Vector3
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world_description.geometry import Color, Scale
 
 # %% poses
@@ -26,8 +28,10 @@ def test_an_entity_pose_is_read_relative_to_the_root(kitchen):
 
 def test_a_published_pose_is_a_copy(kitchen):
     pose = NumericPose.of_entity(kitchen.world, kitchen.milk)
-    kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        reference_frame=kitchen.root
+    kitchen.milk_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            reference_frame=kitchen.root
+        )
     )
     assert pose.published_position() == Vector3(1.0, 0.1, 0.9)
 

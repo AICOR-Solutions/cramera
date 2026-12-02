@@ -31,7 +31,7 @@ from giskardpy.motion_statechart.graph_node import MotionStatechartNode
 from krrood.entity_query_language.core.variable import Variable
 from krrood.entity_query_language.query.match import Match
 from semantic_digital_twin.robots.robot_parts import Arm
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import (
     Body,
@@ -321,9 +321,9 @@ class DesignatorSummary:
             return key if key in object_keys else str(value.name)
         if isinstance(value, SemanticAnnotation):
             return str(value.name)
-        if isinstance(value, Pose) and not value.is_constant():
+        if isinstance(value, Pose3Dimensional) and not value.is_constant():
             return POSE_SET_ON_START
-        if isinstance(value, Pose):
+        if isinstance(value, Pose3Dimensional):
             return PARAMETER_SEPARATOR.join(
                 COORDINATE_FORMAT.format(float(coordinate))
                 for coordinate in value.position.to_np()[:3]

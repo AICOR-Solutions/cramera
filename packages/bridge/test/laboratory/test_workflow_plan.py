@@ -87,8 +87,10 @@ def test_every_vessel_is_set_down_where_the_workflow_takes_it(workflow_plan):
     ]
     for placing, (_, target, _) in zip(placings, expected):
         np.testing.assert_allclose(
-            world.transform(placing.goal_pose.homogeneous_matrix, world.root).to_np(),
-            world.transform(target.homogeneous_matrix, world.root).to_np(),
+            world.transform(
+                placing.goal_pose.to_coordinate_change(), world.root
+            ).to_np(),
+            world.transform(target.to_coordinate_change(), world.root).to_np(),
             atol=1e-12,
         )
 
@@ -135,7 +137,7 @@ def test_each_grasp_approaches_the_way_its_target_opens(workflow_plan):
         pickups, expected_placements(demo, context), strict=True
     ):
         approach = tool_goals(pickup)[0].goal_pose
-        rotation = world.transform(approach.homogeneous_matrix, world.root).to_np()
+        rotation = world.transform(approach.to_coordinate_change(), world.root).to_np()
         axis = rotation[:3, 0]
         assert np.arccos(np.clip(-axis[2], -1.0, 1.0)) == pytest.approx(
             tilt[station], abs=1e-6

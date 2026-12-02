@@ -12,7 +12,7 @@ import pytest
 from cramera_bridge.laboratory.mobility import DriveAction
 from cramera_bridge.laboratory.transfer import VesselTransferDemo
 from cramera_bridge.performing import PlanPerformance
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 STAND = (-0.22, -0.72, math.pi / 2)
 """
@@ -29,7 +29,9 @@ def driven(laboratory_bundle):
     demo = VesselTransferDemo.at_the_bench(laboratory_bundle)
     context = demo.build_context(demo.build_world())
     x, y, heading = STAND
-    target = Pose.from_xyz_rpy(x, y, yaw=heading, reference_frame=context.world.root)
+    target = Pose3Dimensional.from_xyz_rpy(
+        x, y, yaw=heading, reference_frame=context.world.root
+    )
     before = list(context.world.collision_manager.temporary_rules)
     PlanPerformance(collision_avoidance=True).perform(
         DriveAction(target=target), context

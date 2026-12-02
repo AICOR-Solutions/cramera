@@ -105,7 +105,7 @@ def test_a_centrifuge_holder_pose_is_the_layout_in_the_rotor_frame(environment, 
         [holder.position.x, holder.position.y, holder.position.z],
     )
     np.testing.assert_allclose(
-        world.transform(pose.homogeneous_matrix, world.root).to_np()[:3, 3],
+        world.transform(pose.to_coordinate_change(), world.root).to_np()[:3, 3],
         [holder.world_position.x, holder.world_position.y, holder.world_position.z],
         atol=1e-9,
     )
@@ -119,7 +119,7 @@ def test_a_refrigerator_holder_pose_is_the_layout_in_the_refrigerator_frame(
     pose = environment.refrigerator_holder_pose(holder.identifier, world)
     assert pose.reference_frame is world.get_body_by_name(refrigerator.body)
     np.testing.assert_allclose(
-        world.transform(pose.homogeneous_matrix, world.root).to_np()[:3, 3],
+        world.transform(pose.to_coordinate_change(), world.root).to_np()[:3, 3],
         [holder.position.x, holder.position.y, holder.position.z],
         atol=1e-9,
     )
