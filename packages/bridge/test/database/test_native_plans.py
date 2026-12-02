@@ -9,8 +9,15 @@ import sys
 import pytest
 from sqlalchemy import Column, Integer, MetaData, Table, event, inspect
 
-from cramera_bridge.database.native_plans import GeneratedMapping, NativePlans
+from cramera_bridge.database.native_plans import (
+    AnnotationsOutsideTheMapping,
+    GeneratedMapping,
+    NativePlans,
+)
+from krrood.ormatic.data_access_objects.helper import to_dao
 from krrood.ormatic.utils import create_engine
+
+from ..dataset.worlds import RobotWorld
 
 
 def schema_of(*names: str) -> MetaData:
@@ -65,3 +72,24 @@ def test_preparing_imports_and_configures_the_mapping_of_plans():
 
     mapping = sys.modules[GeneratedMapping.PLANS]
     assert all(mapper.configured for mapper in mapping.Base.registry.mappers)
+
+
+# %% annotations of classes the mapping lacks
+
+
+@pytest.mark.skipif(
+    not NativePlans.mapping_is_built(), reason="CRAM's mapping of plans is not built"
+)
+def test_an_arm_of_a_class_the_mapping_lacks_is_stored_as_an_arm_through_the_world():
+    NativePlans.prepare()
+    from semantic_digital_twin.orm.ormatic_interface import ArmDAO
+
+    robot = RobotWorld.build()
+    arm = robot.robot.get_left_arm_if_specified()
+    # an arm of a robot described outside CRAM, whose class the mapping has no table for
+    arm.__class__ = type("ArmOfARobotOutsideCram", (type(arm),), {})
+    state = AnnotationsOutsideTheMapping(world=robot.world).conversion_state()
+
+    to_dao(robot.world, state=state)
+
+    assert isinstance(state.get(source=arm), ArmDAO)
