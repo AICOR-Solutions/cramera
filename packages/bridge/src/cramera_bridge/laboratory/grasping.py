@@ -464,9 +464,11 @@ class VesselReachAction(CalibratedVesselApproach, ReachAction):
 @dataclass(eq=False, repr=False, kw_only=True)
 class PadContactClosing(JointPositionList):
     """
-    Closes the fingers until both pads reach the glass. Where they stop is measured when
-    the closing starts, after the approach ended, on a copy of the world at the reached
-    grasp, and handed to the goal through a float variable of the statechart.
+    Closes the fingers until both pads reach the glass.
+
+    Where they stop is measured when the closing starts, after the approach ended, on a
+    copy of the world at the reached grasp, and handed to the goal through a float
+    variable of the statechart.
     """
 
     contact: PadContact

@@ -376,8 +376,9 @@ DETECTED_EVENT_KINDS = (
 """
 The event classes of segmind by the kind the protocol names them, tried in order; an
 event is of the kind of the first class it is an instance of, else
-:attr:`DetectedEventKind.OTHER`. A door or drawer standing open or closed has no kind of
-its own in the protocol yet.
+:attr:`DetectedEventKind.OTHER`.
+
+A door or drawer standing open or closed has no kind of its own in the protocol yet.
 """
 
 ANNOTATIONS = (
@@ -777,8 +778,10 @@ FIELDS = {
 }
 """
 The identifier of every field of each pinned action, by the action's identifier: the
-field names when the action was pinned. A field CRAM dropped is dropped here too, such
-as the end effector of the manipulator motions, which take an arm instead.
+field names when the action was pinned.
+
+A field CRAM dropped is dropped here too, such as the end effector of the manipulator
+motions, which take an arm instead.
 """
 
 GRASP_FIELD_RENAMES = {

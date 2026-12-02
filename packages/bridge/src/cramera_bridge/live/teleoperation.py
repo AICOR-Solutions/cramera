@@ -80,7 +80,7 @@ How far one iteration may move a joint, in radians or metres.
 
 SMALLEST_JOINT_STEP = 1e-9
 """
-An iteration moving the joints less than this, in radians or metres, ends the solve:
+An iteration moving the joints less than this, in radians or metres, ends the solve, as
 the arm has come as near as it can.
 """
 
