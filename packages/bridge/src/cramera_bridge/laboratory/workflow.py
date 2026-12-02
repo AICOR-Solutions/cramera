@@ -20,23 +20,19 @@ from pathlib import Path
 import numpy as np
 from typing_extensions import Dict, List, Optional, Tuple
 
-from coraplex.datastructures.dataclasses import Context
-from coraplex.plans.factories import sequential
-from coraplex.plans.plan import Plan
-from coraplex.plans.plan_node import MotionNode, PlanNode
 from coraplex.robot_plans.actions.core.pick_up import GraspingAction
-from coraplex.robot_plans.motions.gripper import (
-    MoveGripperMotion,
-    MoveToolCenterPointMotion,
-)
-from giskardpy.motion_statechart.data_types import LifeCycleValues
+from coraplex.robot_plans.actions.core.robot_body import MoveManipulatorAction
+from cramph.composites import Sequence
+from cramph.node import StatechartNode
 from semantic_digital_twin.callbacks.callback import StateChangeCallback
 from semantic_digital_twin.collision_checking.collision_rules import (
     AvoidCollisionBetweenGroups,
 )
 from semantic_digital_twin.datastructures.definitions import GripperState
+from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.pr2 import PR2
+from semantic_digital_twin.robots.robot_parts import Arm
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from krrood_spatial_math.spatial_types import (
@@ -54,12 +50,14 @@ from cramera_bridge.laboratory.grasping import PadContact
 from cramera_bridge.laboratory.handling import VesselGrip, VesselTaskDemo
 from cramera_bridge.laboratory.mobility import (
     DriveAction,
-    HeldBaseJointsMotion,
-    MechanismMotion,
+    HeldBaseGripperAction,
+    HeldBaseJointsAction,
+    MechanismAction,
     TuckArmsAction,
 )
 from cramera_bridge.laboratory.transfer import POSE_TOLERANCE, PENETRATION_TOLERANCE
 from cramera_bridge.laboratory.world import LaboratoryEnvironment, LaboratoryHandle
+from cramera_bridge.performing import TaskContext
 from cramera_bridge.scenes.presentation import ScenePresentation
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
 from cramera_protocol.bundle.scene import Camera
@@ -333,9 +331,9 @@ class WorkflowFailure(StrEnum):
     Why the workflow failed.
     """
 
-    MOTIONS = "not every motion succeeded: {statuses}"
+    ACTIONS = "not every action succeeded: {statuses}"
     """
-    A motion ended in another state, or the plan holds none.
+    An action ended in another state, or the plan holds none.
     """
 
     NOT_CARRIED = "the gripper never carried {vessel}"
@@ -427,7 +425,7 @@ class WorkflowObservation(StateChangeCallback):
     state update of the run.
     """
 
-    context: Context = field(kw_only=True)
+    context: TaskContext = field(kw_only=True)
     """
     The world and the robot.
     """
@@ -548,6 +546,8 @@ class WorkflowObservation(StateChangeCallback):
         self.widest_door = max(self.widest_door, float(self.door.position))
         self.widest_lid = max(self.widest_lid, float(self.lid.position))
         self.untouched_still = self.untouched_still and self.still()
+        if not hasattr(self.context.world.collision_manager, "collision_matrix"):
+            return
         contacts = self.context.world.collision_manager.compute_collisions().contacts
         if contacts:
             distance = min(float(contact.distance) for contact in contacts)
@@ -791,7 +791,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             if move.target.station is station
         ]
 
-    def stands(self, context: Context) -> List[Stand]:
+    def stands(self, context: TaskContext) -> List[Stand]:
         """
         :param context: The world and the robot.
         :return: Where the PR2 stands at its stations.
@@ -808,7 +808,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         return stands
 
     @staticmethod
-    def shoulder_offset(context: Context) -> float:
+    def shoulder_offset(context: TaskContext) -> float:
         """
         :param context: The world and the robot.
         :return: How far the left shoulder sits left of the base's centre, in metres.
@@ -820,7 +820,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             ]
         )
 
-    def storing_stands(self, context: Context, move: VesselMove) -> StoringStands:
+    def storing_stands(self, context: TaskContext, move: VesselMove) -> StoringStands:
         """
         :param context: The world and the robot.
         :param move: A move into the refrigerator.
@@ -885,20 +885,20 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
     # %% context
 
-    def build_context(self, world: World) -> Context:
+    def build_context(self, world: World) -> TaskContext:
         """
         Park the arms, raise the torso, and keep the gripper and the handled vessels
         clear of the laboratory, except for the intended contacts of the grasps.
 
         :param world: The world built for the task.
-        :return: The context with tight tolerances at the slots.
+        :return: The context the workflow runs in.
         """
         robot = self.posture(world)
         self.keep_clear(
             world, robot, [world.get_body_by_name(key) for key in self.handled()]
         )
         self.reach_into_instruments(world, robot)
-        return self.tight_context(world, robot)
+        return self.task_context(world, robot)
 
     def reach_into_instruments(self, world: World, robot: PR2) -> None:
         """
@@ -943,7 +943,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
     # %% plan
 
-    def build_plan(self, context: Context) -> Plan:
+    def build_plan(self, context: TaskContext) -> Sequence:
         """
         :param context: The world and the robot.
         :return: The rack moves, the refrigerator and the centrifuge, in order.
@@ -958,15 +958,14 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         ]
         if bench.stopper is not None:
             untouched.append(world.get_body_by_name(bench.stopper.key))
-        plan = sequential(
-            [
+        plan = Sequence(
+            nodes=[
                 *self.rack_stage(context),
                 *self.refrigerator_stage(context),
                 *self.centrifuge_stage(context),
                 self.drive(context, RACK_STAND),
-            ],
-            context=context,
-        ).plan
+            ]
+        )
         if self.observation is not None:
             self.observation.stop()
         self.observation = WorkflowObservation(
@@ -989,7 +988,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         self.plan = plan
         return plan
 
-    def rack_stage(self, context: Context) -> List[PlanNode]:
+    def rack_stage(self, context: TaskContext) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :return: Every move within the rack, picked from and set into the rack.
@@ -999,11 +998,13 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             grasp = self.grasp(context, context.world.get_body_by_name(key))
             steps += [
                 self.pick_up(context, grasp),
-                self.place(grasp, move.target.pose(self.laboratory, context.world)),
+                self.place(
+                    context, grasp, move.target.pose(self.laboratory, context.world)
+                ),
             ]
         return steps
 
-    def refrigerator_stage(self, context: Context) -> List[PlanNode]:
+    def refrigerator_stage(self, context: TaskContext) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :return: Open the refrigerator's door by its handle, store the vessels, and close
@@ -1037,7 +1038,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             self.park(context, raise_torso=True),
         ]
 
-    def store(self, context: Context, move: VesselMove, vessel: Body) -> List[PlanNode]:
+    def store(
+        self, context: TaskContext, move: VesselMove, vessel: Body
+    ) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :param move: A move into the refrigerator.
@@ -1068,27 +1071,34 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         return [
             self.park(context),
             self.drive(context, stands.pick),
-            HeldBaseJointsMotion(
-                names=[
-                    world.get_connection_by_name(name).name.name
-                    for name in self.level_posture
-                ],
-                positions=list(self.level_posture.values()),
+            HeldBaseJointsAction(
+                goal_state=JointState(
+                    connections=[
+                        world.get_connection_by_name(name)
+                        for name in self.level_posture
+                    ],
+                    target_values=list(self.level_posture.values()),
+                )
             ),
             self.pick_up(context, grasp, grip),
             self.drive(context, stands.back),
             self.drive(context, stands.front),
-            HeldBaseJointsMotion(
-                names=[torso.name.name], positions=[torso.dof.limits.lower.position]
+            HeldBaseJointsAction(
+                goal_state=JointState(
+                    connections=[torso],
+                    target_values=[torso.dof.limits.lower.position],
+                )
             ),
-            MoveToolCenterPointMotion(in_front, arm),
+            self.move_tool(arm, in_front),
             self.drive(context, stands.inside),
-            self.place(grasp, move.target.pose(self.laboratory, world), grip),
+            self.place(context, grasp, move.target.pose(self.laboratory, world), grip),
             self.drive(context, stands.front),
             self.park(context, raise_torso=True),
         ]
 
-    def load(self, context: Context, move: VesselMove, vessel: Body) -> List[PlanNode]:
+    def load(
+        self, context: TaskContext, move: VesselMove, vessel: Body
+    ) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :param move: A move into the centrifuge.
@@ -1103,10 +1113,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             self.drive(context, RACK_STAND),
             self.pick_up(context, grasp, grip),
             self.drive(context, LOADING_STAND),
-            self.place(grasp, move.target.pose(self.laboratory, context.world), grip),
+            self.place(
+                context, grasp, move.target.pose(self.laboratory, context.world), grip
+            ),
         ]
 
-    def centrifuge_stage(self, context: Context) -> List[PlanNode]:
+    def centrifuge_stage(self, context: TaskContext) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :return: Open the lid, by its handle and then from below, load the vessels, and
@@ -1161,26 +1173,43 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             if handle.root.name.name == name.value
         )
 
-    def drive(self, context: Context, stand: Stand) -> DriveAction:
+    def drive(self, context: TaskContext, stand: Stand) -> DriveAction:
         """
         :param context: The world and the robot.
         :param stand: Where the PR2 drives to.
         :return: The drive.
         """
-        return DriveAction(stand.pose(context.world))
+        return DriveAction(target=stand.pose(context.world))
 
     @staticmethod
-    def park(context: Context, raise_torso: bool = False) -> TuckArmsAction:
+    def park(context: TaskContext, raise_torso: bool = False) -> TuckArmsAction:
         """
         :param context: The world and the robot.
         :param raise_torso: Whether the torso is raised to the top of its travel as well.
         :return: Tucking the left arm in, for driving or out of the way.
         """
-        return TuckArmsAction([context.robot.left_arm], raise_torso=raise_torso)
+        return TuckArmsAction(arms=[context.robot.left_arm], raise_torso=raise_torso)
+
+    def move_tool(
+        self, arm: Arm, target: Pose, allow_gripper_collision: bool = False
+    ) -> MoveManipulatorAction:
+        """
+        :param arm: The arm whose tool moves.
+        :param target: Where the tool frame ends.
+        :param allow_gripper_collision: Whether the gripper may touch its surroundings.
+        :return: Moving the tool there at the slots' tolerances, the base held.
+        """
+        return MoveManipulatorAction(
+            arm=arm,
+            goal_pose=target,
+            allow_gripper_collision=allow_gripper_collision,
+            position_threshold=self.position_tolerance,
+            orientation_threshold=self.orientation_tolerance,
+        )
 
     def operate(
-        self, context: Context, grasp: GraspCandidate, position: float
-    ) -> List[PlanNode]:
+        self, context: TaskContext, grasp: GraspCandidate, position: float
+    ) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :param grasp: The left gripper's grasp on a handle.
@@ -1189,14 +1218,20 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         arm = context.robot.left_arm
         return [
-            GraspingAction(grasp, arm, approach_clearance=self.handle_clearance),
-            MechanismMotion(grasp.graspable.root, arm, position),
+            GraspingAction(
+                grasp_candidate=grasp,
+                arm=arm,
+                approach_clearance=self.handle_clearance,
+                position_threshold=self.position_tolerance,
+                orientation_threshold=self.orientation_tolerance,
+            ),
+            MechanismAction(part=grasp.graspable.root, arm=arm, position=position),
             *self.let_go(context),
         ]
 
     def support_lid(
-        self, context: Context, lid: Body, position: float
-    ) -> List[PlanNode]:
+        self, context: TaskContext, lid: Body, position: float
+    ) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :param lid: The centrifuge's lid.
@@ -1214,28 +1249,26 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
         return [
             self.park(context),
-            MoveGripperMotion(
-                GripperState.CLOSE, gripper, allow_gripper_collision=True
-            ),
-            MoveToolCenterPointMotion(
+            HeldBaseGripperAction(arm=arm, state=GripperState.CLOSE),
+            self.move_tool(
+                arm,
                 under_the_lid(self.lid_contact_approach, self.lid_approach_orientation),
-                arm,
             ),
-            MoveToolCenterPointMotion(
-                under_the_lid(self.lid_contact, self.lid_push_orientation),
+            self.move_tool(
                 arm,
+                under_the_lid(self.lid_contact, self.lid_push_orientation),
                 allow_gripper_collision=True,
             ),
-            MechanismMotion(lid, arm, position),
-            MoveToolCenterPointMotion(
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+            MechanismAction(part=lid, arm=arm, position=position),
+            self.move_tool(
                 arm,
+                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
                 allow_gripper_collision=True,
             ),
             self.park(context),
         ]
 
-    def let_go(self, context: Context) -> List[PlanNode]:
+    def let_go(self, context: TaskContext) -> List[StatechartNode]:
         """
         :param context: The world and the robot.
         :return: Open the gripper and back away from what it held.
@@ -1243,10 +1276,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         arm = context.robot.left_arm
         gripper = arm.end_effector
         return [
-            MoveGripperMotion(GripperState.OPEN, gripper, allow_gripper_collision=True),
-            MoveToolCenterPointMotion(
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+            HeldBaseGripperAction(arm=arm, state=GripperState.OPEN),
+            self.move_tool(
                 arm,
+                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
                 allow_gripper_collision=True,
             ),
         ]
@@ -1278,7 +1311,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             for move, key in zip(self.moves, self.moved_vessels())
         ]
 
-    def measure(self, context: Context) -> AcceptanceMetrics:
+    def measure(self, context: TaskContext) -> AcceptanceMetrics:
         """
         :param context: The world and the robot after the run.
         :return: The measurements.
@@ -1378,22 +1411,18 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             }
         )
 
-    def require_success(self, context: Context) -> None:
+    def require_success(self, context: TaskContext) -> None:
         """
-        Check every motion of the plan.
+        Check every action of the plan.
 
         :param context: The world and the robot after the run.
-        :raises TaskFailed: When the plan holds no motion or a motion did not succeed.
+        :raises TaskFailed: When the plan holds no action, did not run, or an action did
+            not succeed.
         """
-        motions = [node for node in self.plan.nodes if isinstance(node, MotionNode)]
-        statuses = [motion.status for motion in motions]
-        if not motions or any(
-            status is not LifeCycleValues.SUCCEEDED for status in statuses
-        ):
+        statuses = self.action_statuses()
+        if not self.all_succeeded(statuses):
             raise TaskFailed(
-                WorkflowFailure.MOTIONS.value.format(
-                    statuses=sorted({status.name for status in statuses})
-                )
+                WorkflowFailure.ACTIONS.value.format(statuses=sorted(set(statuses)))
             )
 
     @classmethod
@@ -1408,7 +1437,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             environment=environment,
             robot=RobotSpecification(
                 semantic_annotation_type=PR2,
-                odom_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(
+                odometry_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(
                     x=RACK_STAND.x, y=RACK_STAND.y, yaw=RACK_STAND.heading
                 ),
             ),

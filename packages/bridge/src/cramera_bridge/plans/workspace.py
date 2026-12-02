@@ -15,7 +15,6 @@ from types import ModuleType
 
 from typing_extensions import Dict, List, Set, Type, get_args
 
-import coraplex
 import semantic_digital_twin.robots
 
 # defines the concrete surface annotations the catalog lists
@@ -48,7 +47,9 @@ from cramera_protocol.plan_builder import (
 )
 from krrood.class_diagrams.attribute_introspector import DataclassOnlyIntrospector
 from krrood.utils import recursive_subclasses
+from semantic_digital_twin.adapters.package_resolver import PackageUriResolver
 from semantic_digital_twin.datastructures.definitions import TorsoState
+from semantic_digital_twin.exceptions import PackageResolutionError
 from semantic_digital_twin.robots.robot_part_mixins import HasLeftRightArm
 from semantic_digital_twin.robots.robot_parts import (
     AbstractRobot,
@@ -60,11 +61,27 @@ from semantic_digital_twin.semantic_annotations import mixins
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
 from xacro import XacroException
 
-OBJECT_DIRECTORY = (
-    Path(coraplex.__file__).resolve().parents[2] / "resources" / "objects"
-)
+OBJECT_PACKAGE_URI = "package://iai_objects/objects"
 """
-The object meshes coraplex's own demos and tests place, beside its sources.
+The object meshes coraplex's own demos and tests place: those of iai_maps' iai_objects
+ROS package.
+"""
+
+
+def object_directory() -> Path:
+    """
+    :return: The directory of :data:`OBJECT_PACKAGE_URI`; a relative path that holds
+        nothing where the package is not installed.
+    """
+    try:
+        return Path(PackageUriResolver().resolve(OBJECT_PACKAGE_URI))
+    except PackageResolutionError:
+        return Path(OBJECT_PACKAGE_URI.removeprefix("package://"))
+
+
+OBJECT_DIRECTORY = object_directory()
+"""
+The directory of the object meshes coraplex's own demos and tests place.
 """
 
 # %% classes by name
@@ -116,7 +133,8 @@ class RobotAnnotation:
                 continue
             found.add(candidate)
             pending.extend(
-                attribute.field.type for attribute in introspector.discover(candidate)
+                attribute.field.type
+                for attribute in introspector.discover(owner_cls=candidate)
             )
         return found
 
@@ -421,7 +439,9 @@ class PlanWorkspace:
         }
         meshes = [
             ObjectModel(identifier=path.name, name=path.stem)
-            for path in sorted(self.directory.iterdir())
+            for path in (
+                sorted(self.directory.iterdir()) if self.directory.is_dir() else []
+            )
             if path.is_file() and path.suffix.lower() in mesh_suffixes
         ]
         return meshes + self.libraries.models()

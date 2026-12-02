@@ -579,6 +579,17 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **cramera-bridge follows CRAM 26.11.** The plan builder, the live publisher, export,
+  the demos and the laboratory run on CRAM main again. Graspable objects are
+  `IsGraspable`, joints `ScrewAxisConnection`s, which the URDF export tells apart by
+  their screw axis, and CRAM's calls take keywords. `names.py` maps the action fields
+  CRAM renamed, such as `grasp_candidate` and the cruise velocities, so saved plans
+  still load; a place names its arm, a navigation drives to a pose on the floor. Hand
+  control solves its own inverse kinematics, as CRAM removed its solver. Object meshes
+  come from iai_maps' `iai_objects` package, and GARMI needs a `garmi_description`
+  with fingertip links. The plan builder and the questions plugin find krrood, now a
+  namespace of many distributions, by the module they use. The laboratory runs on
+  coraplex's statechart actions; its workflow's full run does not pass yet.
 - **cramera-bridge follows CRAM 26.10.** A plan runs as one cramph statechart, so
   the bridge follows it through executor extensions instead of plan callbacks:
   `CrameraVisualization` is the world visualization of coraplex's executors, and

@@ -102,7 +102,7 @@ from cramera_protocol.questions import (
 from cramera_bridge.questions.desk import QuestionDesk
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from coraplex.plans.context_extensions import RobotAccess
-from cramph.data_types import LifeCycleValues
+from cramph.data_types import LifeCycleValue
 from cramph.node import StatechartNode
 from giskardpy.motion_statechart.graph_node import MotionStatechartNode
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
@@ -376,7 +376,7 @@ class LivePublisher:
         """
         with self.world_lock:
             self.pacing.plan_started(executor)
-            access = executor.context.get_extension(RobotAccess)
+            access = executor.context.get_extension(extension_type=RobotAccess)
             if access is not None and self.model is not None:
                 if access.robot in self.model.robots:
                     self.select(access.robot)
@@ -429,7 +429,7 @@ class LivePublisher:
             self.constraints.tick(world)
             self.motion_running = any(
                 isinstance(node, MotionStatechartNode)
-                and node.life_cycle_state is LifeCycleValues.RUNNING
+                and node.life_cycle_state is LifeCycleValue.RUNNING
                 for node in chart.nodes
             )
             self.chart_title = self.plan.running_action() or ""

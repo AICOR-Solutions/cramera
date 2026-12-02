@@ -44,7 +44,7 @@ from cramph.node import StatechartNode
 from krrood.entity_query_language.factories import entity, the, variable
 from semantic_digital_twin.reasoning.world_reasoner import WorldReasoner
 from semantic_digital_twin.robots.garmi import Garmi
-from semantic_digital_twin.semantic_annotations.mixins import HasGraspCandidates
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Bowl, Spoon
 from semantic_digital_twin.specifications.connections import (
     Connection6DoFSpecification,
@@ -228,22 +228,6 @@ class ScenePose(Enum):
     """
 
 
-class GarmiDrive(Enum):
-    """
-    How fast GARMI's base moves, in metres and radians per second.
-    """
-
-    TRANSLATION = 0.1
-    """
-    Along the floor.
-    """
-
-    ROTATION = 0.1
-    """
-    About the vertical.
-    """
-
-
 class SamplingSeed(IntEnum):
     """
     The seeds the plan's locations draw from.
@@ -385,7 +369,7 @@ class GarmiApartmentDemo(RobotTaskDemo):
         )
 
     def transport(
-        self, graspable: HasGraspCandidates, context: TaskContext
+        self, graspable: IsGraspable, context: TaskContext
     ) -> TransportAction:
         """
         :param graspable: The object to carry.
@@ -395,10 +379,12 @@ class GarmiApartmentDemo(RobotTaskDemo):
         """
         target = self.targets[graspable.root.name.name]
         return TransportAction.from_graspable_by_closest_grasps(
-            graspable,
-            Pose(position=target.position, reference_frame=context.world.root),
-            context.robot.get_right_arm_if_specified(),
-            context.statechart_context(),
+            graspable=graspable,
+            goal_pose=Pose(
+                position=target.position, reference_frame=context.world.root
+            ),
+            arm=context.robot.get_right_arm_if_specified(),
+            context=context.statechart_context(),
         )
 
     def build_plan(self, context: TaskContext) -> StatechartNode:
@@ -440,16 +426,13 @@ class GarmiApartmentDemo(RobotTaskDemo):
 
 def demo() -> GarmiApartmentDemo:
     """
-    :return: The task in the apartment, GARMI at its start driving at the
-        demonstration's speed.
+    :return: The task in the apartment, GARMI at its start.
     """
     return GarmiApartmentDemo(
         environment=GarmiApartmentEnvironment(),
         robot=RobotSpecification(
             semantic_annotation_type=Garmi,
-            odom_T_robot_start=ScenePose.GARMI_START.value.transform,
-            drive_translation_velocity_limits=GarmiDrive.TRANSLATION.value,
-            drive_rotation_velocity_limits=GarmiDrive.ROTATION.value,
+            odometry_T_robot_start=ScenePose.GARMI_START.value.transform,
         ),
         name=NAME,
         task=TASK,
