@@ -433,10 +433,14 @@ which this repository was mirrored until 22 Oct 2026.
   `cramera-shot --browser firefox` could not stop Ubuntu's snap geckodriver: the
   snap's profile refuses that application's signals, so stopping the driver raised a
   `PermissionError`, and the command exited 1 without writing its `--report`. A driver
-  that refuses to be stopped is now left running and named with its port on standard
-  error, the report is written as soon as the screenshot is taken, and
-  `--driver-port PORT` takes the next screenshot through that driver instead of
-  starting another. A driver that ignores the request to stop is killed (#125).
+  that refuses to be stopped is now left running, its port remembered in
+  `~/.cache/cramera/geckodriver-ports`, and later runs take a free driver from there
+  instead of starting another, forgetting those that are gone. The report is written
+  as soon as the screenshot is taken. `--driver-port PORT` uses the driver listening
+  on that port, after checking through its `/status` that it is a free driver of the
+  asked browser: a geckodriver asked for Chrome, or a port without a WebDriver, now
+  ends in a one-line error instead of an HTTP 500 traceback. A driver that ignores the
+  request to stop is killed (#125).
 - **A perception step's camera view is upright again, and drawn for a real robot's
   camera.** Since CRAM roots a camera at its optical frame, the pose of what it sees
   keeps the image's axes (`world_T_forward_view`: x ahead, y down, z to the left), and

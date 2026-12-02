@@ -28,6 +28,20 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 The bytes every PNG file starts with; the mimic's screenshot is just this.
 """
 
+GECKODRIVER_STATUS = {WebDriverKey.READY: True, WebDriverKey.MESSAGE: ""}
+"""
+What a free geckodriver answers to ``/status``.
+"""
+
+CHROMEDRIVER_STATUS = {
+    WebDriverKey.READY: True,
+    WebDriverKey.MESSAGE: "ChromeDriver ready for new sessions.",
+    WebDriverKey.BUILD: {"version": "131.0.6778.85"},
+}
+"""
+What a free chromedriver answers to ``/status``.
+"""
+
 
 @dataclass
 class MimicWebDriver:
@@ -44,6 +58,13 @@ class MimicWebDriver:
     status: str = "Scene shown"
     """
     The status line the page reports.
+    """
+
+    driver_status: Dict[str, Any] = field(
+        default_factory=lambda: dict(GECKODRIVER_STATUS)
+    )
+    """
+    What the driver answers to ``/status``.
     """
 
     requests: List[str] = field(default_factory=list)
@@ -106,6 +127,8 @@ class MimicWebDriver:
         """
         self.requests.append(f"{method} {path}")
         endpoint = WebDriverEndpoint(MIMIC_SESSION)
+        if path == endpoint.status():
+            return self.driver_status
         if path == endpoint.new_session():
             return {WebDriverKey.SESSION_IDENTIFIER: MIMIC_SESSION}
         if path == endpoint.script():
