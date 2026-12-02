@@ -150,6 +150,11 @@ ACTIONS = (
         ("FaceAtAction",),
     ),
     PinnedClass(
+        "fixate_object",
+        "coraplex.robot_plans.actions.core.pick_up.FixateObjectAction",
+        ("FixateObjectAction",),
+    ),
+    PinnedClass(
         "follow_tool_center_point_path",
         "coraplex.robot_plans.actions.core.robot_body.FollowToolCenterPointPathAction",
         ("FollowToolCenterPointPathAction",),
@@ -366,11 +371,13 @@ DETECTED_EVENT_KINDS = (
     (f"{SEGMIND_EVENTS}.LossOfGraspEvent", DetectedEventKind.GRASP),
     (f"{SEGMIND_EVENTS}.PickUpEvent", DetectedEventKind.PICK_AND_PLACE),
     (f"{SEGMIND_EVENTS}.PlacingEvent", DetectedEventKind.PICK_AND_PLACE),
+    (f"{SEGMIND_EVENTS}.OpeningEvent", DetectedEventKind.OTHER),
 )
 """
 The event classes of segmind by the kind the protocol names them, tried in order; an
 event is of the kind of the first class it is an instance of, else
-:attr:`DetectedEventKind.OTHER`.
+:attr:`DetectedEventKind.OTHER`. A door or drawer standing open or closed has no kind of
+its own in the protocol yet.
 """
 
 ANNOTATIONS = (
@@ -624,6 +631,7 @@ FIELDS = {
         "arrival_threshold",
     ),
     "face_at": ("target",),
+    "fixate_object": ("end_effector",),
     "follow_tool_center_point_path": (
         "position_threshold",
         "orientation_threshold",
@@ -651,18 +659,16 @@ FIELDS = {
         "position_threshold",
         "orientation_threshold",
         "target_pose",
-        "end_effector",
+        "arm",
         "allow_gripper_collision",
     ),
     "move_to_reach": (
         "position_threshold",
         "orientation_threshold",
-        "approach_clearance",
-        "retreat_distance",
         "target_pose_offset_robot",
         "hip_rotation",
         "reference_T_grasp",
-        "end_effector",
+        "arm",
     ),
     "move_torso": ("torso_state",),
     "navigate": ("target_location",),
@@ -692,7 +698,6 @@ FIELDS = {
     "place": (
         "position_threshold",
         "orientation_threshold",
-        "grasp_detection_threshold",
         "placing_linear_velocity",
         "transport_linear_velocity",
         "release_opening_velocity",
@@ -701,7 +706,7 @@ FIELDS = {
         "retreat_distance",
         "object_designator",
         "target_location",
-        "grasp_release_threshold",
+        "arm",
     ),
     "reach": (
         "position_threshold",
@@ -772,10 +777,50 @@ FIELDS = {
 }
 """
 The identifier of every field of each pinned action, by the action's identifier: the
-field names when the action was pinned.
+field names when the action was pinned. A field CRAM dropped is dropped here too, such
+as the end effector of the manipulator motions, which take an arm instead.
 """
 
-FIELD_RENAMES: Dict[str, Dict[str, str]] = {"detect": {"region": "detection_box"}}
+GRASP_FIELD_RENAMES = {
+    "pre_approach_linear_velocity": "pre_approach_cruise_linear_velocity",
+    "final_approach_linear_velocity": "final_approach_cruise_linear_velocity",
+    "grasp": "grasp_candidate",
+}
+"""
+The fields every action reaching for a grasp renamed.
+"""
+
+CLOSING_FIELD_RENAMES = {
+    **GRASP_FIELD_RENAMES,
+    "grasp_closing_velocity": "max_grasp_closing_velocity",
+    "lift_linear_velocity": "lift_cruise_linear_velocity",
+    "grasp_stall_minimum_time": "finger_stall_minimum_time",
+    "tolerate_grasp_stall": "tolerate_finger_stall",
+}
+"""
+The fields every action closing the gripper on a grasp renamed.
+"""
+
+FIELD_RENAMES: Dict[str, Dict[str, str]] = {
+    "detect": {"region": "detection_box"},
+    "face_at": {"target": "look_target"},
+    "grasping": CLOSING_FIELD_RENAMES,
+    "look_at": {"target": "look_target"},
+    "move_manipulator": {"target_pose": "goal_pose"},
+    "navigate": {"target_location": "planar_goal_pose"},
+    "path_planning_navigate": {"target": "planar_goal_pose"},
+    "pick_up": CLOSING_FIELD_RENAMES,
+    "place": {
+        "placing_linear_velocity": "placing_cruise_linear_velocity",
+        "transport_linear_velocity": "transport_cruise_linear_velocity",
+        "release_opening_velocity": "max_release_opening_velocity",
+        "retract_linear_velocity": "retract_cruise_linear_velocity",
+        "object_designator": "graspable",
+        "target_location": "goal_pose",
+    },
+    "reach": GRASP_FIELD_RENAMES,
+    "wiping": {"final_waypoint_success_tolerance": "final_waypoint_threshold"},
+}
 """
 The field each identifier stands for where CRAM renamed the field since the action was
 pinned, by the action's identifier and the field's identifier.
