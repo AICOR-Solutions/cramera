@@ -40,6 +40,10 @@ def test_an_unexpected_error_in_a_route_is_answered_as_a_server_error():
 
 
 def failing_answerer() -> RequestAnswerer:
+    """
+    :return: An answerer whose GET and POST routes at ``/failing`` raise a ``TypeError``.
+    """
+
     def failing(_):
         raise TypeError("a fault in a plugin")
 
