@@ -215,7 +215,8 @@ class ContainerInterior:
 @dataclass(frozen=True)
 class ContainedObject:
     """
-    An object as it stands in a container's frame, keeping its own orientation.
+    An object as it stands in a container's frame, keeping its own orientation or turned
+    about the container's z-axis.
     """
 
     body: Body
@@ -228,11 +229,22 @@ class ContainedObject:
     The container.
     """
 
+    turn: float = 0.0
+    """
+    How far, in radians, the object is turned about the container's z-axis from how it
+    stands now.
+    """
+
     def container_T_body(self) -> np.ndarray:
         """
-        :return: Where the object stands in the container's frame now.
+        :return: Where the object stands in the container's frame now, turned by
+            :attr:`turn` about its own origin.
         """
-        return self.body._world.compute_forward_kinematics_np(self.container, self.body)
+        container_T_body = self.body._world.compute_forward_kinematics_np(
+            self.container, self.body
+        )
+        container_T_body[:3, :3] = turn_about_z(self.turn) @ container_T_body[:3, :3]
+        return container_T_body
 
     def corners(self) -> np.ndarray:
         """
@@ -368,3 +380,12 @@ def distance_on_floor(first: np.ndarray, second: np.ndarray) -> float:
     :return: How far apart two points lie, seen from above.
     """
     return math.dist(first[:2], second[:2])
+
+
+def turn_about_z(angle: float) -> np.ndarray:
+    """
+    :param angle: An angle in radians.
+    :return: The rotation by the angle about the z-axis.
+    """
+    cosine, sine = math.cos(angle), math.sin(angle)
+    return np.array([[cosine, -sine, 0.0], [sine, cosine, 0.0], [0.0, 0.0, 1.0]])

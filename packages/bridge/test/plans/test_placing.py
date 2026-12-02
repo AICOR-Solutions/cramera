@@ -12,11 +12,14 @@ import math
 import os
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from coraplex.perception import WorldPerception
+from coraplex.plans.expected_positions import BodiesWhereExpected
+from coraplex.robot_plans.actions.core.misc import DetectAction
 from cramera_bridge.exceptions import NotAContainer, UnknownZone
-from cramera_bridge.plans.containers import ContainerInterior
+from cramera_bridge.plans.containers import ContainerInterior, turn_about_z
 from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera.locations import DataLocations
 
@@ -30,10 +33,16 @@ from cramera_bridge.plans.demo import (
 )
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
-from cramera_bridge.plans.placing import ObjectExtent, PlacingTargets
+from cramera_bridge.plans.placing import (
+    ObjectExtent,
+    PlacingTargets,
+    lowest_lift_outside,
+    turn_between,
+)
 from cramera_bridge.plans.reaching import RobotReachMeasure
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
+from cramera_bridge.plans.step_run import AttemptProgress, ScheduledStep, StepRun
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.plans.world import PlannedObjects
 from cramera_protocol.detection import DetectionRegion, RegionKind
@@ -57,6 +66,7 @@ from cramera_protocol.validation import (
     StepVerdict,
     ValidationOrder,
 )
+from semantic_digital_twin.robots.robotiq_85_gripper import Robotiq85Gripper
 from semantic_digital_twin.robots.tracy import Tracy
 
 from ..dataset.bundles import DATASET
@@ -484,10 +494,154 @@ def test_a_gripper_closes_on_the_rail_of_a_tote_whose_rail_is_on_its_walls_link(
     assert grasp.width_along_closing_axis == pytest.approx(0.02)
 
 
+STICK_MODEL = "container_library/objects/stick/model.urdf"
+"""
+A stick of 24 x 3 x 3 cm lying along its x-axis: longer than the tote is wide.
+"""
+
+
+def test_a_stick_longer_than_the_tote_is_wide_goes_in_turned_along_its_length(
+    kitting,
+):
+    stick = PlannedObject(
+        identifier="stick",
+        model=STICK_MODEL,
+        pose=Pose(0.7, 0.2, TABLE_TOP, 0, 0, 0, 1),
+    )
+    plan = replace(kitting, objects=[*kitting.objects, stick])
+    planned = grounding(plan, [CENTRE])
+    context = planned.copied_context
+    placing = PlacingTargets(
+        world=context.world,
+        robot=context.robot,
+        site=RobotSite.of_demo(DemoDocument(plan=plan, zones=[CENTRE])),
+        bodies=planned.copied_bodies,
+        object_identifier="stick",
+    )
+
+    released = placing.into("tote").to_np()
+
+    # turned a quarter about z: the stick's x-axis runs along the tote's y-axis
+    assert abs(released[1, 0]) == pytest.approx(1.0, abs=1e-6)
+    assert 0.7 - 0.09 < released[0, 3] < 0.7 + 0.09
+    assert abs(released[1, 3] + 0.15) + 0.12 < 0.15
+
+
+def test_an_object_that_fits_as_it_is_held_keeps_its_heading_in_the_tote(kitting):
+    planned = grounding(kitting, [CENTRE])
+    context = planned.copied_context
+    placing = PlacingTargets(
+        world=context.world,
+        robot=context.robot,
+        site=RobotSite.of_demo(DemoDocument(plan=kitting, zones=[CENTRE])),
+        bodies=planned.copied_bodies,
+        object_identifier="red_cube",
+    )
+
+    released = placing.into("tote").to_np()
+
+    np.testing.assert_allclose(
+        released[:3, :3],
+        planned.copied_bodies["red_cube"].global_pose.to_np()[:3, :3],
+        atol=1e-6,
+    )
+
+
+TRAY_MODEL = "container_library/objects/open_tray/model.urdf"
+"""
+An open tray of 24 x 24 x 5 cm whose floor, 1 cm thick, is a link of its own.
+"""
+
+TRAY_FLOOR = 0.01
+"""
+The height of the top of the tray's floor above its bottom, in metres.
+"""
+
+
+def released_into_the_tray(kitting: PlanDocument) -> float:
+    """
+    :return: How high above the tray's floor the red cube's underside is let go, held
+        by the arm that picked it up.
+    """
+    tray = PlannedObject(
+        identifier="tray", model=TRAY_MODEL, pose=Pose(0.75, 0.15, TABLE_TOP, 0, 0, 0, 1)
+    )
+    plan = replace(kitting, objects=[*kitting.objects, tray])
+    planned = grounding(plan, [CENTRE])
+    planned.ground(plan.performing_robot().steps[:2])
+    context = planned.copied_context
+    released = PlacingTargets(
+        world=context.world,
+        robot=context.robot,
+        site=RobotSite.of_demo(DemoDocument(plan=plan, zones=[CENTRE])),
+        bodies=planned.copied_bodies,
+        object_identifier="red_cube",
+    ).into("tray")
+    return float(released.to_np()[2, 3]) - CUBE_SIZE / 2 - TABLE_TOP - TRAY_FLOOR
+
+
+def test_a_cube_is_let_go_clear_above_a_floor_its_fingertips_may_not_touch(kitting):
+    assert released_into_the_tray(kitting) >= PlacingTargets.clearance + RELEASE
+
+
+def test_fingertips_that_may_touch_the_floor_set_a_cube_down_onto_it(
+    kitting, monkeypatch
+):
+    monkeypatch.setattr(Robotiq85Gripper, "fingertips_may_touch_the_support", True)
+
+    assert released_into_the_tray(kitting) == pytest.approx(
+        PlacingTargets.support_release_height, abs=5e-4
+    )
+
+
+def test_the_lowest_lift_clear_of_every_range_lies_on_the_grid():
+    assert lowest_lift_outside([], 0.005) == 0.0
+    assert lowest_lift_outside([(-0.1, 0.012), (0.014, 0.03)], 0.005) == (
+        pytest.approx(0.03)
+    )
+    assert lowest_lift_outside([(-0.1, 0.012), (0.02, 0.03)], 0.005) == (
+        pytest.approx(0.015)
+    )
+
+
+def test_a_quarter_turn_is_read_back_as_a_quarter_turn():
+    assert turn_between(np.eye(3), turn_about_z(math.pi / 2)) == pytest.approx(
+        math.pi / 2
+    )
+    assert turn_between(turn_about_z(0.3), turn_about_z(-0.2)) == pytest.approx(-0.5)
+
+
 def test_a_step_expects_the_tote_it_puts_a_cube_into_where_it_was_grounded(kitting):
     steps = grounded(kitting, [CENTRE])
 
     assert list(steps[2].expected_positions) == ["tote"]
+
+
+def test_a_step_putting_a_cube_into_the_tote_checks_the_tote_without_detecting_it(
+    kitting,
+):
+    """
+    The twin's belief places the tote: a perception that finds cubes need not know
+    totes, so neither the step nor a retry of it detects the tote again, while the
+    check that it lies where the plan was grounded with it stays.
+    """
+    planning = grounding(kitting, [CENTRE])
+    steps = planning.ground(kitting.performing_robot().steps[:3])
+    run = StepRun(
+        context=planning.copied_context,
+        bodies=planning.copied_bodies,
+        actions=planning.actions,
+        steps=[ScheduledStep.from_grounded_step(step) for step in steps],
+    )
+    into = run.steps[2]
+
+    progress = AttemptProgress(run_log=run.run_log, attempts=run.attempts)
+    node = run.checked_step_node(into, run.action_node(into, progress))
+
+    assert not run.is_detected_again("tote")
+    assert run.is_detected_again("blue_cube")
+    assert [type(child) for child in node.nodes][:1] == [BodiesWhereExpected]
+    assert not any(isinstance(child, DetectAction) for child in node.nodes)
 
 
 def test_a_cube_put_into_an_object_that_holds_nothing_fails_its_step(kitting):

@@ -45,7 +45,7 @@ from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.performing import PlanPerformance, TaskContext
 from cramera_bridge.plans.actions import DiscoveredActions
 from cramera_bridge.plans.arms import Arms, RobotArms
-from cramera_bridge.plans.containers import SettleIntoContainer
+from cramera_bridge.plans.containers import ContainerInterior, SettleIntoContainer
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding, failure_text
 from cramera_bridge.plans.perception_reports import object_name
 from cramera_bridge.plans.regions import RegionBoxes
@@ -882,6 +882,7 @@ class StepRun:
                     self.grounded_region(self.bodies[identifier], position),
                 )
                 for identifier, position in scheduled.expected_positions.items()
+                if self.is_detected_again(identifier)
             ]
             if self.context.robot.get_torso_if_specified() is None
             else []
@@ -895,6 +896,16 @@ class StepRun:
                 action,
             ]
         )
+
+    def is_detected_again(self, identifier: str) -> bool:
+        """
+        :param identifier: An object a step expects in place.
+        :return: Whether the step detects it again before it acts: every object but a
+            container, which the twin's belief places, as perception that finds parts
+            on a table need not know containers; the check that it still lies where
+            the plan was grounded with it stays.
+        """
+        return not ContainerInterior(self.bodies[identifier]).holds_things()
 
     def tolerance(self, scheduled: ScheduledStep) -> float:
         """
@@ -1300,9 +1311,9 @@ class StepRun:
         :return: Why preparing the attempt failed, or None when it is ready.
         """
         steps = [scheduled.step for scheduled in self.steps[position:]]
-        if (
-            alternative is Alternative.REDETECTION
-            and self.steps[position].expected_positions
+        if alternative is Alternative.REDETECTION and any(
+            self.is_detected_again(identifier)
+            for identifier in self.steps[position].expected_positions
         ):
             detection = self.redetection(self.steps[position])
             failure = self.perform_plan(detection, performance, extensions())
@@ -1311,6 +1322,7 @@ class StepRun:
                 lost = ", ".join(
                     f"the {object_name(self.target_of(name))}"
                     for name in self.steps[position].expected_positions
+                    if self.is_detected_again(name)
                 )
                 return FailedAttempt(
                     reason=f"{lost} was not detected on the table again: "
@@ -1363,12 +1375,14 @@ class StepRun:
         """
         :param scheduled: A step.
         :return: The detection, on the robot's table, of each object the step expects in
-            place, by its kind and the color it shows.
+            place and detects again, see :meth:`is_detected_again`, by its kind and the
+            color it shows.
         """
         table = RegionBoxes(self.context.robot, site=self.site).box(DetectionRegion())
         return StepSequence(
             nodes=[
                 self.detection(self.bodies[identifier], table)
                 for identifier in scheduled.expected_positions
+                if self.is_detected_again(identifier)
             ]
         )

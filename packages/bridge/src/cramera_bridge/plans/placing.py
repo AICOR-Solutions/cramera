@@ -25,16 +25,19 @@ from cramera_bridge.exceptions import (
     UnknownSupportingObject,
     UnknownZone,
 )
+from cramera_bridge.geometry import NumericPose
 from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.containers import (
     ContainedObject,
     ContainerInterior,
     distance_on_floor,
+    turn_about_z,
 )
 from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
+from cramera_bridge.plans.world import PlannedObjects
 from cramera_protocol.geometry import FloorRectangle
 from cramera_protocol.geometry import Pose as PlannedPose
 from cramera_protocol.geometry import Vector3
@@ -45,7 +48,9 @@ from semantic_digital_twin.collision_checking.collision_rules import (
     AvoidCollisionRule,
 )
 from semantic_digital_twin.datastructures.definitions import GripperState
+from semantic_digital_twin.robots.robot_part_mixins import HasFingers
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm, EndEffector
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection
 from semantic_digital_twin.world_description.geometry import AxisAlignedBox
@@ -210,12 +215,55 @@ class GripperPart:
             np.array([box.max_x, box.max_y, box.max_z], dtype=float),
         )
 
+    def turned(self, angle: float, about: np.ndarray) -> GripperPart:
+        """
+        :param angle: How far, in radians, the gripper turns about the vertical.
+        :param about: The point it turns about.
+        :return: The part with the gripper turned so: the box around its box turned.
+        """
+        if angle == 0.0:
+            return self
+        corners = np.array(
+            [
+                [x, y, z]
+                for x in (self.low[0], self.high[0])
+                for y in (self.low[1], self.high[1])
+                for z in (self.low[2], self.high[2])
+            ]
+        )
+        turned = (corners - about) @ turn_about_z(angle).T + about
+        return GripperPart(
+            body=self.body, low=turned.min(axis=0), high=turned.max(axis=0)
+        )
+
     def shifted(self, shift: np.ndarray) -> GripperPart:
         """
         :param shift: How far the gripper moves.
         :return: The part with the gripper moved that far.
         """
         return GripperPart(body=self.body, low=self.low + shift, high=self.high + shift)
+
+    def lifts_into(
+        self, box: AxisAlignedBox, distance: float
+    ) -> Optional[Tuple[float, float]]:
+        """
+        :param box: The box around another object, in the world's root frame.
+        :param distance: How far the part has to keep from the object.
+        :return: The heights, from the lowest to the highest, the part may be lifted by
+            from where it stands and come closer to the box than that distance, both
+            excluded, see :meth:`reaches_into`; None where no lift brings it that close,
+            as the box lies beside it seen from above.
+        """
+        other_low, other_high = self.corners(box)
+        if not (
+            np.all(self.low[:2] - distance < other_high[:2])
+            and np.all(self.high[:2] + distance > other_low[:2])
+        ):
+            return None
+        return (
+            float(other_low[2] - distance - self.high[2]),
+            float(other_high[2] + distance - self.low[2]),
+        )
 
     def reaches_into(self, box: AxisAlignedBox, distance: float) -> bool:
         """
@@ -311,6 +359,14 @@ class PlacingTargets:
     goal; it drops that far.
     """
 
+    support_release_height: float = 0.004
+    """
+    How far, in metres, above the floor of a container an object set down onto it is
+    let go where the fingertips may touch the floor: within the 5 mm the robot's
+    description counts an object that far above a surface as resting on it, so the
+    fingertips keep their allowance while they let go of it.
+    """
+
     maximum_drop: float = 0.3
     """
     How far, in metres, an object put into a container may fall at most onto the
@@ -322,6 +378,14 @@ class PlacingTargets:
     """
     How far apart, in metres, the spots of a container's floor an object is tried at
     lie, and the heights above them it is tried to be let go at.
+    """
+
+    container_turns: Tuple[float, ...] = (0.0, math.pi / 2, -math.pi / 2)
+    """
+    How far, in radians, an object put into a container is tried turned about the
+    container's z-axis from how it is held, in this order: as it is held first, so an
+    object that fits keeps its heading, then a quarter turn either way, so a long
+    object held across the container fits along it.
     """
 
     def pose(self, destination: Destination) -> Pose:
@@ -410,33 +474,67 @@ class PlacingTargets:
     def into(self, identifier: str) -> Optional[Pose]:
         """
         :param identifier: The identity of a container object of the plan.
-        :return: Where the object is let go above the container: over the free spot of
-            its floor nearest the robot whose height to let go at, see
-            :meth:`released_into`, is within reach; None when the plan holds no such
-            object, it holds nothing, or no spot is free and within reach.
+        :return: Where the object is let go above the container, over a free spot of
+            its floor whose height to let go at, see :meth:`released_into`, is within
+            reach: in the first of :attr:`container_turns` it fits in any such spot, the
+            spot nearest the robot; where the fingertips of the hand holding the object
+            may touch the container's floor, the spot it is let go of lowest at, the
+            nearest of those. None when the plan holds no such object, it holds
+            nothing, or no spot is free and within reach.
         """
         if identifier not in self.bodies:
             return None
         container = self.bodies[identifier]
         if not ContainerInterior(container).holds_things():
             return None
-        reach = ArmReaches(self.robot)
-        for spot in self.container_spots(container):
-            released = self.released_into(spot, container)
-            if released is not None and reach.reaches(*released.to_np()[:3, 3]):
-                return released
-        return None
+        return next(
+            (
+                released
+                for turn in self.container_turns
+                for released in [self.released_into_turned(container, turn)]
+                if released is not None
+            ),
+            None,
+        )
 
-    def container_spots(self, container: Body) -> List[np.ndarray]:
+    def released_into_turned(self, container: Body, turn: float) -> Optional[Pose]:
         """
         :param container: A container object.
-        :return: Where the object rests on the container's floor, in its current
-            orientation, at each point of a grid over the container whose footprint the
-            floor carries, which keeps :attr:`clearance` from the container's walls
-            and from every other object; nearest the robot first.
+        :param turn: How far, in radians, the object is turned about the container's
+            z-axis from how it is held now.
+        :return: Where the object turned so is let go, see :meth:`into`; None where it
+            fits no free spot within reach.
+        """
+        reach = ArmReaches(self.robot)
+        released = (
+            self.released_into(spot, container)
+            for spot in self.container_spots(container, turn)
+        )
+        reachable = (
+            pose
+            for pose in released
+            if pose is not None and reach.reaches(*pose.to_np()[:3, 3])
+        )
+        if not self.fingertips_may_touch_the_floor:
+            return next(reachable, None)
+        # sorted is stable: among spots let go of at the same height, the nearest first
+        return next(
+            iter(sorted(reachable, key=lambda pose: round(float(pose.to_np()[2, 3]), 3))),
+            None,
+        )
+
+    def container_spots(self, container: Body, turn: float = 0.0) -> List[np.ndarray]:
+        """
+        :param container: A container object.
+        :param turn: How far, in radians, the object is turned about the container's
+            z-axis from its current orientation.
+        :return: Where the object rests on the container's floor, turned so, at each
+            point of a grid over the container whose footprint the floor carries, which
+            keeps :attr:`clearance` from the container's walls and from every other
+            object; nearest the robot first.
         """
         interior = ContainerInterior(container)
-        held = ContainedObject(body=self.body, container=container)
+        held = ContainedObject(body=self.body, container=container, turn=turn)
         world_T_container = container.global_pose.to_np()
         container_R_body = held.container_T_body()[:3, :3]
         spots = []
@@ -444,7 +542,8 @@ class PlacingTargets:
         for x, y in interior.candidate_points(
             self.container_grid, low, high, self.clearance
         ):
-            if not interior.is_clear(*held.footprint(x, y), self.clearance):
+            footprint = held.footprint(x, y)
+            if not interior.is_clear(*footprint, self.clearance):
                 continue
             height = held.resting_height(x, y)
             if height is None:
@@ -453,7 +552,7 @@ class PlacingTargets:
             container_T_spot[:3, :3] = container_R_body
             container_T_spot[:3, 3] = [x, y, height]
             world_T_spot = world_T_container @ container_T_spot
-            if self.lies_on_another_object(world_T_spot[:3, 3], container):
+            if self.covers_another_object(footprint, world_T_container, container):
                 continue
             spots.append(world_T_spot)
         robot = self.robot.root.global_pose.to_np()[:3, 3]
@@ -465,25 +564,37 @@ class PlacingTargets:
             ),
         )
 
-    def lies_on_another_object(self, position: np.ndarray, container: Body) -> bool:
+    def covers_another_object(
+        self,
+        footprint: Tuple[np.ndarray, np.ndarray],
+        world_T_container: np.ndarray,
+        container: Body,
+    ) -> bool:
         """
-        :param position: Where the object's origin stands, in world coordinates.
+        :param footprint: The lowest and highest corner of the object's footprint, x and
+            y in the container's frame.
+        :param world_T_container: Where the container stands.
         :param container: The container it is put into.
         :return: Whether the object there comes closer than :attr:`clearance` to an
             object of the plan other than the container, seen from above.
         """
-        reach = ObjectExtent(self.body).half_width() + self.clearance
-        for other, box in self.other_boxes:
-            if other is container:
-                continue
-            if (
-                position[0] + reach > box.min_x
-                and position[0] - reach < box.max_x
-                and position[1] + reach > box.min_y
-                and position[1] - reach < box.max_y
-            ):
-                return True
-        return False
+        low, high = footprint
+        corners = np.array(
+            [[x, y, 0.0, 1.0] for x in (low[0], high[0]) for y in (low[1], high[1])]
+        )
+        in_world = (corners @ world_T_container.T)[:, :2]
+        low, high = (
+            in_world.min(axis=0) - self.clearance,
+            in_world.max(axis=0) + self.clearance,
+        )
+        return any(
+            low[0] < box.max_x
+            and high[0] > box.min_x
+            and low[1] < box.max_y
+            and high[1] > box.min_y
+            for other, box in self.other_boxes
+            if other is not container
+        )
 
     def released_into(self, spot: np.ndarray, container: Body) -> Optional[Pose]:
         """
@@ -491,44 +602,126 @@ class PlacingTargets:
             :meth:`container_spots`.
         :param container: The container.
         :return: The object's pose straight above the spot, :attr:`release_height`
-            above the lowest height at which the gripper holding it, opened there to
-            let go, keeps from the container and from every other object the distance
-            the robot's collision avoidance keeps it at; None when that height lies
-            more than :attr:`maximum_drop` above the spot.
+            above the lowest height, on a grid of :attr:`container_grid`, at which the
+            gripper holding it, opened there to let go, keeps from the container and from
+            every other object the distance the robot's collision avoidance keeps it at;
+            None when that height lies more than :attr:`maximum_drop` above the spot.
+            Where the gripper's fingertips may touch what the object rests on, see
+            :attr:`fingertips_may_touch_the_floor`, they may reach the bodies the
+            object, let go there, rests on flat, such as the container's floor, and the
+            object held may be set down onto them, while the walls stay obstacles of
+            the gripper and its fingertips.
         """
         position = spot[:3, 3]
-        shift = position - self.body.global_pose.to_np()[:3, 3]
+        world_T_body = self.body.global_pose.to_np()
+        shift = position - world_T_body[:3, 3]
+        turn = turn_between(world_T_body[:3, :3], spot[:3, :3])
+        orientation = np.array(NumericPose.of_matrix(spot).quaternion)
         obstacles = [
-            (box, container)
-            for box in ObjectBodies(container).boxes_in_frame(self.world.root)
-        ] + [(box, other) for other, box in self.other_boxes if other is not container]
-        clearances: Dict[Tuple[int, int], float] = {}
-
-        def keeps_clear(
-            part: GripperPart, box: AxisAlignedBox, owner: Body, lift: float
-        ) -> bool:
-            key = (id(part.body), id(owner))
-            if key not in clearances:
-                clearances[key] = self.gripper_clearance(part.body, owner)
-            return not part.shifted(shift + [0.0, 0.0, lift]).reaches_into(
-                box, clearances[key]
+            (box, body)
+            for body in ObjectBodies(container).with_collision()
+            for box in body.collision.as_bounding_box_collection_in_frame(
+                self.world.root
             )
+        ] + [(box, other) for other, box in self.other_boxes if other is not container]
+        touchable = self.touchable_supports(
+            container,
+            Pose.from_xyz_quaternion(
+                *(position + [0.0, 0.0, self.support_release_height]),
+                *orientation[:4],
+                reference_frame=self.world.root,
+            ),
+        )
+        # set down onto the floor, the object itself may touch it; the spot keeps it
+        # clear of the walls
+        setting_down = (
+            set(ObjectBodies(self.body).own()) if touchable else set()
+        )
+        forbidden = [
+            interval
+            for part in self.opened_gripper
+            if part.body not in setting_down
+            for box, owner in obstacles
+            if not (part.body in self.fingertips and owner in touchable)
+            for interval in [
+                part.turned(turn, world_T_body[:3, 3])
+                .shifted(shift)
+                .lifts_into(box, self.gripper_clearance(part.body, owner))
+            ]
+            if interval is not None
+        ]
+        lift = lowest_lift_outside(forbidden, self.container_grid)
+        if lift > self.maximum_drop + self.container_grid / 2:
+            return None
+        release_height = (
+            self.support_release_height
+            if lift == 0.0 and touchable
+            else self.release_height
+        )
+        return Pose.from_xyz_quaternion(
+            *(position + [0.0, 0.0, lift + release_height]),
+            *orientation[:4],
+            reference_frame=self.world.root,
+        )
 
-        for lift in np.arange(
-            0.0, self.maximum_drop + self.container_grid / 2, self.container_grid
-        ):
-            if all(
-                keeps_clear(part, box, owner, lift)
-                for part in self.opened_gripper
-                for box, owner in obstacles
-            ):
-                orientation = self.body.global_pose.orientation.to_np()
-                return Pose.from_xyz_quaternion(
-                    *(position + [0.0, 0.0, lift + self.release_height]),
-                    *orientation[:4],
-                    reference_frame=self.world.root,
-                )
-        return None
+    def touchable_supports(self, container: Body, released: Pose) -> List[Body]:
+        """
+        :param container: The container the object is let go into.
+        :param released: Where the object is let go, resting on the container's floor.
+        :return: The bodies of the container the object rests on flat there, such as its
+            floor, which the fingertips of the gripper holding it may touch while they
+            let go of it; none where they may not, see
+            :attr:`fingertips_may_touch_the_floor`. Read at the first spot of the
+            container and kept, as its floor is the same at every spot.
+        """
+        if not self.fingertips_may_touch_the_floor:
+            return []
+        if container not in self.flat_floors:
+            graspable = PlannedObjects.object_annotation(body=self.body)
+            own = ObjectBodies(container).own()
+            self.flat_floors[container] = (
+                [
+                    body
+                    for body in graspable.find_flat_supporting_bodies(root_pose=released)
+                    if body in own
+                ]
+                if isinstance(graspable, IsGraspable)
+                else []
+            )
+        return self.flat_floors[container]
+
+    @cached_property
+    def flat_floors(self) -> Dict[Body, List[Body]]:
+        """
+        The bodies of each container read by :meth:`touchable_supports`, by container.
+        """
+        return {}
+
+    @cached_property
+    def fingertips(self) -> List[Body]:
+        """
+        The fingertips of the gripper holding the object; none when no gripper holds
+        it or it has no fingers.
+        """
+        end_effector = self.holding_end_effector
+        if not isinstance(end_effector, HasFingers):
+            return []
+        return end_effector.fingertips_with_collision
+
+    @cached_property
+    def fingertips_may_touch_the_floor(self) -> bool:
+        """
+        Whether the fingertips of the gripper holding the object may touch what the
+        object rests on while they set it down and let go of it, as the robot's
+        description allows, see
+        :attr:`~semantic_digital_twin.robots.robot_part_mixins.HasFingers.fingertips_may_touch_the_support`.
+        """
+        end_effector = self.holding_end_effector
+        return (
+            isinstance(end_effector, HasFingers)
+            and end_effector.fingertips_may_touch_the_support
+            and bool(self.fingertips)
+        )
 
     def in_zone(self, identifier: str) -> Optional[Pose]:
         """
@@ -638,15 +831,28 @@ class PlacingTargets:
         return [(other, ObjectExtent(other).world_box()) for other in self.others()]
 
     @cached_property
+    def holding_end_effector(self) -> Optional[EndEffector]:
+        """
+        The gripper holding the object; None when none holds it.
+        """
+        return next(
+            (
+                arm.end_effector
+                for arm in self.robot.all_arms
+                if self.body in arm.end_effector.held_bodies
+            ),
+            None,
+        )
+
+    @cached_property
     def opened_gripper(self) -> List[GripperPart]:
         """
         The gripper holding the object, opened to let go of it where it is now; none
         when no gripper holds it.
         """
-        for arm in self.robot.all_arms:
-            if self.body in arm.end_effector.held_bodies:
-                return OpenedGripper(self.world, arm.end_effector).parts()
-        return []
+        if self.holding_end_effector is None:
+            return []
+        return OpenedGripper(self.world, self.holding_end_effector).parts()
 
     def gripper_clearance(self, part: Body, other: Body) -> float:
         """
@@ -692,3 +898,32 @@ class PlacingTargets:
             *orientation[:4],
             reference_frame=self.world.root,
         )
+
+
+def lowest_lift_outside(
+    forbidden: List[Tuple[float, float]], grid: float
+) -> float:
+    """
+    :param forbidden: Ranges of heights, each excluding its ends.
+    :param grid: How far apart the heights tried lie.
+    :return: The lowest height of a grid of that spacing from zero up that lies in
+        none of the ranges.
+    """
+    candidates = sorted(
+        {0.0, *(math.ceil(high / grid - 1e-9) * grid for _, high in forbidden if high > 0)}
+    )
+    return next(
+        lift
+        for lift in candidates
+        if not any(low < lift < high for low, high in forbidden)
+    )
+
+
+def turn_between(before: np.ndarray, after: np.ndarray) -> float:
+    """
+    :param before: A rotation.
+    :param after: The rotation turned about the z-axis from it.
+    :return: How far, in radians, `after` is turned about the z-axis from `before`.
+    """
+    relative = after @ before.T
+    return float(math.atan2(relative[1, 0], relative[0, 0]))
