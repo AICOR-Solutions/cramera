@@ -46,6 +46,13 @@ is held at its top, and friction lets it slip a little in the fingers while carr
 """
 
 
+GRASP_LINE_POINTS = 10
+"""
+How many points of the line from a gripper's grasp point down to its fingertips'
+lowest point are tried for lying inside an object held.
+"""
+
+
 @dataclass(frozen=True)
 class HeldObjects:
     """
@@ -80,26 +87,54 @@ class HeldObjects:
         :return: The free graspable objects it holds by friction: none while it stands
             open, else those whose bounding box, around every body of the object, see
             :class:`ObjectBodies`, its grasp point lies inside of, or within
-            :data:`GRASP_MARGIN` of.
+            :data:`GRASP_MARGIN` of, or another point of its :meth:`grasp_line` lies
+            inside of.
         """
         if self.stands_open(end_effector):
             return []
-        root_P_grasp = self.grasp_point(end_effector)
+        grasp_line = self.grasp_line(end_effector)
         held = []
         for body in self.free_graspable_bodies():
             body_T_root = np.linalg.inv(
                 self.world.compute_forward_kinematics_np(self.world.root, body)
             )
-            x, y, z = (body_T_root @ np.append(root_P_grasp, 1.0))[:3]
-            box = (
-                ObjectBodies(body)
-                .boxes_in_frame(body)
-                .bounding_box()
-                .bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN)
-            )
-            if box.contains(Point3(x, y, z, reference_frame=body)):
+            box = ObjectBodies(body).boxes_in_frame(body).bounding_box()
+            near = box.bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN)
+            grasp, *below = [
+                Point3(
+                    *(body_T_root @ np.append(root_P_point, 1.0))[:3],
+                    reference_frame=body,
+                )
+                for root_P_point in grasp_line
+            ]
+            if near.contains(grasp) or any(box.contains(point) for point in below):
                 held.append(body)
         return held
+
+    def grasp_line(self, end_effector: EndEffector) -> List[np.ndarray]:
+        """
+        :param end_effector: A gripper of a robot of the world.
+        :return: Points, relative to the world's root, from its :meth:`grasp_point`
+            straight down to the lowest point of its fingertips' collision, where a
+            low object such as a nut is held at the very tips of long fingers.
+        """
+        root_P_grasp = self.grasp_point(end_effector)
+        if not isinstance(end_effector, HasFingers):
+            return [root_P_grasp]
+        lowest = min(
+            float(
+                tip.collision.as_bounding_box_collection_in_frame(self.world.root)
+                .bounding_box()
+                .min_z
+            )
+            for tip in end_effector.fingertips_with_collision
+        )
+        return [
+            np.array([root_P_grasp[0], root_P_grasp[1], z])
+            for z in np.linspace(
+                root_P_grasp[2], min(lowest, root_P_grasp[2]), GRASP_LINE_POINTS
+            )
+        ]
 
     def grasp_point(self, end_effector: EndEffector) -> np.ndarray:
         """

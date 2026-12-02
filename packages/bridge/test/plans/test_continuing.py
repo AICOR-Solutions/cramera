@@ -16,13 +16,14 @@ from coraplex.perception import WorldPerception
 from coraplex.querying.predicates import GripperHolds
 from cramera_bridge.execution import PlanExecution
 from cramera_bridge.geometry import NumericPose
-from cramera_bridge.holding import HeldObjects
+from cramera_bridge.holding import GRASP_MARGIN, HeldObjects
 from cramera_bridge.plans.demo import PlannedTaskDemo
 from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.robots import RobotRoster
 from cramera_protocol.geometry import Pose
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from cramera_protocol.live_messages import RobotInstance
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlanStep
 from cramera_protocol.robot_profile import ExecutorKind
@@ -392,6 +393,45 @@ def test_a_grounding_amid_a_physics_run_hangs_the_object_held_by_friction(
         end_effector=robot.get_left_arm_if_specified().end_effector, body=cube
     )()
     assert demo.bodies["red_cube"].parent_connection.parent is world.root
+
+
+def test_an_object_held_at_the_very_tips_of_the_fingers_counts_as_held(physics_pick):
+    """
+    A low object, such as a nut, is held at the tips of the fingers, below the grasp
+    point between their middles; one below the fingertips is not held.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    left = the_robot(demo, world).get_left_arm_if_specified().end_effector
+    cube = demo.bodies["red_cube"]
+    held = HeldObjects(world)
+    line = held.grasp_line(left)
+    grasp, lowest = line[0], line[-1]
+    origin = cube.parent_connection.origin.to_np()
+
+    def cube_top_at(height: float) -> None:
+        moved = origin.copy()
+        moved[2, 3] = height - CUBE_HALF
+        cube.parent_connection.origin = HomogeneousTransformationMatrix(
+            moved, reference_frame=world.root
+        )
+
+    # the grasp point lies beyond the cube's margin, the fingertips reach into it
+    top = grasp[2] - GRASP_MARGIN - 0.002
+    assert lowest[2] < top
+    cube_top_at(top)
+    assert held.between_the_fingers(left) == [cube]
+    cube_top_at(lowest[2] - 0.03)
+    assert held.between_the_fingers(left) == []
+
+
+CUBE_HALF = 0.025
+"""
+Half the side of the red cube, in metres.
+"""
 
 
 # %% validating and running the continued plan
