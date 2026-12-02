@@ -17,6 +17,7 @@ from typing_extensions import Dict, List, Optional, Type
 from cramera_bridge.scenes.bundle_world import ColorText, PoseText
 from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_bridge.plans.object_annotations import ContributedAnnotations
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.plans.objects import ObjectGrasp, ObjectLibraries
 from cramera_bridge.plans.workspace import cram_object_directory
@@ -212,9 +213,7 @@ class PlannedGraspableAtFrame(PlannedGraspable):
         closing = np.abs(root_T_grasp[:3, 1])
         held = [
             box
-            for box in self.root.collision.as_bounding_box_collection_in_frame(
-                self.root
-            )
+            for box in ObjectBodies(self.root).boxes_in_frame(self.root)
             if np.all(
                 point
                 >= np.array([box.min_x, box.min_y, box.min_z]) - GRASPED_PART_MARGIN

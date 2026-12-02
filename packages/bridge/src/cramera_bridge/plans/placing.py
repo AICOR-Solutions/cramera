@@ -32,6 +32,7 @@ from cramera_bridge.plans.containers import (
     ContainerInterior,
     distance_on_floor,
 )
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
 from cramera_protocol.geometry import FloorRectangle
@@ -130,20 +131,19 @@ class ObjectExtent:
 
     def own_box(self) -> AxisAlignedBox:
         """
-        :return: The box around the object's collision shapes in its own frame.
+        :return: The box around the object's collision shapes in its own frame, those of
+            every body of the object, see :class:`ObjectBodies`.
         """
-        return self.body.collision.as_bounding_box_collection_in_frame(
-            self.body
-        ).bounding_box()
+        return ObjectBodies(self.body).boxes_in_frame(self.body).bounding_box()
 
     def world_box(self) -> AxisAlignedBox:
         """
         :return: The box around the object's collision shapes in the world's root
-            frame.
+            frame, those of every body of the object.
         """
-        return self.body.collision.as_bounding_box_collection_in_frame(
-            self.body._world.root
-        ).bounding_box()
+        return (
+            ObjectBodies(self.body).boxes_in_frame(self.body._world.root).bounding_box()
+        )
 
     def bottom_offset(self) -> float:
         """
@@ -192,7 +192,11 @@ class GripperPart:
         :param body: A body of a gripper with collision shapes.
         :return: The part as the body stands now.
         """
-        low, high = cls.corners(ObjectExtent(body).world_box())
+        low, high = cls.corners(
+            body.collision.as_bounding_box_collection_in_frame(
+                body._world.root
+            ).bounding_box()
+        )
         return cls(body=body, low=low, high=high)
 
     @staticmethod
@@ -496,9 +500,7 @@ class PlacingTargets:
         shift = position - self.body.global_pose.to_np()[:3, 3]
         obstacles = [
             (box, container)
-            for box in container.collision.as_bounding_box_collection_in_frame(
-                self.world.root
-            )
+            for box in ObjectBodies(container).boxes_in_frame(self.world.root)
         ] + [(box, other) for other, box in self.other_boxes if other is not container]
         clearances: Dict[Tuple[int, int], float] = {}
 

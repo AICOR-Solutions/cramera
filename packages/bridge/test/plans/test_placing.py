@@ -17,6 +17,7 @@ import pytest
 from coraplex.perception import WorldPerception
 from cramera_bridge.exceptions import NotAContainer, UnknownZone
 from cramera_bridge.plans.containers import ContainerInterior
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera.locations import DataLocations
 
 from cramera_bridge.documents import DocumentFile
@@ -29,11 +30,12 @@ from cramera_bridge.plans.demo import (
 )
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
-from cramera_bridge.plans.placing import PlacingTargets
+from cramera_bridge.plans.placing import ObjectExtent, PlacingTargets
 from cramera_bridge.plans.reaching import RobotReachMeasure
 from cramera_bridge.plans.regions import RegionBoxes
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.validating import PlanValidator
+from cramera_bridge.plans.world import PlannedObjects
 from cramera_protocol.detection import DetectionRegion, RegionKind
 from cramera_protocol.geometry import FloorRectangle, Pose, Vector3
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
@@ -454,6 +456,32 @@ def test_cubes_put_into_a_tote_rest_on_its_floor_and_travel_with_it(kitting):
         tote_T_cube = world.compute_forward_kinematics_np(tote, body)
         assert interior.contains(tote_T_cube[:3, 3])
         assert tote_T_cube[2, 3] == pytest.approx(TOTE_FLOOR + CUBE_SIZE / 2, abs=1e-3)
+
+
+def test_a_tote_whose_walls_are_a_link_fixed_to_its_floor_is_one_container(kitting):
+    planning = grounding(kitting, [CENTRE])
+    planning.ground(kitting.performing_robot().steps[:5])
+    tote = planning.copied_bodies["tote"]
+
+    interior = ContainerInterior(tote)
+    assert [box.high[2] for box in interior.floor()] == pytest.approx([TOTE_FLOOR])
+    assert max(box.high[2] for box in interior.walls()) == pytest.approx(0.2)
+    own = ObjectBodies(tote).with_collision()
+    assert [body.name.name for body in own] == ["tote", "rail_tote_walls"]
+    for cube in ("red_cube", "yellow_cube"):
+        assert planning.copied_bodies[cube] not in ObjectBodies(tote).own()
+    assert ObjectExtent(tote).own_box().max_z == pytest.approx(0.2)
+
+
+def test_a_gripper_closes_on_the_rail_of_a_tote_whose_rail_is_on_its_walls_link(
+    kitting,
+):
+    planning = grounding(kitting, [CENTRE])
+    tote = planning.copied_bodies["tote"]
+
+    [grasp] = PlannedObjects.object_annotation(body=tote).grasp_candidates()
+
+    assert grasp.width_along_closing_axis == pytest.approx(0.02)
 
 
 def test_a_step_expects_the_tote_it_puts_a_cube_into_where_it_was_grounded(kitting):

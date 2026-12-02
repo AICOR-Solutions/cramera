@@ -6,7 +6,7 @@
       "name": "Rail tote",
       "desc": "An open box, 22 x 30 x 20 cm, with a rail across its top that a gripper holds from above.",
       "frames": [
-        {"name": "rail_tote_rail_grip", "link": "rail_tote_body", "purpose": "grasp"},
+        {"name": "rail_tote_rail_grip", "link": "rail_tote_walls", "purpose": "grasp"},
         {"name": "rail_tote_volume", "link": "rail_tote_body", "purpose": "container_volume"}
       ]
     }
