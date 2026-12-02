@@ -467,7 +467,7 @@ class PlanGrounding:
         # a physics run holds a picked object by friction alone: the copy, in which
         # nothing is carried by contact, hangs it from the gripper, as a pick leaves it
         held = HeldObjects(copy)
-        held.hold(held.of_robot(self.copied_context.robot))
+        held.hold(held.by_friction(self.copied_context.robot))
         if self.preview is not None:
             self.recorder = StepMotionRecorder(
                 _world=copy,

@@ -81,6 +81,20 @@ class HeldObjects:
                 held[str(body.name)] = tool_frame
         return held
 
+    def by_friction(self, robot: AbstractRobot) -> Dict[str, str]:
+        """
+        :param robot: A robot of the world.
+        :return: The name of each free object its grippers hold by friction, see
+            :meth:`between_the_fingers`, by the name of the tool frame holding it; an
+            object hanging from a gripper, and what hangs from that object, is left
+            out.
+        """
+        return {
+            str(body.name): str(end_effector.tool_frame.name)
+            for end_effector in robot.all_end_effectors
+            for body in self.between_the_fingers(end_effector)
+        }
+
     def between_the_fingers(self, end_effector: EndEffector) -> List[Body]:
         """
         :param end_effector: A gripper of a robot of the world.
