@@ -75,7 +75,9 @@ def test_the_bowl_stands_on_the_counter_and_the_spoon_lies_in_its_drawer(apartme
     bowl = apartment.get_body_by_name(SceneBody.BOWL)
     spoon = apartment.get_body_by_name(SceneBody.SPOON)
     start = ScenePose.BOWL_START.value
-    position = bowl.global_pose.to_np()[:3, 3]
+    position = apartment.compute_forward_kinematics_np(
+        apartment.get_body_by_name(SceneBody.APARTMENT), bowl
+    )[:3, 3]
     assert list(position) == pytest.approx(
         [start.x, start.y, start.z], abs=POSITION_TOLERANCE
     )

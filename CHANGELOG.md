@@ -571,6 +571,12 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **The GARMI demo runs in iai_maps' re-authored apartment.** iai_maps (`ros-jazzy`
+  from c56afb3) poses `iai_garmi_apartment` in the occupancy map frame and replaces its
+  kitchen with the measured one, so `cramera_bridge.demos.garmi_apartment` starts
+  GARMI where CRAM's GARMI demonstrations do, facing the kitchen, gives the bowl's
+  start and the table targets relative to the apartment's `apartment` body, and lays
+  the spoon on the new drawer's bottom plate. The older apartment no longer runs it.
 - **cramera-bridge follows CRAM 26.11.** The plan builder, the live publisher, export,
   the demos and the laboratory run on CRAM main again. Graspable objects are
   `IsGraspable`, joints `ScrewAxisConnection`s, which the URDF export tells apart by

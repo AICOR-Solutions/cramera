@@ -1,7 +1,7 @@
 """
 GARMI carries a bowl off the kitchen counter and a spoon out of a drawer to the table of
-the apartment, as CRAM's GARMI demonstration (``coraplex/demos/coraplex_garmi_demo``)
-does, recorded for the viewer.
+the apartment, as CRAM's GARMI demonstration (``coraplex/demos/coraplex_garmi_demo``,
+since replaced by ``coraplex_garmi_clean_up_demo``) did, recorded for the viewer.
 
 The world is the apartment's MuJoCo scene with its furniture annotated by the world
 reasoner, the bowl and the spoon from coraplex's object meshes, and CRAM's GARMI. The
@@ -10,7 +10,9 @@ where GARMI stands and how it grasps open, and the plan grounds them by a query 
 reaches them. With ``--step-queries`` each of these queries is a query step.
 
 Needs ROS 2 with the ``iai_garmi_apartment`` and ``garmi_description`` packages built,
-since the scene and the robot are read from their share directories.
+since the scene and the robot are read from their share directories. The apartment is
+the one iai_maps poses in the occupancy map frame (``ros-jazzy`` from c56afb3), whose
+``apartment`` body the objects' placements are relative to.
 
 ``python -m cramera_bridge.demos.garmi_apartment [--step-queries] [--port N] [--name
 NAME] [--publish DIR]``
@@ -79,7 +81,7 @@ ENVIRONMENT_NAME = "Apartment"
 The environment's display name, as the recorded GARMI scenes name it.
 """
 
-CAMERA = Camera(position=Vector3(-1.6, 3.4, 3.2), target=Vector3(0.6, 6.4, 0.8))
+CAMERA = Camera(position=Vector3(-2.24, -0.1, 3.2), target=Vector3(-5.24, 2.1, 0.8))
 """
 The recording's first view: the kitchen counter, the drawer and the table from the
 living room.
@@ -148,6 +150,12 @@ class SceneBody(StrEnum):
     The drawer the spoon starts in.
     """
 
+    APARTMENT = "apartment"
+    """
+    The apartment's origin, posed in the occupancy map frame GARMI localizes in, which
+    the bowl's start and the objects' targets are relative to.
+    """
+
 
 # %% where things stand
 
@@ -201,30 +209,39 @@ class ScenePose(Enum):
     CRAM's demonstration.
     """
 
-    GARMI_START = ScenePlacement(0.0, 6.0, 0.0, yaw=math.pi / 2)
+    GARMI_START = ScenePlacement(-4.8, 1.5, 0.0, yaw=math.pi)
     """
-    Where GARMI starts, in its ``odom`` frame, facing the kitchen.
+    Where GARMI starts, in its ``odom`` frame, facing the kitchen from the room.
+
+    The simulated world's ``odom`` frame is the occupancy map frame the apartment is
+    posed in, not the apartment's own frame the objects' placements are relative to.
     """
 
-    BOWL_START = ScenePlacement(0.0, 7.2, 1.0)
+    BOWL_START = ScenePlacement(0.0, 7.2, 0.951)
     """
-    Where the bowl starts, on the kitchen counter.
-    """
-
-    BOWL_TARGET = ScenePlacement(1.6, 5.2, 0.8)
-    """
-    Where the bowl is carried to, on the table.
+    Where the bowl starts, relative to the apartment: resting on the kitchen counter.
     """
 
-    SPOON_START = ScenePlacement(-0.09, 0.0, -0.069)
+    BOWL_TARGET = ScenePlacement(1.6, 5.16, 0.8)
     """
-    Where the spoon starts, relative to its drawer: on the drawer's bottom plate, clear
-    of its walls.
+    Where the bowl is carried to, relative to the apartment: on the table.
+
+    The table, a free body inside the apartment, stands 4.4 cm short of its placement
+    along the apartment's y-axis once MuJoCo has posed it, so both targets stand 4 cm
+    short of where CRAM's demonstration put them, keeping the spoon on the table.
     """
 
-    SPOON_TARGET = ScenePlacement(1.6, 5.4, 0.8)
+    SPOON_START = ScenePlacement(-0.265, 0.0, -0.0325)
     """
-    Where the spoon is carried to, on the table.
+    Where the spoon starts, relative to its drawer: lying on the drawer's bottom plate,
+    clear of its walls.
+
+    The drawer's origin is on its front panel.
+    """
+
+    SPOON_TARGET = ScenePlacement(1.6, 5.36, 0.8)
+    """
+    Where the spoon is carried to, relative to the apartment: on the table.
     """
 
 
@@ -273,7 +290,7 @@ class GarmiApartmentEnvironment(SceneEnvironment):
                 parent_T_self=ScenePose.BOWL_START.value.transform,
             ),
             parent_connection_specification=Connection6DoFSpecification(),
-        ).spawn(world)
+        ).spawn(world, parent=world.get_body_by_name(SceneBody.APARTMENT))
         # The spoon hangs off its drawer, so it moves with the drawer when the plan
         # opens it.
         Spoon.get_annotation_specification(
@@ -378,11 +395,10 @@ class GarmiApartmentDemo(RobotTaskDemo):
             how it grasps left open.
         """
         target = self.targets[graspable.root.name.name]
+        apartment = context.world.get_body_by_name(SceneBody.APARTMENT)
         return TransportAction.from_graspable_by_closest_grasps(
             graspable=graspable,
-            goal_pose=Pose(
-                position=target.position, reference_frame=context.world.root
-            ),
+            goal_pose=Pose(position=target.position, reference_frame=apartment),
             arm=context.robot.get_right_arm_if_specified(),
             context=context.statechart_context(),
         )
@@ -408,13 +424,17 @@ class GarmiApartmentDemo(RobotTaskDemo):
         :raises TaskFailed: When an object is still held or ended too far from its
             target.
         """
+        world = context.world
         robot_bodies = set(context.robot.bodies)
+        apartment = world.get_body_by_name(SceneBody.APARTMENT)
         measurements = {}
         for name, target in self.targets.items():
-            body = context.world.get_body_by_name(name)
+            body = world.get_body_by_name(name)
             if body.parent_connection.parent in robot_bodies:
                 raise TaskFailed(f"GARMI still holds the {name}")
-            position = body.global_pose.to_np()[:3, 3]
+            # The targets are relative to the apartment, so the objects are measured
+            # there too.
+            position = world.compute_forward_kinematics_np(apartment, body)[:3, 3]
             error = float(
                 np.linalg.norm(position - np.array([target.x, target.y, target.z]))
             )
