@@ -277,7 +277,7 @@ each referring to the links and objects it gives a meaning to. Choosing a node m
 what it stands for glow in the 3D view, a model all its links, an annotation all its
 bodies and a group all its members, and **Focus** moves the camera onto it. Where the
 scene names the classes of its entities, a node links each class, such as
-`PR2LeftArm`, `Drawer`, `Body` or the joint's `RevoluteConnection`, to the
+`PR2LeftArm`, `Drawer`, `Body` or the joint's `ScrewAxisConnection`, to the
 **Ontology** page, which opens cram_owlviz at that class in a tab of its own; every
 further class link shows its class in the same tab.
 
