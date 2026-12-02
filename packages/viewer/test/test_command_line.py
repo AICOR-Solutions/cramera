@@ -35,7 +35,7 @@ from cramera_protocol.events import PageReportKey, PageState
 from cramera_protocol.viewer import EnvironmentVariable, ViewerRoute
 
 from .conftest import DATASET
-from .dataset.webdriver import PNG_SIGNATURE, MimicWebDriver
+from .dataset.webdriver import PNG_SIGNATURE, MimicDriverProcess, MimicWebDriver
 
 
 def test_the_configuration_defaults_to_a_local_viewer(locations):
@@ -251,6 +251,59 @@ def test_the_command_writes_the_report_and_exits_by_the_page_state(
     assert report[PageReportKey.BROWSER] == BrowserKind.CHROME
 
 
+def test_the_command_writes_the_report_when_the_driver_refuses_to_stop(
+    tmp_path, monkeypatch, caplog
+):
+    mimic = MimicWebDriver(states=[PageState.READY])
+    port = mimic.start()
+
+    def start(driver: WebDriver) -> WebDriver:
+        driver.port = port
+        driver.process = MimicDriverProcess(refuses_signals=True)
+        return driver
+
+    monkeypatch.setattr(WebDriver, "start", start)
+    monkeypatch.setattr(Screenshot, "settle", 0)
+    report_file = tmp_path / "report.json"
+    with caplog.at_level(logging.WARNING, logger=screenshot.__name__):
+        code = screenshot.main(
+            [
+                "http://localhost/",
+                str(tmp_path / "s.png"),
+                "--browser",
+                BrowserKind.FIREFOX,
+                "--report",
+                str(report_file),
+            ]
+        )
+    mimic.stop()
+    assert code == 0
+    assert json.loads(report_file.read_text())[PageReportKey.STATE] == PageState.READY
+    assert f"--driver-port {port}" in caplog.text
+
+
+def test_the_command_uses_a_running_driver_and_leaves_it_running(tmp_path, monkeypatch):
+    mimic = MimicWebDriver(states=[PageState.READY])
+    port = mimic.start()
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(Screenshot, "settle", 0)
+    report_file = tmp_path / "report.json"
+    code = screenshot.main(
+        [
+            "http://localhost/",
+            str(tmp_path / "s.png"),
+            "--driver-port",
+            str(port),
+            "--report",
+            str(report_file),
+        ]
+    )
+    assert code == 0
+    assert report_file.exists()
+    assert WebDriver(BrowserKind.CHROME, port=port).is_listening()
+    mimic.stop()
+
+
 def test_a_missing_driver_program_is_reported(monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(FileNotFoundError):
@@ -275,6 +328,49 @@ def test_a_driver_program_is_started_and_stopped(tmp_path, monkeypatch):
     assert process.returncode is not None
     assert driver.process is None
     driver.stop()
+
+
+def test_a_stopped_driver_is_terminated_and_waited_for():
+    process = MimicDriverProcess()
+    driver = WebDriver(BrowserKind.CHROME)
+    driver.process = process
+    driver.stop()
+    assert process.calls == ["terminate", "wait"]
+    assert driver.process is None
+
+
+def test_a_driver_that_ignores_termination_is_killed():
+    process = MimicDriverProcess(ignores_termination=True)
+    driver = WebDriver(BrowserKind.CHROME)
+    driver.process = process
+    driver.stop()
+    assert process.calls == ["terminate", "wait", "kill", "wait"]
+    assert driver.process is None
+
+
+def test_a_driver_that_refuses_signals_is_left_running_and_named(caplog):
+    process = MimicDriverProcess(refuses_signals=True)
+    driver = WebDriver(BrowserKind.FIREFOX, port=4444)
+    driver.process = process
+    with caplog.at_level(logging.WARNING, logger=screenshot.__name__):
+        driver.stop()
+    assert process.calls == ["terminate"]
+    assert driver.process is None
+    assert BrowserKind.FIREFOX.driver_program() in caplog.text
+    assert str(process.pid) in caplog.text
+    assert "--driver-port 4444" in caplog.text
+    driver.stop()
+    assert process.calls == ["terminate"]
+
+
+def test_a_driver_already_listening_on_the_port_is_used_and_not_stopped(monkeypatch):
+    mimic = MimicWebDriver(states=[PageState.READY])
+    port = mimic.start()
+    monkeypatch.setenv("PATH", "")
+    with WebDriver(BrowserKind.FIREFOX, port=port) as driver:
+        assert driver.process is None
+    assert driver.is_listening()
+    mimic.stop()
 
 
 def test_a_driver_that_never_listens_times_out(tmp_path):

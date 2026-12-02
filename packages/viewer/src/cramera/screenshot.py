@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import logging
 import shutil
 import socket
 import subprocess
@@ -25,6 +26,8 @@ from typing_extensions import Any, Dict, Optional, Sequence
 
 from cramera.http.messages import HttpMethod
 from cramera_protocol.events import PageReportKey, PageState, PageStateAttribute
+
+logger = logging.getLogger(__name__)
 
 # %% page state
 
@@ -245,6 +248,8 @@ class WebDriver:
     port: int = 0
     """
     The port the driver listens on; 0 picks a free port.
+
+    A driver already listening on the given port is used instead of starting one.
     """
 
     process: Optional[subprocess.Popen] = field(default=None, init=False)
@@ -254,11 +259,14 @@ class WebDriver:
 
     def start(self) -> WebDriver:
         """
-        Start the driver and wait until it accepts sessions.
+        Start the driver and wait until it accepts sessions, unless a driver already
+        listens on the given port: that one is used and left running.
 
         :return: This driver.
         :raises FileNotFoundError: When the driver program is not installed.
         """
+        if self.port != 0 and self.is_listening():
+            return self
         program = shutil.which(self.kind.driver_program())
         if program is None:
             raise FileNotFoundError(self.kind.driver_program())
@@ -320,13 +328,31 @@ class WebDriver:
 
     def stop(self) -> None:
         """
-        Stop the driver.
+        Stop the driver if this object started it.
+
+        A driver whose confinement refuses this process's signals, as the snap
+        geckodriver's AppArmor profile refuses those of an application confined by a
+        profile of its own, is left running for ``--driver-port`` to use again.
         """
         if self.process is None:
             return
-        self.process.terminate()
-        self.process.wait(timeout=20)
-        self.process = None
+        process, self.process = self.process, None
+        try:
+            process.terminate()
+        except PermissionError:
+            logger.warning(
+                "%s (process %d) refuses to be stopped and keeps listening;"
+                " use it again with --driver-port %d",
+                self.kind.driver_program(),
+                process.pid,
+                self.port,
+            )
+            return
+        try:
+            process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=20)
 
     def __enter__(self) -> WebDriver:
         return self.start()
@@ -454,6 +480,13 @@ def main(arguments: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--report", type=Path, default=None, help="also write the page report as JSON"
     )
+    parser.add_argument(
+        "--driver-port",
+        type=int,
+        default=0,
+        metavar="PORT",
+        help="the driver's port; a driver already listening there is not stopped",
+    )
     parsed = parser.parse_args(arguments)
     screenshot = Screenshot(
         url=parsed.url,
@@ -462,19 +495,19 @@ def main(arguments: Optional[Sequence[str]] = None) -> int:
         height=parsed.size[1],
         timeout=parsed.timeout,
     )
-    with WebDriver(parsed.browser) as driver:
+    with WebDriver(parsed.browser, port=parsed.driver_port) as driver:
         report = screenshot.take(driver)
-    if parsed.report is not None:
-        parsed.report.write_text(
-            json.dumps(
-                {
-                    PageReportKey.STATE: report.state,
-                    PageReportKey.STATUS: report.status,
-                    PageReportKey.BROWSER: parsed.browser.value,
-                },
-                indent=1,
+        if parsed.report is not None:
+            parsed.report.write_text(
+                json.dumps(
+                    {
+                        PageReportKey.STATE: report.state,
+                        PageReportKey.STATUS: report.status,
+                        PageReportKey.BROWSER: parsed.browser.value,
+                    },
+                    indent=1,
+                )
             )
-        )
     print(f"cramera-shot: {report.state} ({report.status}), saved {parsed.output}")
     return 0 if report.succeeded() else 1
 
