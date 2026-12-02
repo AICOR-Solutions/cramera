@@ -34,8 +34,8 @@ from cramera_protocol.plan_builder import (
     PlanStep,
 )
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-from semantic_digital_twin.semantic_annotations.mixins import HasGraspCandidates
-from krrood_spatial_math.spatial_types import Pose
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+from krrood_spatial_math.spatial_types import Pose, Pose2D
 from semantic_digital_twin.world_description.world_entity import (
     Body,
     SemanticAnnotation,
@@ -123,7 +123,7 @@ class StepArguments:
 
     def body(
         self, offered: ActionField, value: str
-    ) -> Body | HasGraspCandidates | GraspCandidate:
+    ) -> Body | IsGraspable | GraspCandidate:
         """
         :param offered: A field taking an object of the plan.
         :param value: An object's identity.
@@ -134,7 +134,7 @@ class StepArguments:
         field_type = self.action.field_types[offered.name]
         if field_type is GraspCandidate:
             return self.grasp(value, PlannedGraspable.of(body))
-        if field_type is HasGraspCandidates:
+        if field_type is IsGraspable:
             return PlannedGraspable.of(body)
         return body
 
@@ -165,18 +165,24 @@ class StepArguments:
             return RobotArms(self.context.robot).value(arms, field_type)
         return ENUM_NAMES.member(field_type, value)
 
-    def pose(self, offered: ActionField, value: Any) -> Pose:
+    def pose(self, offered: ActionField, value: Any) -> Pose | Pose2D:
         """
         :param offered: A pose field.
         :param value: A pose, or a destination when the field accepts a surface.
-        :return: The pose, or the best rated spot of the surface now.
+        :return: The pose, or the best rated spot of the surface now; on the floor
+            when the field takes a pose on the floor.
         """
         if not offered.accepts_surface:
-            return self.native(PlannedPose.from_json(value))
-        destination = Destination.from_json(value)
-        if destination.placement is PlacementMode.POSE:
-            return self.native(destination.pose)
-        return self.surface(destination).first()
+            pose = self.native(PlannedPose.from_json(value))
+        else:
+            destination = Destination.from_json(value)
+            if destination.placement is PlacementMode.POSE:
+                pose = self.native(destination.pose)
+            else:
+                pose = self.surface(destination).first()
+        if self.action.field_types[offered.name] is Pose2D:
+            return Pose2D.from_pose(pose)
+        return pose
 
     def poses(self, offered: ActionField, value: Any) -> Pose | Iterable[Pose]:
         """
@@ -220,7 +226,7 @@ class StepArguments:
                 return self.step.values.get(offered.name)
         return None
 
-    def grasp(self, identifier: str, graspable: HasGraspCandidates) -> GraspCandidate:
+    def grasp(self, identifier: str, graspable: IsGraspable) -> GraspCandidate:
         """
         :param identifier: The object's identity.
         :param graspable: Its annotation.
@@ -229,7 +235,9 @@ class StepArguments:
         :raises ObjectNotGraspable: When the object offers no grasp.
         """
         closest = GraspsByCloseness(
-            graspable, self.context.robot.root.global_pose, number_of_grasps=1
+            graspable=graspable,
+            standing_position=Pose2D.from_pose(self.context.robot.root.global_pose),
+            number_of_grasps=1,
         )()
         if not closest:
             raise ObjectNotGraspable(identifier)

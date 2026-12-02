@@ -21,14 +21,13 @@ from cramera_bridge.exceptions import UnrepresentableJointLimits, UrdfSourceNotF
 from cramera_bridge.export.assets import BundledAssets, MeshFormat, MeshReference
 from cramera_bridge.export.textures import SurfaceFile, TexturedSurface
 from cramera_bridge.names import class_path
-from krrood.ormatic.utils import classproperty
+from krrood.patterns.classproperty import classproperty
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
     FixedConnection,
-    PrismaticConnection,
-    RevoluteConnection,
+    ScrewAxisConnection,
 )
 from semantic_digital_twin.world_description.geometry import (
     Box,
@@ -705,7 +704,14 @@ class UrdfDocument:
             if joint_type is UrdfJointType.FLOATING:
                 self.posed_joints.append(name)
             return
-        connection_T_child = connection.connection_T_child_expression.to_np()
+        # URDF turns a joint about the line through its origin, so the joint frame
+        # sits on the screw axis, which need not pass through the connection frame's
+        # origin
+        connection_T_axis = connection.connection_T_frame_on_axis.to_np()
+        connection_T_child = (
+            numpy.linalg.inv(connection_T_axis)
+            @ connection.connection_T_child_expression.to_np()
+        )
         moved = child
         if not numpy.allclose(connection_T_child, numpy.eye(4)):
             moved = self.link_names.connection_frame_of(connection)
@@ -724,12 +730,11 @@ class UrdfDocument:
             joint_type,
             parent,
             moved,
-            connection.parent_T_connection_expression.to_np(),
+            connection.parent_T_connection_expression.to_np() @ connection_T_axis,
         )
+        axis = connection.screw_axis.unit_direction.to_np()[:3]
         ElementTree.SubElement(
-            joint,
-            UrdfElement.AXIS,
-            {UrdfAttribute.TRANSLATION: UrdfNumbers.text(connection.axis.to_np()[:3])},
+            joint, UrdfElement.AXIS, {UrdfAttribute.TRANSLATION: UrdfNumbers.text(axis)}
         )
         self.movable_joints.append(name)
         if joint_type in LIMITED_JOINT_TYPES:
@@ -800,15 +805,18 @@ class UrdfDocument:
         """
         :param connection: A connection.
         :return: The joint type it becomes; a revolute connection without position
-            limits is continuous, a connection URDF has no type for is floating.
+            limits is continuous, a connection URDF has no type for, such as a
+            helical one, is floating.
         """
         if isinstance(connection, FixedConnection):
             return UrdfJointType.FIXED
-        if isinstance(connection, RevoluteConnection):
+        if not isinstance(connection, ScrewAxisConnection):
+            return UrdfJointType.FLOATING
+        if connection.behaves_like_a_revolute_connection:
             if connection.dof.has_position_limits():
                 return UrdfJointType.REVOLUTE
             return UrdfJointType.CONTINUOUS
-        if isinstance(connection, PrismaticConnection):
+        if connection.behaves_like_a_prismatic_connection:
             return UrdfJointType.PRISMATIC
         return UrdfJointType.FLOATING
 

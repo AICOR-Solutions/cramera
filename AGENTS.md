@@ -6,8 +6,11 @@ together.
 ## CRAM is reached through cramera-bridge only
 
 `packages/bridge` (`cramera_bridge`) is the only package that imports the CRAM workspace:
-`coraplex`, `semantic_digital_twin`, `giskardpy`, `krrood`, `segmind`, `robokudo`,
-`physics_simulators`, `probabilistic_model` and `random_events`. When CRAM changes,
+`coraplex`, `cramph`, `semantic_digital_twin`, `giskardpy`, `krrood` (a namespace its
+many `krrood-*` distributions share, `probabilistic_models` and `random_events`
+included), `krrood_spatial_math`, `krrood_compute_resources`, `krrood_synchronization`,
+`random_events_lib`, `segmind`, `robokudo`, `physics_simulators` and `experiments`, and
+the `probabilistic_model` and `random_events` of older checkouts. When CRAM changes,
 `cramera-bridge` is the only package that has to change with it.
 
 Every other package, the plugins included, reaches CRAM through `cramera-bridge`'s API or
@@ -34,7 +37,7 @@ through the protocol (`cramera_protocol`):
 Check a change with:
 
 ```bash
-grep -rnE --exclude-dir=build "^\s*(from|import) (coraplex|semantic_digital_twin|giskardpy|krrood|segmind|robokudo|physics_simulators|probabilistic_model|random_events)\b" packages --include=*.py | grep -v "^packages/bridge/"
+grep -rnE --exclude-dir=build "^\s*(from|import) (coraplex|cramph|semantic_digital_twin|giskardpy|krrood|krrood_spatial_math|krrood_compute_resources|krrood_synchronization|random_events_lib|segmind|robokudo|physics_simulators|experiments|probabilistic_model|random_events)\b" packages --include=*.py | grep -v "^packages/bridge/"
 ```
 
 which lists nothing. `packages/bridge/test/test_cram_boundary.py` runs the same check in
