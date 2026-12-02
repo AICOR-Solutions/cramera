@@ -75,4 +75,5 @@ the thread.
 `cramera_bridge.demos.garmi_apartment` is CRAM's GARMI demonstration as a task demo:
 GARMI carries a bowl off the kitchen counter and a spoon out of a drawer to the table,
 each transport grounded by a query. It needs ROS 2 with `iai_garmi_apartment` and
-`garmi_description` built.
+`garmi_description` built, the apartment from iai_maps' `ros-jazzy` at c56afb3 or later,
+which poses it in the occupancy map frame.
