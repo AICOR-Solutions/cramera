@@ -10,10 +10,11 @@ thread that owns the world.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from dataclasses import dataclass, field
-from importlib.metadata import distributions
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from typing_extensions import TYPE_CHECKING, Any, Callable, Iterable, List, Optional
@@ -913,13 +914,16 @@ class PublisherVersion:
     The version the publisher reports.
     """
 
-    def text(self) -> str:
+    @staticmethod
+    @functools.cache
+    def text() -> str:
         """
-        :return: The installed distribution's version, or the source tree's version
-            when the package runs uninstalled.
+        Looked up once, since the version cannot change while the process runs.
+
+        :return: The installed distribution's version, or the source tree's version when
+            the package runs uninstalled.
         """
-        installed = {
-            distribution.metadata["Name"]: distribution.version
-            for distribution in distributions()
-        }
-        return installed.get(DISTRIBUTION, SOURCE_VERSION)
+        try:
+            return version(DISTRIBUTION)
+        except PackageNotFoundError:
+            return SOURCE_VERSION
