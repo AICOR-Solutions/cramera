@@ -425,6 +425,13 @@ which this repository was mirrored until 22 Oct 2026.
   its test, handing the ray tracer an x-ahead, z-up pose, drew the world turned a
   quarter: up to the left, left down. It now traces from the camera's
   `world_T_forward_view`, as CRAM's own visibility check does.
+- **A PR2's camera view shows the world again, not its own head.** The world model
+  camera counted every surface from 5 cm ahead of the lens as seen, and the collision
+  mesh of a PR2's head mount wraps its kinect up to 7 cm ahead, so every ray hit it and
+  the view was uniformly grey. It now ignores surfaces nearer than 20 cm, as CRAM's
+  `VisibleTo` does; a camera that names its own usable range
+  (`camera_range.minimum_distance`) is traced from that distance instead, as CRAM
+  renders the camera's own images.
 - **The live view draws the ROS debug markers again.** The publisher read and served
   them, but no part of the v1 viewer asked for them. The page now reads the overlay
   whenever a state names a new version, through the viewer's relay, and draws every
