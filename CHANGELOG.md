@@ -26,6 +26,12 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **Putting an object into a container.** A place step can put its object into a
+  container object of the plan (placement `into`, "into a container" on the plan
+  builder page): let go above a free spot of the container's floor, clear of its rim,
+  validated like any other place; the object then travels with the container. A
+  library collection may name a model's frames (`frames`): a `grasp` frame is where the
+  model is held from above, a `container_volume` frame marks a container.
 - **Pushed updates instead of polling.** The viewer streams what its pages follow as
   server-sent events, `GET /api/updates?topics=...` (`cramera.updates`, no new
   dependency): the live publisher's observations, and plugin topics
