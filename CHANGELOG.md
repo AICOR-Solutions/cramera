@@ -469,6 +469,13 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A run of a robot described outside CRAM is saved again after a motion stalled.**
+  A plan that ended in a stall stores its error with the nodes it watched; their
+  actions refer to the robot's arm, whose class CRAM's database mapping has no table
+  for. Reached first through the world, the arm was stored as a bare semantic
+  annotation, and the plan database refused it as an action's arm (the run ended
+  "save failed"). Each annotation whose class the mapping lacks is now stored as the
+  nearest of its base classes the mapping has, an arm as an arm.
 - **The live view draws the ROS debug markers again.** The publisher read and served
   them, but no part of the v1 viewer asked for them. The page now reads the overlay
   whenever a state names a new version, through the viewer's relay, and draws every

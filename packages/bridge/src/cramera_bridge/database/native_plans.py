@@ -19,8 +19,14 @@ from sqlalchemy import Engine, MetaData
 from sqlalchemy.orm import Session, configure_mappers
 from typing_extensions import List
 
-from krrood.ormatic.data_access_objects.helper import to_dao
+from krrood.ormatic.data_access_objects.dao import DataAccessObject
+from krrood.ormatic.data_access_objects.helper import (
+    get_data_access_object_class,
+    to_dao,
+)
+from krrood.ormatic.data_access_objects.to_dao import ToDataAccessObjectState
 from krrood.ormatic.utils import create_engine
+from semantic_digital_twin.world import World
 
 from cramera_bridge.database.runs import RecordedPlan, RunTable, StoredRun
 from cramera_bridge.live.plan import PerformedPlan
@@ -43,6 +49,51 @@ class GeneratedMapping(StrEnum):
     The mapping of coraplex's plans, which includes the statecharts they run as and
     everything they refer to.
     """
+
+
+# %% annotations of classes the mapping lacks
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnnotationsOutsideTheMapping:
+    """
+    The semantic annotations of a world whose own class CRAM's mapping has no table for,
+    such as the arms of a robot described outside CRAM.
+    """
+
+    world: World
+    """
+    The world a plan was performed in.
+    """
+
+    def conversion_state(self) -> ToDataAccessObjectState:
+        """
+        :return: A state for converting the world's plans in which each such annotation is
+            already stored as the nearest of its base classes the mapping has a table for,
+            so a parameter of that class, such as an action's arm, can refer to it,
+            whichever reference reaches it first.
+        """
+        state = ToDataAccessObjectState()
+        for annotation in self.world.semantic_annotations_topologically_sorted:
+            if get_data_access_object_class(type(annotation)) is not None:
+                continue
+            self.nearest_mapped_class(type(annotation)).to_dao(
+                source_object=annotation, state=state
+            )
+        return state
+
+    @staticmethod
+    def nearest_mapped_class(annotation_class: type) -> type[DataAccessObject]:
+        """
+        :param annotation_class: A class of semantic annotations the mapping lacks.
+        :return: The data access object of the nearest of its base classes the mapping
+            has a table for.
+        """
+        return next(
+            data_access_object
+            for base in annotation_class.__mro__[1:]
+            if (data_access_object := get_data_access_object_class(base)) is not None
+        )
 
 
 # %% storing
@@ -118,7 +169,12 @@ class NativePlans:
         self.create_tables(engine, [RunTable.metadata, mapping.Base.metadata])
         with Session(engine) as session, session.begin():
             for performed in plans:
-                stored = to_dao(performed.statechart)
+                stored = to_dao(
+                    performed.statechart,
+                    state=AnnotationsOutsideTheMapping(
+                        world=performed.statechart.context.world
+                    ).conversion_state(),
+                )
                 session.add(stored)
                 session.flush()
                 session.add(
