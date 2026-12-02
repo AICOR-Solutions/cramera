@@ -453,6 +453,7 @@ class LiveBundleWriter:
         plans: List[PerformedPlan],
         query_steps: Optional[QuerySteps] = None,
         detected_events: Sequence[DetectedEvent] = (),
+        frames_per_second: Optional[float] = None,
     ) -> BundleDraft:
         """
         Draft a recorded run as the ``__recording__`` bundle; the caller holds the
@@ -464,6 +465,8 @@ class LiveBundleWriter:
         :param plans: The plans the run performed, in the order each began.
         :param query_steps: The queries the run asked, or None where it published none.
         :param detected_events: What detectors saw during the run, placed on its frames.
+        :param frames_per_second: The rate the frames were taken at, or None to measure
+            it from their times.
         :return: The draft.
         :raises EmptyRecording: When there are no frames.
         """
@@ -478,11 +481,13 @@ class LiveBundleWriter:
         ).write(model.objects, selected_robot)
         objects = self.objects(model, frames, staging, work)
         detected_events = list(detected_events)
+        frames_per_second = (
+            frames_per_second
+            or FrameTiming(frames).frames_per_second()
+            or FALLBACK_FRAMES_PER_SECOND
+        )
 
         def describe() -> None:
-            frames_per_second = (
-                FrameTiming(frames).frames_per_second() or FALLBACK_FRAMES_PER_SECOND
-            )
             statecharts = RecordedStatecharts.of_frames(
                 [frame.statechart for frame in frames]
             )

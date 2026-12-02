@@ -349,6 +349,29 @@ playback passed last is marked (**Light up events during playback** lights up it
 objects as well), the sorts of event can be switched on and off, and the timeline ticks
 each event shown under the slider.
 
+### Replay a run stored in a database
+
+A project that stores the runs it simulated, such as the successful runs of CRAM's
+RoboCasa experiments, can have cramera replay one without a script of its own. The
+project registers a source of its runs (see `packages/bridge/README.md`): the source
+lists the runs a database holds, builds the world one ran in with the project's own
+code, and hands over the positions of the world's degrees of freedom over time.
+
+```bash
+cramera-replay-run sqlite:////work/task_runs.sqlite                 # list the runs
+cramera-replay-run sqlite:////work/task_runs.sqlite 12               # replay run 12
+cramera-replay-run sqlite:////work/task_runs.sqlite 12 --name open_oven --from 41.5 --to 75
+```
+
+The run is saved as a bundle (by default named after its task and identifier) that the
+scene picker shows like any saved recording, and is kept in the bundle's plan database.
+Each frame is stamped with the simulated time that passed, at an even 30 frames per
+second (`--frames-per-second`), so the bundle plays at the pace of the simulation and is
+written in seconds, without waiting. `--from` and `--to` cut the run to a stretch of its
+simulated time, such as the attempt that succeeded. `--shared`, `--task` and
+`--add-run` work as for `cramera-onboard`, and `--source NAME` picks the source where
+several are installed. The plans performed in the run are not replayed yet.
+
 ## Ask the scene
 
 With `cramera-questions` installed, the viewer's right column gets:
