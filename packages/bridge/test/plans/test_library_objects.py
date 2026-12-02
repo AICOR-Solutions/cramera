@@ -17,6 +17,7 @@ from cramera_bridge.plans.step_run import StepRun
 from cramera_bridge.plans.workspace import PlanWorkspace
 from cramera_bridge.plans.world import (
     PlannedGraspable,
+    PlannedGraspableAtFrame,
     PlannedGraspableFromAbove,
     PlannedObjects,
 )
@@ -37,6 +38,7 @@ from semantic_digital_twin.world_description.geometry import Scale
 from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.world_entity import Body
 
+from ..dataset.bundles import DATASET
 from ..dataset.registered_parts import Tray
 from .test_actions import registry_contributing_a_tray
 from .test_objects import BOX, CUP, LIBRARY
@@ -187,3 +189,52 @@ def test_a_detection_keeps_the_orientation_of_an_object_of_a_contributed_annotat
     ).bounding_box()
     assert not StepRun.detection(tray, region).trust_detected_orientation
     assert StepRun.detection(cube, region).trust_detected_orientation
+
+
+TOTE_LIBRARY = ObjectLibraries(
+    [
+        ObjectLibrary(DATASET / "cube_library"),
+        ObjectLibrary(DATASET / "container_library"),
+    ]
+)
+"""
+The cube library, and the container library holding a tote its collection names a grip
+frame and a container volume of.
+"""
+
+TOTE = "container_library/objects/rail_tote/model.urdf"
+"""
+The tote.
+"""
+
+
+def test_a_model_its_collection_names_a_grip_frame_of_is_held_there_from_above(world):
+    bodies = PlannedObjects(
+        [
+            PlannedObject(
+                identifier="tote", model=TOTE, pose=Pose(1, 2, 0.8, 0, 0, 0, 1)
+            )
+        ],
+        libraries=TOTE_LIBRARY,
+    ).spawn(world)
+
+    annotation = PlannedObjects.object_annotation(body=bodies["tote"])
+    assert isinstance(annotation, PlannedGraspableAtFrame)
+    [grasp] = annotation.default_grasp_candidates()
+    tote_T_grasp = grasp.grasp_pose.to_np()
+    assert grasp.grasp_pose.reference_frame is bodies["tote"]
+    assert tote_T_grasp[:3, 3] == pytest.approx([0.0, 0.0, 0.18])
+    # approaching down the tote's z-axis, closing along its x-axis, across the rail
+    assert tote_T_grasp[:3, 0] == pytest.approx([0.0, 0.0, -1.0])
+    assert tote_T_grasp[:3, 1] == pytest.approx([1.0, 0.0, 0.0])
+    # the fingers close on the rail, not across the whole tote
+    assert grasp.width_along_closing_axis == pytest.approx(0.02)
+
+
+def test_the_catalog_marks_a_model_with_a_container_volume_as_a_container():
+    models = {model.identifier: model for model in TOTE_LIBRARY.models()}
+
+    assert models[TOTE].container is True
+    assert models["cube_library/objects/cubes/red_cube/model.urdf"].container is None
+    assert TOTE_LIBRARY.is_container(TOTE)
+    assert TOTE_LIBRARY.grasp_frame_of(TOTE) == "rail_tote_rail_grip"

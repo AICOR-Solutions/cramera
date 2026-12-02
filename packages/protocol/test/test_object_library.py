@@ -14,7 +14,9 @@ from cramera_protocol.exceptions import UnsupportedProtocolVersion
 from cramera_protocol.object_library import (
     COLLECTION_FORMAT,
     CollectionCategory,
+    CollectionFrame,
     CollectionKey,
+    FramePurpose,
     LibraryVariable,
     ObjectCatalog,
     ObjectCollection,
@@ -124,3 +126,44 @@ def test_a_collection_entry_names_the_annotation_its_models_objects_carry(tmp_pa
     assert collection.entries[0].annotation == "example.canister"
     assert collection.entries[0].unknown == {}
     assert collection.to_json() == data
+
+
+TOTE = {
+    "slug": "robot_tote",
+    "name": "Robot tote",
+    CollectionKey.FRAMES: [
+        {"name": "robot_tote_rail_grip", "link": "robot_tote_body", "purpose": "grasp"},
+        {
+            "name": "robot_tote_volume",
+            "link": "robot_tote_body",
+            "purpose": "container_volume",
+        },
+        {"name": "robot_tote_label", "link": "robot_tote_body", "purpose": "label"},
+    ],
+}
+
+
+def test_a_collection_entry_names_its_models_frames_and_what_each_is_for(tmp_path):
+    data = {
+        CollectionKey.FORMAT_VERSION: COLLECTION_FORMAT.to_json(),
+        "objects": [TOTE],
+    }
+    [entry] = ObjectCollection.from_file(write_collection(tmp_path, data)).entries
+    assert entry.frames[0] == CollectionFrame(
+        name="robot_tote_rail_grip", link="robot_tote_body", purpose="grasp"
+    )
+    assert entry.grasp_frame() == "robot_tote_rail_grip"
+    assert entry.is_container()
+    assert entry.unknown == {}
+    assert (
+        ObjectCollection.from_file(write_collection(tmp_path, data)).to_json() == data
+    )
+
+
+def test_an_entry_without_frames_has_no_grasp_frame_and_is_no_container(tmp_path):
+    collection = ObjectCollection.from_file(write_collection(tmp_path, CUBES))
+    for entry in collection.entries:
+        assert entry.frames == []
+        assert entry.grasp_frame() is None
+        assert not entry.is_container()
+    assert FramePurpose.CONTAINER_VOLUME == "container_volume"

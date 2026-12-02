@@ -367,6 +367,13 @@ class PlacementMode(StrEnum):
     surface the marker snapped to.
     """
 
+    INTO = "into"
+    """
+    Into a container object, such as a tote: let go from above its rim over a free spot
+    of its floor, found when the plan is grounded, so it comes to rest inside and moves
+    with the container from then on.
+    """
+
 
 class DestinationKey(StrEnum):
     """
@@ -400,7 +407,12 @@ class DestinationKey(StrEnum):
 
     OBJECT = "object"
     """
-    The object the step puts its object on top of.
+    The object the step puts its object on top of, or into.
+    """
+
+    CONTAINER = "container"
+    """
+    The container a pose found once the plan was grounded lets its object go into.
     """
 
 
@@ -446,19 +458,27 @@ class Destination(JsonDocument):
     object: Optional[str] = document_field(DestinationKey.OBJECT, default=None)
     """
     The identity of the object, or the reference to the object a detection finds, that
-    the step puts its object on top of.
+    the step puts its object on top of or into.
+    """
+
+    container: Optional[str] = document_field(DestinationKey.CONTAINER, default=None)
+    """
+    For a pose an :attr:`PlacementMode.INTO` destination resolved to once the plan was
+    grounded, the identity of the container the object is let go into there, which it
+    comes to rest in; None for any other destination.
     """
 
     @property
     def is_grounded_late(self) -> bool:
         """
         Whether the pose the object goes to is only known once the plan is grounded: in
-        a zone, on top of an object or at a marker.
+        a zone, on top of an object, at a marker or into a container.
         """
         return self.placement in (
             PlacementMode.ZONE,
             PlacementMode.ON_TOP_OF,
             PlacementMode.MARKER,
+            PlacementMode.INTO,
         )
 
 
@@ -2511,6 +2531,11 @@ class ObjectModelKey(StrEnum):
     The address of the model's picture.
     """
 
+    CONTAINER = "container"
+    """
+    Whether the model holds things a step puts into it.
+    """
+
 
 @dataclass(kw_only=True)
 class ObjectModel(JsonDocument):
@@ -2544,6 +2569,13 @@ class ObjectModel(JsonDocument):
     """
     The model's picture, relative to the plan builder's routes, or None while it has
     none.
+    """
+
+    container: Optional[bool] = document_field(ObjectModelKey.CONTAINER, default=None)
+    """
+    True for a model that holds things a step puts into it, as its library's
+    collection says (a frame for a container volume); None, and left out, for any
+    other.
     """
 
 

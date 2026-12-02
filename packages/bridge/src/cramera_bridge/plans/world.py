@@ -11,7 +11,8 @@ from pathlib import Path
 
 from types import MappingProxyType
 
-from typing_extensions import Dict, List, Type
+import numpy as np
+from typing_extensions import Dict, List, Optional, Type
 
 from cramera_bridge.scenes.bundle_world import ColorText, PoseText
 from cramera_bridge.scenes.environment import SceneEnvironment
@@ -154,6 +155,113 @@ class PlannedGraspableFromAbove(PlannedGraspable):
         ]
 
 
+@dataclass(eq=False)
+class PlannedGraspableAtFrame(PlannedGraspable):
+    """
+    A free object of a plan held at a frame its model names for a gripper, such as the
+    rail across the top of a tote: from straight above the frame, the fingers closing
+    along the frame's x-axis.
+    """
+
+    grasp_frame: str = ""
+    """
+    The name of the frame's link in the model's description, below the object's
+    identity.
+    """
+
+    def frame_body(self) -> Body:
+        """
+        :return: The link of :attr:`grasp_frame` of this object.
+        :raises NoGraspGeometry: When the object has no such link.
+        """
+        prefix = f"{self.root.name.name}{PREFIX_SEPARATOR}"
+        for body in self.root._world.bodies:
+            if body.name.name == self.grasp_frame and body.name.prefix == prefix:
+                return body
+        raise NoGraspGeometry(self)
+
+    def default_grasp_candidates(self) -> List[GraspCandidate]:
+        """
+        :return: The grasp approaching straight down the frame's z-axis to its origin,
+            closing along its x-axis, relative to the object's root, which closes to the
+            width of the part held there, see :class:`FrameGraspCandidate`.
+        :raises NoGraspGeometry: When the object has no link of :attr:`grasp_frame`.
+        """
+        frame = self.frame_body()
+        frame_T_grasp = Pose(
+            orientation=RotationMatrix.from_vectors(
+                x=Vector3.NEGATIVE_Z(), y=Vector3.X()
+            ).quaternion,
+            reference_frame=frame,
+        )
+        grasp_pose = self.root._world.transform(frame_T_grasp, self.root)
+        return [
+            FrameGraspCandidate(
+                self, grasp_pose, held_width=self.held_width(grasp_pose.to_np())
+            )
+        ]
+
+    def held_width(self, root_T_grasp: np.ndarray) -> Optional[float]:
+        """
+        :param root_T_grasp: The grasp in the object's root frame.
+        :return: How wide, along the axis the fingers close along, the collision shapes
+            reaching to within :data:`GRASPED_PART_MARGIN` of the grasp point stand
+            together, such as a tote's rail; None where none does.
+        """
+        point = root_T_grasp[:3, 3]
+        closing = np.abs(root_T_grasp[:3, 1])
+        held = [
+            box
+            for box in self.root.collision.as_bounding_box_collection_in_frame(
+                self.root
+            )
+            if np.all(
+                point
+                >= np.array([box.min_x, box.min_y, box.min_z]) - GRASPED_PART_MARGIN
+            )
+            and np.all(
+                point
+                <= np.array([box.max_x, box.max_y, box.max_z]) + GRASPED_PART_MARGIN
+            )
+        ]
+        if not held:
+            return None
+        low = np.min([[box.min_x, box.min_y, box.min_z] for box in held], axis=0)
+        high = np.max([[box.max_x, box.max_y, box.max_z] for box in held], axis=0)
+        return float(closing @ (high - low))
+
+
+GRASPED_PART_MARGIN = 0.01
+"""
+How far, in metres, a collision shape of an object held at a grip frame may lie from the
+grasp point to count as the part the fingers close on.
+"""
+
+
+@dataclass(eq=False)
+class FrameGraspCandidate(GraspCandidate):
+    """
+    A grasp at a grip frame, whose fingers close on the part of the object at the frame,
+    such as a tote's rail, rather than across the whole object.
+    """
+
+    held_width: Optional[float] = None
+    """
+    How wide the part held stands along the closing axis, in metres; None for the
+    whole object's width.
+    """
+
+    @property
+    def width_along_closing_axis(self) -> float:
+        """
+        Differs from :attr:`GraspCandidate.width_along_closing_axis` in measuring the
+        part held, where it is known.
+        """
+        if self.held_width is None:
+            return super().width_along_closing_axis
+        return self.held_width
+
+
 GRASPABLE_TYPES: MappingProxyType[ObjectGrasp, Type[PlannedGraspable]] = (
     MappingProxyType(
         {
@@ -234,11 +342,15 @@ class PlannedObjects:
         :param planned: An object of the plan.
         :param body: Its body.
         :return: A new annotation of the body: the one its library's collection names,
-            else the graspable one of how its model is taken hold of.
+            else the graspable one held at the frame the collection names for a
+            gripper, else the graspable one of how its model is taken hold of.
         """
         contributed = self.libraries.contributed_annotation(model=planned.model)
         if contributed is not None:
             return self.annotations.named(contributed)(root=body)
+        grasp_frame = self.libraries.grasp_frame_of(planned.model)
+        if grasp_frame is not None:
+            return PlannedGraspableAtFrame(root=body, grasp_frame=grasp_frame)
         graspable = GRASPABLE_TYPES[self.libraries.grasp_of(planned.model)](root=body)
         if isinstance(graspable, PlannedGraspableFromAbove):
             graspable.closing_axis = self.grasp_closing_axis

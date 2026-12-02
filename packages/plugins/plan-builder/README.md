@@ -293,6 +293,19 @@ cramera
   answers, once per robot model, a sphere around each arm's shoulder that its tool
   stays within (`cramera_bridge.plans.reaching`). Red is out of reach for certain;
   green may still fail the validation, which stays the gate.
+- **Into a container.** A place may also put its object into a container object of
+  the plan (`into`), offered once the plan holds an object whose library collection
+  names a `container_volume` frame, such as a tote. The container is read from its
+  collision shapes (those in the lowest quarter of its height are its floor, all others
+  walls). Grounding picks the free spot of its floor nearest the robot (a 5 mm grid plus
+  the spots flush against a wall, 1 cm from the walls and from what lies inside) and
+  lets the object go straight above it, at the lowest height where the opened gripper
+  keeps its collision buffer from the container and its contents (at most 30 cm above
+  the floor); the resolved pose names the container (`container`). Without physics the
+  object then falls onto the floor and hangs from the container, so it travels with it;
+  with physics contact carries it. The run measures that it ends inside the container.
+  A model whose collection names a `grasp` frame (collection key `frames`) is picked
+  from straight above that frame, closing along its x-axis, such as a tote by its rail.
 - **Constraints** are compiled by the rule book `rules/constraints.json` into the
   monitor the live publisher observes (`VectorsAligned`, `HeightMonitor`,
   `DistanceMonitor`) and into switches of the step's own action: a rule's switch names

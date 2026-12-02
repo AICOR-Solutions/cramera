@@ -479,7 +479,9 @@ def test_the_run_the_posture_and_the_layouts_are_topics_of_the_update_stream(
 def test_the_viewer_names_the_plan_builders_topics_below_the_plugin(
     scenes, locations, plugin
 ):
-    application = ViewerApplication(catalog=scenes, locations=locations, plugins=[plugin])
+    application = ViewerApplication(
+        catalog=scenes, locations=locations, plugins=[plugin]
+    )
     application.router()
     assert f"{plugin.name()}/{PlanBuilderTopic.RUN}" in application.updates.names()
     application.close()
@@ -585,7 +587,9 @@ def test_showing_the_scene_leaves_a_running_demo_running(
                 answerer,
                 HttpMethod.POST,
                 PlanBuilderRoute.RUN,
-                json.dumps(RunRequest(plan=plan, mode=RunMode.STAGE).to_json()).encode(),
+                json.dumps(
+                    RunRequest(plan=plan, mode=RunMode.STAGE).to_json()
+                ).encode(),
             ).body
         )
     )
@@ -654,9 +658,12 @@ def test_without_a_profile_there_is_no_scene_to_show(serve, output, workspace_lo
     answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
     assert answer.status == HTTPStatus.NOT_FOUND
     assert json.loads(answer.body)[ErrorKey.ERROR] == NoTwin().message()
-    assert RunStatus.from_json(
-        json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
-    ).state is RunState.IDLE
+    assert (
+        RunStatus.from_json(
+            json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.RUN).body)
+        ).state
+        is RunState.IDLE
+    )
 
 
 def test_an_unfinished_plan_is_not_run(post, read_plan):
@@ -1066,7 +1073,9 @@ class LivePublisherStandIn(BaseHTTPRequestHandler):
     """
 
     def do_GET(self) -> None:
-        self.send_response(HTTPStatus.OK if self.path == LiveRoute.INFO else HTTPStatus.NOT_FOUND)
+        self.send_response(
+            HTTPStatus.OK if self.path == LiveRoute.INFO else HTTPStatus.NOT_FOUND
+        )
         self.end_headers()
 
     def log_message(self, *arguments) -> None:
@@ -1283,7 +1292,10 @@ def test_a_simulated_run_of_a_plan_with_a_moved_object_or_step_is_handed_no_grou
     [first, *others] = plan.objects
     moved = replace(
         plan,
-        objects=[replace(first, pose=replace(first.pose, x=first.pose.x + 0.01)), *others],
+        objects=[
+            replace(first, pose=replace(first.pose, x=first.pose.x + 0.01)),
+            *others,
+        ],
     )
     [robot, *robots] = plan.robots
     [step, *steps] = robot.steps
@@ -1879,9 +1891,7 @@ def test_no_validation_while_a_plan_runs_on_the_real_robot(
     send(answer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP)
 
 
-def test_no_scan_while_a_plan_runs_on_the_real_robot(
-    serve, real_run_plugin, plan
-):
+def test_no_scan_while_a_plan_runs_on_the_real_robot(serve, real_run_plugin, plan):
     answer = serve(
         replace(
             real_run_plugin,
@@ -2123,8 +2133,17 @@ def test_a_demo_carries_how_the_profile_moves_a_walking_base_in_physics(
         Destination(placement=PlacementMode.ZONE),
         Destination(placement=PlacementMode.ON_TOP_OF, object="teapot"),
         Destination(placement=PlacementMode.MARKER),
+        Destination(placement=PlacementMode.INTO, object="teapot"),
+        Destination(placement=PlacementMode.INTO),
     ],
-    ids=["unknown zone", "no zone", "unknown object", "marker without pose"],
+    ids=[
+        "unknown zone",
+        "no zone",
+        "unknown object",
+        "marker without pose",
+        "unknown container",
+        "no container",
+    ],
 )
 def test_a_place_step_naming_what_the_plan_lacks_has_no_demo(
     profiled, plan, destination
@@ -2141,9 +2160,12 @@ def test_a_place_step_naming_what_the_plan_lacks_has_no_demo(
     assert answer.status == HTTPStatus.UNPROCESSABLE_ENTITY
 
 
-def test_a_place_step_on_top_of_an_object_or_at_a_marker_has_a_demo(profiled, plan):
+def test_a_place_step_on_top_of_or_into_an_object_or_at_a_marker_has_a_demo(
+    profiled, plan
+):
     for destination in (
         Destination(placement=PlacementMode.ON_TOP_OF, object="milk"),
+        Destination(placement=PlacementMode.INTO, object="milk"),
         Destination(
             placement=PlacementMode.MARKER, pose=Pose(0.7, 0.3, 0.8, 0, 0, 0, 1)
         ),

@@ -574,7 +574,7 @@ class StepValueCheck:
                 destination.zone,
             )
             return
-        if destination.placement is PlacementMode.ON_TOP_OF:
+        if destination.placement in (PlacementMode.ON_TOP_OF, PlacementMode.INTO):
             object_location = PlanCheck.location(location, DestinationKey.OBJECT)
             if destination.object is None:
                 raise self.missing(

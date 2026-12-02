@@ -43,6 +43,7 @@ from cramera_bridge.live.perception_images import PerceptionCamera, SeenImage
 from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.performing import TaskContext
 from cramera_bridge.plans.actions import DiscoveredActions
+from cramera_bridge.plans.containers import ContainerContents
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.detected_objects import DetectedObjects
 from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
@@ -850,7 +851,7 @@ class PlanGrounding:
                     limits=self.safety, site=self.site
                 ).world_T_plan()
                 return list((world_T_plan @ plan_point)[:3])
-            if destination.placement is PlacementMode.ON_TOP_OF:
+            if destination.placement in (PlacementMode.ON_TOP_OF, PlacementMode.INTO):
                 support = self.copied_bodies.get(destination.object)
                 if support is None:
                     return None
@@ -877,6 +878,8 @@ class PlanGrounding:
                 return f"into {destination.zone}"
             if destination.placement is PlacementMode.ON_TOP_OF:
                 return f"on top of {destination.object}"
+            if destination.placement is PlacementMode.INTO:
+                return f"into {destination.object}"
             if destination.pose is not None:
                 return f"at ({destination.pose.x:.2f}, {destination.pose.y:.2f})"
         return f"where {step.identifier} leaves it"
@@ -937,6 +940,12 @@ class PlanGrounding:
         check = self.validation.check(step=looking, safety=self.workspaces)
         if looking is not action and check.verdict is not ValidationVerdict.FAILED:
             check = replace(check, grounded_action=self.grounded_action(action))
+        container = arguments.container_destination()
+        if container is not None and check.verdict is not ValidationVerdict.FAILED:
+            ContainerContents(self.copied_context.world).put_in(
+                self.copied_bodies[arguments.object_identifier()],
+                self.copied_bodies[container],
+            )
         if (
             self.picks_up(step)
             and check.verdict is not ValidationVerdict.FAILED

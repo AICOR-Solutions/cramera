@@ -45,6 +45,7 @@ from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.performing import PlanPerformance, TaskContext
 from cramera_bridge.plans.actions import DiscoveredActions
 from cramera_bridge.plans.arms import Arms, RobotArms
+from cramera_bridge.plans.containers import SettleIntoContainer
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding, failure_text
 from cramera_bridge.plans.perception_reports import object_name
 from cramera_bridge.plans.regions import RegionBoxes
@@ -728,6 +729,14 @@ class StepRun:
     under a lenient runtime check.
     """
 
+    contact_carries_objects: bool = False
+    """
+    Whether a running physics carries the objects, so an object let go above a
+    container falls into it and moves with it by contact; else each step letting an
+    object go into a container then hangs it from the container, see
+    :class:`SettleIntoContainer`.
+    """
+
     @property
     def attempts(self) -> int:
         """
@@ -813,7 +822,49 @@ class StepRun:
             sees the table without turning to it, and the check that it still lies
             there, within :attr:`regrounding_distance` or, under a lenient runtime
             check, anywhere it may be found; the action alone when the step expects
-            none or acts without looking for its objects.
+            none or acts without looking for its objects. Either way followed by the
+            settling of the object it lets go into a container, see
+            :meth:`settling`.
+        """
+        settling = self.settling(scheduled)
+        if settling is not None:
+            return StepSequence(
+                nodes=[self.checked_step_node(scheduled, action), settling]
+            )
+        return self.checked_step_node(scheduled, action)
+
+    def settling(self, scheduled: ScheduledStep) -> Optional[SettleIntoContainer]:
+        """
+        :param scheduled: A step.
+        :return: The node hanging the object the step lets go into a container from the
+            container, as it comes to rest on the container's floor; None for a step
+            letting nothing go into a container, or where :attr:`contact_carries_objects`.
+        """
+        if self.contact_carries_objects:
+            return None
+        arguments = StepArguments(
+            context=self.context,
+            bodies=self.bodies,
+            action=self.actions.named(scheduled.step.action),
+            step=scheduled.resolved,
+            site=self.site,
+        )
+        container = arguments.container_destination()
+        if container is None:
+            return None
+        return SettleIntoContainer(
+            branch_root=self.bodies[arguments.object_identifier()],
+            new_parent=self.bodies[container],
+        )
+
+    def checked_step_node(
+        self, scheduled: ScheduledStep, action: StatechartNode
+    ) -> StatechartNode:
+        """
+        :param scheduled: A step.
+        :param action: The node of its action, see :meth:`action_node`.
+        :return: The action after the check of the objects the step expects in place,
+            see :meth:`step_node`.
         """
         expected = [
             ExpectedPosition(
