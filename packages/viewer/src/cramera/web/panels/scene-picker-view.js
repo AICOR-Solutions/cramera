@@ -38,6 +38,15 @@ export class ScenePickerView {
   }
 
   /**
+   * Say whether the chosen scene is still loading; the status line over the 3D view
+   * shows how far.
+   * @param {boolean} busy Whether it is loading.
+   */
+  setBusy(busy) {
+    this.#root.setAttribute('aria-busy', String(busy));
+  }
+
+  /**
    * Show the pickers for the current choice.
    */
   render() {

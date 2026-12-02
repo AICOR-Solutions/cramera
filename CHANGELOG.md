@@ -26,6 +26,17 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **A sign wherever a page waits for data.** A turning ring marks each wait, with a
+  bar of how much has arrived where that is known: the status line while a scene's
+  files load ("n of m files", on the scene page, the laboratory page and while the
+  plan builder loads an environment), the plan builder's page while its catalog loads
+  (it showed only the top bar before), a plan run still building its world, a URDF
+  being loaded, the questions panel while a scene's questions are read or an answer
+  is on its way, the graph tabs while their view loads, the live badge and the Live
+  panel until the publisher answers, and the Runs tab until the server first answers.
+  The scene picker reports itself busy while the chosen scene loads. The sign follows
+  both themes and pulses instead of turning where motion is reduced; plugins show it
+  with `showBusy` and `Progress` of `core/busy.js` (#130).
 - **Focusing the camera on a body.** Double-clicking a body in the 3D view selects it
   and glides the camera onto it: near enough to frame a small body, or onto the point
   hit for one too big to frame from where the camera stands, so a double click never

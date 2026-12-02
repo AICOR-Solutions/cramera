@@ -3,6 +3,7 @@
  * Scene changes stay on this page, including a freshly installed simulation or run.
  */
 
+import { Progress } from '../../core/busy.js';
 import { EventBus } from '../../core/event-bus.js';
 import { PageStatus } from '../../core/page-status.js';
 import { sceneOf, withScene } from '../../core/scene-address.js';
@@ -95,10 +96,11 @@ export class LaboratoryPage {
     heading.append(element('h2', '', 'Physical lab · small workbench and PR2'));
     this.#stage = element('section', 'stage');
     this.#stage.setAttribute('aria-label', 'Physical lab 3D view');
-    const status = element('p', 'viewer-status status-line', 'Loading physical lab…');
+    const status = element('p', 'viewer-status status-line');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     this.#status = new PageStatus(this.#document.documentElement, status);
+    this.#status.loading('Loading physical lab…');
     this.#stage.append(status, element('p', 'stage-hint', 'drag orbit · scroll zoom · right-drag pan'));
     const timeline = element('footer', 'workflow');
     timeline.setAttribute('aria-label', 'PR2 recording playback');
@@ -153,7 +155,7 @@ export class LaboratoryPage {
     try {
       const loaded = await this.#environment.createLoader(this.#environment.api).load(
         name, this.#view, this.#lighting, loading.signal,
-        (count, total) => this.#status.loading(`Loading ${name}: ${count} of ${total} files`),
+        (count, total) => this.#status.loading(`Loading ${name}: ${count} of ${total} files`, new Progress(count, total)),
       );
       if (loading.signal.aborted || this.#disposed) { loaded.dispose(); return false; }
       this.#scene?.dispose();

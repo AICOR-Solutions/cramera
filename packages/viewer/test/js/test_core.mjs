@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
+import { BUSY_CLASS, Progress, PROGRESS_CLASS, PROGRESS_PROPERTY, showBusy } from '../../src/cramera/web/core/busy.js';
 import { PageStatus } from '../../src/cramera/web/core/page-status.js';
 import { RequestFailed, ViewerApi } from '../../src/cramera/web/core/viewer-api.js';
 import { ErrorKey, PageState, PageStateAttribute, ViewerEvent, ViewerRoute } from '../../src/cramera/web/protocol.js';
@@ -53,6 +54,49 @@ test('the page status writes the state for tools and the line for people', () =>
   assert.equal(line.textContent, 'Showing cell');
   status.failed('Scene missing');
   assert.equal(line.dataset.state, PageState.FAILED);
+});
+
+test('the page status shows the waiting sign while the page loads, with the progress it knows', () => {
+  const document = new FakeDocument();
+  const line = document.createElement('p');
+  const status = new PageStatus(document.documentElement, line);
+  status.loading('Loading cell: 2 of 8 files', new Progress(2, 8));
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  assert.equal(line.style.getPropertyValue(PROGRESS_PROPERTY), '0.250');
+  status.ready('Showing cell');
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(line.style.getPropertyValue(PROGRESS_PROPERTY), '');
+  status.loading('Loading other');
+  assert.equal(line.classList.contains(PROGRESS_CLASS), false);
+  status.failed('Scene missing');
+  assert.equal(line.getAttribute('aria-busy'), 'false');
+});
+
+// %% waiting sign
+
+test('the waiting sign marks an element, with a bar only where the amount is known', () => {
+  const element = new FakeDocument().createElement('p');
+  showBusy(element, true);
+  assert.equal(element.classList.contains(BUSY_CLASS), true);
+  assert.equal(element.getAttribute('aria-busy'), 'true');
+  assert.equal(element.classList.contains(PROGRESS_CLASS), false);
+  showBusy(element, true, new Progress(3, 12));
+  assert.equal(element.classList.contains(PROGRESS_CLASS), true);
+  assert.equal(element.style.getPropertyValue(PROGRESS_PROPERTY), '0.250');
+  showBusy(element, true, new Progress(0, 0));
+  assert.equal(element.classList.contains(PROGRESS_CLASS), false);
+  assert.equal(element.style.getPropertyValue(PROGRESS_PROPERTY), '');
+  showBusy(element, false, new Progress(12, 12));
+  assert.equal(element.classList.contains(BUSY_CLASS), false);
+  assert.equal(element.classList.contains(PROGRESS_CLASS), false);
+  assert.equal(element.getAttribute('aria-busy'), 'false');
+});
+
+test('progress is a share from 0 to 1, and 0 while the total is unknown', () => {
+  assert.equal(new Progress(5, 10).fraction, 0.5);
+  assert.equal(new Progress(14, 10).fraction, 1);
+  assert.equal(new Progress(3, 0).known, false);
+  assert.equal(new Progress(3, 0).fraction, 0);
 });
 
 // %% API
