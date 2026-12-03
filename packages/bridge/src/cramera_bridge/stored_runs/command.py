@@ -17,6 +17,7 @@ from pathlib import Path
 from typing_extensions import List, Optional, Sequence
 
 from cramera.locations import DataLocations
+from cramera_bridge.exceptions import NoStoredRunNamed
 from cramera_bridge.live.recording_storage import RecordingStorage
 from cramera_bridge.stored_runs.database_uri import DatabaseUri
 from cramera_bridge.stored_runs.replay import (
@@ -301,20 +302,22 @@ class ReplayRunCommand:
             for entry in self.database.entries()
         ]
 
-    def replay(self, run: str) -> SavedScene:
+    def replay(self) -> SavedScene:
         """
-        Replay a run into a bundle; the name is checked before the source builds the
-        run's world.
+        Replay the run :attr:`run` names into a bundle; the name is checked before the
+        source builds the run's world.
 
-        :param run: The identifier of the run.
         :return: The saved bundle.
+        :raises NoStoredRunNamed: When the command names no run.
         :raises UnknownStoredRun: When the database holds no such run.
         :raises InvalidSceneName: When the name is no bundle name.
         :raises SharedScenesUnavailable: For an unconfigured shared directory.
         :raises SceneNameTaken: When a scenes directory already holds the name, other
             than the destination for a run that :attr:`adds_a_run`.
         """
-        entry = self.database.entry(run)
+        if self.run is None:
+            raise NoStoredRunNamed()
+        entry = self.database.entry(self.run)
         name = SceneName(
             self.name or EntrySceneName(entry, self.database.uri).text()
         ).text
@@ -356,4 +359,4 @@ def main(arguments: Optional[Sequence[str]] = None) -> None:
         for line in command.listing():
             print(line)
         return
-    print(f"saved {command.replay(command.run).scene}")
+    print(f"saved {command.replay().scene}")

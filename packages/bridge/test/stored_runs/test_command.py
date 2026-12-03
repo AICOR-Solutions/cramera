@@ -15,6 +15,7 @@ from cramera_bridge.database.runs import PlanDatabase, SavedRun
 from cramera_bridge.documents import DocumentFile
 from cramera_bridge.exceptions import (
     InvalidFramesPerSecond,
+    NoStoredRunNamed,
     SceneNameTaken,
     UnknownStoredRun,
 )
@@ -111,10 +112,16 @@ def test_without_a_run_the_runs_are_listed(source, locations):
     ]
 
 
+def test_a_command_naming_no_run_replays_none(source, locations):
+    with pytest.raises(NoStoredRunNamed):
+        command(source, locations).replay()
+    assert source.built == []
+
+
 def test_a_run_is_saved_under_its_task_and_identifier(source, locations):
     replaying = command(source, locations, "7")
 
-    saved = replaying.replay(replaying.run)
+    saved = replaying.replay()
 
     assert saved.scene == "slide_the_milk-7"
     [entry] = index(locations.local_scenes).scenes
@@ -128,7 +135,7 @@ def test_a_run_is_saved_under_its_task_and_identifier(source, locations):
 def test_a_run_without_a_task_is_named_after_its_database(source, locations):
     replaying = command(source, locations, "8")
 
-    assert replaying.replay(replaying.run).scene == "kitchen_runs-8"
+    assert replaying.replay().scene == "kitchen_runs-8"
     assert [
         frame[DRAWER]
         for frame in trajectory(locations.local_scenes, "kitchen_runs-8").frames
@@ -157,7 +164,7 @@ def test_a_name_made_of_a_uri_naming_no_database_says_it_is_a_run():
 def test_a_run_is_saved_under_the_name_and_task_given(source, locations):
     replaying = command(source, locations, "7", "--name", "demo", "--task", "push")
 
-    replaying.replay(replaying.run)
+    replaying.replay()
 
     [entry] = index(locations.local_scenes).scenes
     assert (entry.name, entry.task) == ("demo", "push")
@@ -168,7 +175,7 @@ def test_the_span_and_frame_rate_given_shape_the_bundle(source, locations):
         source, locations, "7", "--from", "0.5", "--frames-per-second", "4"
     )
 
-    saved = replaying.replay(replaying.run)
+    saved = replaying.replay()
 
     recorded = trajectory(locations.local_scenes, saved.scene)
     assert recorded.frames_per_second == 4.0
@@ -189,7 +196,7 @@ def test_a_taken_name_is_refused_before_the_world_is_built(source, locations):
     replaying = command(source, locations, "7", "--name", "demo")
 
     with pytest.raises(SceneNameTaken):
-        replaying.replay(replaying.run)
+        replaying.replay()
     assert source.built == []
 
 
@@ -197,14 +204,14 @@ def test_a_run_the_database_does_not_hold_is_refused(source, locations):
     replaying = command(source, locations, "9")
 
     with pytest.raises(UnknownStoredRun) as refusal:
-        replaying.replay(replaying.run)
+        replaying.replay()
     assert refusal.value.offered == ["7", "8"]
 
 
 def test_a_further_run_joins_the_bundle_of_the_same_name(source, locations):
     for _ in range(2):
         replaying = command(source, locations, "7", "--name", "demo", "--add-run")
-        replaying.replay(replaying.run)
+        replaying.replay()
 
     with Session(PlanDatabase(locations.local_scenes / "demo").engine()) as session:
         assert len(session.scalars(select(SavedRun)).all()) == 2
@@ -213,7 +220,7 @@ def test_a_further_run_joins_the_bundle_of_the_same_name(source, locations):
 def test_a_run_is_saved_into_the_shared_directory(source, locations):
     replaying = command(source, locations, "7", "--name", "demo", "--shared")
 
-    replaying.replay(replaying.run)
+    replaying.replay()
 
     assert [entry.name for entry in index(locations.shared_scenes).scenes] == ["demo"]
     assert not (locations.local_scenes / "demo").exists()

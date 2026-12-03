@@ -1053,6 +1053,16 @@ class UnknownStoredRun(StoredRunError):
 
 
 @dataclass
+class NoStoredRunNamed(StoredRunError):
+    """
+    A replay asked of a command that names no run, which lists the runs instead.
+    """
+
+    def message(self) -> str:
+        return "No run is named to replay; without one, the runs are listed."
+
+
+@dataclass
 class DegreesOfFreedomNotInTheWorld(StoredRunError):
     """
     A stored run naming degrees of freedom the world it is replayed in does not hold.
