@@ -35,6 +35,17 @@ which this repository was mirrored until 22 Oct 2026.
   routes, so its checks and Stop apply unchanged. It listens on a loopback address
   only, behind an access token; further tools come from the entry point group
   `cramera.mcp_tools`.
+- **An open plan builder page follows the agent live.** The agent's working plan is
+  shared with the plan builder (`shared-plan` route, topic `plan-builder/shared-plan`
+  of the update stream), and every open page shows each change at once under the note
+  "An agent is editing this plan". A person's unsaved edits are never replaced
+  silently: the page asks (*Keep my plan* / *Take the agent's plan*). The person's edits
+  of the agent's plan go back, so the agent's next tool works on them and its answer
+  says `changedInPage`. An agent's validation plays in the page as if the person had
+  pressed *Validate* (the motion, then the findings), its simulation shows as any run,
+  and the page's Stop stops it. Sharing only displays: nothing is validated, staged or
+  run by the page, on the real robot neither. A validation request says with `shared`
+  whether the pages follow it.
 - **Putting an object into a container.** A place step can put its object into a
   container object of the plan (placement `into`, "into a container" on the plan
   builder page): let go above a free spot of the container's floor, clear of its rim,

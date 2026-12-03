@@ -21,7 +21,12 @@ from cramera_protocol.plan_builder import (
     RunRequest,
     RunStatus,
 )
-from cramera_protocol.validation import ValidationReport, ValidationRequest
+from cramera_protocol.validation import (
+    SharedPlan,
+    SharedPlanAuthor,
+    ValidationReport,
+    ValidationRequest,
+)
 from cramera_mcp.exceptions import NoWorkingPlan, UnknownTemplate
 from cramera_mcp.reports import RunProgress, ValidationOutcome
 from cramera_mcp.simulation import SimulationMode, SimulationOnly
@@ -56,6 +61,18 @@ class PlanBuilderSession:
     simulated_plan: Optional[PlanDocument] = field(default=None, repr=False)
     """
     The plan the simulation started last performs, to name its steps.
+    """
+
+    shared_version: int = 0
+    """
+    The version of the shared plan the working plan is: the one the agent shared last,
+    or the person's edits taken last.
+    """
+
+    changed_in_page: bool = False
+    """
+    Whether the working plan was replaced by the person's edits in a plan builder page
+    since the agent was last told.
     """
 
     # %% requests
@@ -97,6 +114,35 @@ class PlanBuilderSession:
 
     # %% the working plan
 
+    def share(self) -> None:
+        """
+        Show the working plan in every open plan builder page.
+        """
+        posted = SharedPlan(
+            plan=self.working_plan,
+            identifier=self.saved_identifier,
+            author=SharedPlanAuthor.AGENT,
+        )
+        answer = self.post(PlanBuilderRoute.SHARED_PLAN, posted.to_json())
+        self.shared_version = SharedPlan.from_json(answer.accepted_body()).version
+
+    def take_page_changes(self) -> None:
+        """
+        Take the person's edits of the working plan in a plan builder page as the
+        working plan, when they came after the agent's last share.
+        """
+        shared = SharedPlan.from_json(self.get(PlanBuilderRoute.SHARED_PLAN))
+        if (
+            shared.version <= self.shared_version
+            or shared.author is not SharedPlanAuthor.PERSON
+            or shared.plan is None
+        ):
+            return
+        self.working_plan = shared.plan
+        self.saved_identifier = shared.identifier
+        self.shared_version = shared.version
+        self.changed_in_page = True
+
     def plan(self) -> PlanDocument:
         """
         :return: The working plan.
@@ -116,6 +162,7 @@ class PlanBuilderSession:
         """
         self.working_plan = plan
         self.saved_identifier = saved_identifier
+        self.share()
         return plan
 
     def new_plan(self, name: str, task: str) -> PlanDocument:
@@ -159,6 +206,7 @@ class PlanBuilderSession:
         :raises ProtocolError: When the document is no plan.
         """
         self.working_plan = PlanDocument.from_json(document)
+        self.share()
         return self.working_plan
 
     def check(self) -> Optional[str]:
@@ -183,7 +231,8 @@ class PlanBuilderSession:
         self.simulation_only().require_simulation()
         plan = self.plan()
         answer = self.post(
-            PlanBuilderRoute.VALIDATE, ValidationRequest(plan=plan).to_json()
+            PlanBuilderRoute.VALIDATE,
+            ValidationRequest(plan=plan, shared=True).to_json(),
         )
         if answer.refused:
             return ValidationOutcome.from_refusal(answer.refusal().reason)
@@ -242,6 +291,7 @@ class PlanBuilderSession:
             self.post(PlanBuilderRoute.PLANS, record.to_json()).accepted_body()
         )
         self.saved_identifier = saved.identifier
+        self.share()
         return saved
 
     def saved_plans(self) -> PlanList:

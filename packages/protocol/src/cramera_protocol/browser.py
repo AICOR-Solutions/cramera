@@ -188,6 +188,9 @@ from cramera_protocol.validation import (
     ValidationPreviewKey,
     ValidationReportKey,
     ValidationRequestKey,
+    SharedPlanAuthor,
+    SharedPlanKey,
+    SharedValidationKey,
 )
 from cramera_protocol.plan_builder import (
     PlanBuilderName,
@@ -825,6 +828,9 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     StepMotionKey,
     MotionFrameKey,
     ValidationPreviewKey,
+    SharedPlanAuthor,
+    SharedPlanKey,
+    SharedValidationKey,
     DiagnosticCode,
     DiagnosticSeverity,
     DiagnosticKey,

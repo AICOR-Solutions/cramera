@@ -46,6 +46,7 @@ from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.runs import DemoRunner
 from cramera_plan_builder.scans import SceneScans
+from cramera_plan_builder.shared_plans import SharedPlans
 from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
@@ -96,6 +97,8 @@ from cramera_protocol.robot_profile import (
     RobotProfileVariable,
 )
 from cramera_protocol.validation import (
+    SharedPlan,
+    SharedValidation,
     StepFailureReason,
     StepValidation,
     StepVerdict,
@@ -129,6 +132,12 @@ LAYOUTS_TOPIC_INTERVAL = 5.0
 """
 Seconds between two reads of the kept layouts; a layout kept or reset by a route is
 read at once.
+"""
+
+SHARED_PLAN_TOPIC_INTERVAL = 5.0
+"""
+Seconds between two reads of the shared plan; a plan shared or a validation of it
+noted is read at once.
 """
 
 TWIN_PROBE_TIMEOUT = 1.0
@@ -365,6 +374,11 @@ class PlanBuilderRoutes:
     Has the layouts' topic read at once after a route kept or reset a layout.
     """
 
+    shared_plans: SharedPlans = field(default_factory=SharedPlans)
+    """
+    The plan an agent works on, shown by the open pages.
+    """
+
     @property
     def profile(self) -> ConfiguredProfile:
         """
@@ -429,6 +443,12 @@ class PlanBuilderRoutes:
                 self.answer_validation_preview,
             ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.CHECK, self.answer_check),
+            PluginRoute(
+                HttpMethod.GET, PlanBuilderRoute.SHARED_PLAN, self.answer_shared_plan
+            ),
+            PluginRoute(
+                HttpMethod.POST, PlanBuilderRoute.SHARED_PLAN, self.answer_share_plan
+            ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.REACH, self.answer_reach),
             PluginRoute(
                 HttpMethod.POST, PlanBuilderRoute.LAYOUT_SAVE, self.answer_layout_save
@@ -462,7 +482,7 @@ class PlanBuilderRoutes:
             the reads of the live publisher its runs publish on, named
             ``live/<route>`` below the plugin as the viewer names the default
             publisher's, the run's state, the real robot's posture, the motion of the
-            validation started last and the kept layouts.
+            validation started last, the kept layouts and the plan an agent shares.
         """
         publisher = urlsplit(self.live_url)
         live = LiveRelay(host=publisher.hostname, port=publisher.port).topics()
@@ -493,6 +513,12 @@ class PlanBuilderRoutes:
                 read=self.layouts_json,
                 interval=LAYOUTS_TOPIC_INTERVAL,
                 signal=self.layout_changes,
+            ),
+            Topic(
+                name=PlanBuilderTopic.SHARED_PLAN,
+                read=self.shared_plans.current,
+                interval=SHARED_PLAN_TOPIC_INTERVAL,
+                signal=self.shared_plans.signal,
             ),
         ]
 
@@ -946,7 +972,9 @@ class PlanBuilderRoutes:
         """
         Validate a plan the plan builder checked: a step naming a skill the robot
         profile does not offer fails it, else every step is tried in a copy of the twin.
-        The plan may run where a run needs a validated plan once it passed.
+        The plan may run where a run needs a validated plan once it passed. A
+        validation the request shares, as an agent's, is noted on the shared plan for
+        the pages following it.
 
         :param request: A request whose body is a :class:`ValidationRequest`.
         :return: The :class:`ValidationReport`, without the grounding it passes on,
@@ -960,14 +988,49 @@ class PlanBuilderRoutes:
             the gate stays as it was.
         """
         self.warm_ups.release()
-        before = self.runner.refuse_to_validate()
-        demo = self.runnable(ValidationRequest.from_json(self.body(request)).plan)
-        report = self.report_unoffered_skills(demo.plan) or self.validations.validate(
-            self.profile.validation_order(demo)
-        )
-        self.runner.refuse_validated(before)
-        self.gate.record(demo.plan, report)
-        return Response.of_json(replace(report, grounding=None))
+        asked = ValidationRequest.from_json(self.body(request))
+        plan = asked.plan
+        since = self.validations.previews.validation
+        if asked.shared:
+            self.shared_plans.validation_started(plan, since)
+        ended = SharedValidation(since=since, refusal="The validation stopped.")
+        # User-facing (approved exception): the pages following a validation of the
+        # shared plan say why it ended without a report; the refusal is raised on.
+        try:
+            before = self.runner.refuse_to_validate()
+            demo = self.runnable(plan)
+            report = self.report_unoffered_skills(
+                demo.plan
+            ) or self.validations.validate(self.profile.validation_order(demo))
+            self.runner.refuse_validated(before)
+            self.gate.record(demo.plan, report)
+            shown = replace(report, grounding=None)
+            ended = SharedValidation(since=since, report=shown)
+        except PlanBuilderError as refusal:
+            ended = SharedValidation(since=since, refusal=refusal.message())
+            raise
+        finally:
+            self.shared_plans.validation_ended(plan, ended)
+        return Response.of_json(shown)
+
+    def answer_shared_plan(self, request: Request) -> Response:
+        """
+        :param request: A request for the shared plan.
+        :return: The plan an agent shared last, or a person's edits of it, with its
+            latest validation.
+        """
+        return Response.of_json(self.shared_plans.current())
+
+    def answer_share_plan(self, request: Request) -> Response:
+        """
+        Share a plan with every open page. It only shows the plan: nothing is
+        validated, staged or run, on the real robot neither.
+
+        :param request: A request whose body is a :class:`SharedPlan`.
+        :return: The shared plan under its new version.
+        """
+        posted = SharedPlan.from_json(self.body(request))
+        return Response.of_json(self.shared_plans.share(posted))
 
     def answer_check(self, request: Request) -> Response:
         """

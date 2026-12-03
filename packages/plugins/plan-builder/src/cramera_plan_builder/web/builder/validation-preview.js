@@ -113,10 +113,14 @@ export class PreviewFeed {
   finished = false;
 
   /**
-   * Take only the steps of a validation started from now on.
+   * Take only the steps of a validation started from now on, or after the validation
+   * numbered `since`.
+   * @param {number|undefined} since The number of the validation started before the
+   *   one to take, as an agent's validation the page follows says; undefined for the
+   *   page's own, which starts after every validation it heard of.
    */
-  begin() {
-    this.#since = this.known ?? 0;
+  begin(since = undefined) {
+    this.#since = since ?? this.known ?? 0;
     this.#adopted = null;
     this.#taken = 0;
     this.finished = false;

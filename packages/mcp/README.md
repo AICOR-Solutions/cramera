@@ -19,6 +19,11 @@ claude mcp add --transport http cramera http://127.0.0.1:8722/mcp \
   `plans`), so its checks, the validation gate and Stop apply unchanged. The server
   keeps one working plan; `set_plan` takes the whole plan document
   (`cramera_protocol.plan_builder.PlanDocument` as JSON).
+- **A person watching.** Each change of the working plan is posted to `shared-plan`, and
+  every open plan builder page shows it; its validations are sent with `shared`, so the
+  pages play them too. Before each tool, the server reads `shared-plan`: edits a person
+  made in the page since become the working plan, and the answer carries
+  `changedInPage`.
 - **Tools.** `get_site`, `list_templates`, `load_template`, `list_objects`, `new_plan`,
   `get_plan`, `set_plan`, `validate_plan`, `simulate_plan` (`physics` false or true,
   waits for the end), `get_simulation`, `stop_simulation`, `save_plan`,

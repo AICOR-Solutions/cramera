@@ -81,6 +81,14 @@ test('a validation started after the page\'s own is not mixed into it', () => {
   assert.equal(feed.known, 2);
 });
 
+test('an agent\'s validation the page follows is played from its first preview, even one seen already', () => {
+  const feed = new PreviewFeed();
+  feed.take(preview(5, true, [motion(1, [0, 1])]));
+  feed.begin(4);
+
+  assert.equal(feed.take(preview(5, true, [motion(1, [0, 1]), motion(2, [1, 2])])).length, 2);
+});
+
 test('a page that asks for no validation plays none', () => {
   const feed = new PreviewFeed();
 
