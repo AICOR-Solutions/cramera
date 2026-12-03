@@ -17,6 +17,7 @@ from cramera_bridge.laboratory.grasping import PadContactClosing, VesselReachAct
 from cramera_bridge.laboratory.mobility import DriveAction, MechanismAction
 from cramera_bridge.laboratory.workflow import LaboratoryWorkflowDemo, Station
 from cramph.composites import Parallel
+from giskardpy.motion_statechart.graph_node import Task
 from giskardpy.motion_statechart.tasks.cartesian_tasks import (
     CartesianPose,
     CartesianPosition,
@@ -45,6 +46,28 @@ def of_type(node, node_type):
     :return: The nodes of that class below the node, in execution order.
     """
     return [each for each in node.descendants if isinstance(each, node_type)]
+
+
+def holds_base(node, base):
+    """
+    :param node: A plan node.
+    :param base: The robot's base.
+    :return: Whether the node holds the base where it stands.
+    """
+    return isinstance(node, HoldPose) and node.kinematic_chain.tip is base
+
+
+def holds_base_throughout(node, base):
+    """
+    :param node: A plan node.
+    :param base: The robot's base.
+    :return: Whether the node holds the base for as long as it runs: it holds the base
+        itself, or it runs its nodes at once and one of them holds the base throughout.
+    """
+    return holds_base(node, base) or (
+        isinstance(node, Parallel)
+        and any(holds_base_throughout(child, base) for child in node.children)
+    )
 
 
 def tool_goals(node):
@@ -198,7 +221,7 @@ def test_the_fingers_let_go_of_a_vessel_with_the_tool_held(workflow_plan):
             )
 
 
-def test_every_drive_ends_at_a_stand_and_every_other_step_holds_the_base(
+def test_every_drive_ends_at_a_stand_and_every_other_motion_holds_the_base(
     workflow_plan,
 ):
     demo, context, plan = workflow_plan
@@ -210,11 +233,19 @@ def test_every_drive_ends_at_a_stand_and_every_other_step_holds_the_base(
     for drive in drives:
         assert drive.target.to_np().tobytes() in stands
     base = context.robot.root
-    for step in plan.children:
-        holds = [
-            node for node in of_type(step, HoldPose) if node.kinematic_chain.tip is base
-        ]
-        assert isinstance(step, DriveAction) or holds
+    motions = [
+        motion
+        for motion in of_type(plan, Task)
+        if not holds_base(motion, base)
+        and not any(isinstance(ancestor, DriveAction) for ancestor in motion.path)
+    ]
+    assert motions
+    unheld = [
+        (type(Action.enclosing_action_of(node=motion)).__name__, type(motion).__name__)
+        for motion in motions
+        if not any(holds_base_throughout(ancestor, base) for ancestor in motion.path)
+    ]
+    assert unheld == []
 
 
 def test_the_door_and_the_lid_are_opened_and_closed_again(workflow_plan):

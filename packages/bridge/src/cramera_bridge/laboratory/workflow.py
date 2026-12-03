@@ -20,7 +20,6 @@ from pathlib import Path
 import numpy as np
 from typing_extensions import Dict, List, Optional, Tuple
 
-from coraplex.robot_plans.actions.core.pick_up import GraspingAction
 from coraplex.robot_plans.actions.core.robot_body import MoveManipulatorAction
 from cramph.composites import Sequence
 from cramph.node import StatechartNode
@@ -50,6 +49,7 @@ from cramera_bridge.laboratory.grasping import PadContact
 from cramera_bridge.laboratory.handling import VesselGrip, VesselTaskDemo
 from cramera_bridge.laboratory.mobility import (
     DriveAction,
+    HeldBaseGraspingAction,
     HeldBaseGripperAction,
     HeldBaseJointsAction,
     MechanismAction,
@@ -1219,7 +1219,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         arm = context.robot.left_arm
         return [
-            GraspingAction(
+            HeldBaseGraspingAction(
                 grasp_candidate=grasp,
                 arm=arm,
                 approach_clearance=self.handle_clearance,
