@@ -101,6 +101,7 @@ export function register(context) {
 | `info` | The viewer's information; `info[ViewerInfoKey.SERVING]` is `Serving.STATIC` on a static site, where plugin routes do not exist. |
 | `api` | The `ViewerApi`; `api.url('/api/plugins/<name>/<route>')` gives a route's URL below the page's base. |
 | `view` | The `SceneView`: `scene`, `content`, `camera`, `renderer`, `requestRender()`. |
+| `scenes` | The `SceneOffers` of the scene picker: `offer(name, [new SceneOffer(entry, make)], notes)` offers scenes the plugin makes when first opened, such as stored runs, after the saved bundles. `entry` is an index entry by `IndexEntryKey` naming the bundle and its labels; `make(report)` makes it, telling how far with `report(text, progress)`, and settles with the bundle's name, which the picker then opens and offers as saved. `notes` follow the status line's sentence. |
 
 Rules for browser modules:
 

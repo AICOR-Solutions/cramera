@@ -1,7 +1,7 @@
 # Runs every package's tests on its own, as CRAM's rules ask, with the coverage floor
 # of 85 %, and checks that the Python code is formatted. CI has no CRAM workspace, so
-# cramera-questions, cramera-bridge and the plan builder run only their tests without
-# CRAM, measured over the modules those tests reach.
+# cramera-questions, cramera-bridge, the plan builder and the stored runs plugin run
+# only their tests without CRAM, measured over the modules those tests reach.
 name: Tests
 
 on:
@@ -51,6 +51,7 @@ jobs:
               --cov=cramera_bridge.questions.recorded.bundle
               --cov=cramera_bridge.questions.recorded.urdf
               --cov=cramera_bridge.scenes.presentation
+              --cov=cramera_bridge.stored_runs.database_uri
           # The converter's tests need usd-core; the viewer is installed as well, so
           # the screenshot step is tested.
           - package: usd
@@ -62,6 +63,9 @@ jobs:
           - package: plugins/scene-runs
             module: cramera_scene_runs
             install: -e ./packages/plugins/scene-runs
+          - package: plugins/stored-runs
+            module: cramera_stored_runs
+            install: -e ./packages/plugins/stored-runs
           - package: plugins/laboratory
             module: cramera_laboratory
             install: -e './packages/plugins/laboratory[physics]' -e ./packages/bridge
