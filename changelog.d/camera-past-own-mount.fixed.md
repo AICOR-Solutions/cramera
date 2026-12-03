@@ -4,4 +4,4 @@
   the view was uniformly grey. It now ignores surfaces nearer than 20 cm, as CRAM's
   `VisibleTo` does; a camera that names its own usable range (`camera_range`) is traced
   over that range instead, as CRAM renders the camera's own images, and never farther
-  than 10 m (#135).
+  than 10 m.
