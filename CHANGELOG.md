@@ -470,6 +470,13 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A PR2's camera view shows the world again, not its own head.** The world model
+  camera counted every surface from 5 cm ahead of the lens as seen, and the collision
+  mesh of a PR2's head mount wraps its kinect up to 7 cm ahead, so every ray hit it and
+  the view was uniformly grey. It now ignores surfaces nearer than 20 cm, as CRAM's
+  `VisibleTo` does; a camera that names its own usable range (`camera_range`) is traced
+  over that range instead, as CRAM renders the camera's own images, and never farther
+  than 10 m.
 - **A live session no longer hangs when the world's lock meets the publisher's.**
   semantic_digital_twin announces state and model changes while it holds the world's
   own lock, its outermost one, and the publisher's callbacks then took the publisher's
