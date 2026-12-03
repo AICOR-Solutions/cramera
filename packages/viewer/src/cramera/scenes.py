@@ -5,7 +5,7 @@ The scene bundles the viewer can show, from several scenes directories.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -218,18 +218,13 @@ class BundleEntryReader:
         :return: How the pickers offer the bundle: the labels a person gave win over
             the names the models carry.
         """
-        robot = description.robot_name or (
-            description.robot.name if description.robot is not None else ""
-        )
         environment = description.environment_name or (
             "+".join(model.name for model in description.models if not model.robot)
             or None
         )
-        return SceneIndexEntry(
-            name=self.bundle.name,
-            robot=robot,
+        return replace(
+            SceneIndexEntry.of_scene(self.bundle.name, description),
             environment=environment,
-            task=description.task,
         )
 
 

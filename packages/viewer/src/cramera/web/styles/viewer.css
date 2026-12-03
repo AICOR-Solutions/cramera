@@ -298,6 +298,8 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .picker > span::after { content: ":"; }
 .picker select { width: 100%; font-size: 12.5px; }
 .picker select:disabled { opacity: 1; color: var(--text-muted); }
+.scene-picker[data-filtered="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.picker-all { align-self: end; font-size: 12.5px; white-space: nowrap; }
 
 /* %% stage */
 
@@ -773,7 +775,7 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 /* %% phones: the pickers wrap, a phone on its side gives the stage the screen's height */
 
 @media (max-width: 560px) {
-  .scene-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scene-picker, .scene-picker[data-filtered="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scene-picker > .picker:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 

@@ -43,6 +43,7 @@ from cramera_protocol.plan_builder import (
     PlanStep,
     StepConstraint,
 )
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.viewer import EnvironmentVariable
 from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
@@ -274,6 +275,17 @@ def test_an_environment_bundle_names_the_recording(document, locations):
     demo = PlannedTaskDemo.of_document(document, port=0)
     assert demo.scene_name() == "lab_pr2_pr2_pick_and_place"
     assert demo.environment_name == "Test laboratory"
+
+
+def test_a_plan_names_its_robot_task_with_or_without_an_environment(
+    document, demo, locations
+):
+    assert demo.robot_task == RobotTask(robot="pr2", task=document.plan.name)
+    document.environment_directory = str(PLANS / "lab")
+    in_lab = PlannedTaskDemo.of_document(document, port=0)
+    assert in_lab.robot_task == RobotTask(
+        environment="lab", robot="pr2", task=document.plan.name
+    )
 
 
 def test_an_object_far_from_its_pose_fails_the_task(demo, built):

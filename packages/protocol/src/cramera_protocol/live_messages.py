@@ -19,6 +19,7 @@ from cramera_protocol.bundle.statecharts import ChartEdge
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.exceptions import InvalidDocumentValue
 from cramera_protocol.geometry import NumberArray, Pose, Vector3
+from cramera_protocol.robot_task import RobotTask
 
 # %% values
 
@@ -1713,6 +1714,11 @@ class RecordingSaveRequestKey(StrEnum):
     Whether the recording is a further run of a bundle that already holds the name.
     """
 
+    ROBOT_TASK = "robotTask"
+    """
+    The robot task the run performed.
+    """
+
 
 @dataclass(kw_only=True)
 class RecordingSaveRequest(JsonDocument):
@@ -1767,6 +1773,14 @@ class RecordingSaveRequest(JsonDocument):
     """
     Whether a bundle of the same name in the destination is replaced by this run, which
     joins the runs its plan database holds, instead of refusing the name.
+    """
+
+    robot_task: Optional[RobotTask] = document_field(
+        RecordingSaveRequestKey.ROBOT_TASK, default=None
+    )
+    """
+    The robot task the run performed, as a robot task demo names it, or None to keep the
+    recorded one.
     """
 
 

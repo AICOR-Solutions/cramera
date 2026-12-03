@@ -36,6 +36,7 @@ from cramera_protocol.bundle.index import ReservedSceneName, SceneIndexEntry, Sc
 from cramera_protocol.bundle.scene import SceneDescription
 from cramera_protocol.bundle.statecharts import Statecharts
 from cramera_protocol.bundle.trajectory import Trajectory
+from cramera_protocol.timestamps import utc_stamp
 from cramera_protocol.live_messages import (
     RecordingSaveRequest,
     RecordingState,
@@ -132,17 +133,18 @@ class RecordingStorage:
             ),
         )
         frame_range.require_within(trajectory.frame_count())
+        recorded_at = datetime.now(timezone.utc)
         bundle = BundleDirectory(target_directory / name)
         staging = bundle.staging()
         shutil.copytree(self.bundle, staging, dirs_exist_ok=True)
-        scene = SavedBundle(staging, frame_range).rewrite(name, request)
+        scene = SavedBundle(staging, frame_range).rewrite(name, request, recorded_at)
         earlier_runs = PlanDatabase(bundle.path)
         database = (
             earlier_runs.copy_into(staging)
             if earlier_runs.path.exists()
             else PlanDatabase(staging)
         )
-        run = database.add_run(datetime.now(timezone.utc))
+        run = database.add_run(recorded_at)
         bundle.publish(staging)
         SceneIndexFile(
             target_directory,
@@ -151,15 +153,7 @@ class RecordingStorage:
                 if request.destination is SceneDestination.LOCAL
                 else SceneSource.SHARED
             ),
-        ).register(
-            SceneIndexEntry(
-                name=name,
-                robot=scene.robot_name
-                or ("" if scene.robot is None else scene.robot.name),
-                environment=scene.environment_name,
-                task=scene.task,
-            )
-        )
+        ).register(SceneIndexEntry.of_scene(name, scene))
         self.discard()
         return StoredRun(PlanDatabase(bundle.path), run)
 
@@ -180,13 +174,16 @@ class SavedBundle:
     The frames kept.
     """
 
-    def rewrite(self, name: str, request: RecordingSaveRequest) -> SceneDescription:
+    def rewrite(
+        self, name: str, request: RecordingSaveRequest, recorded_at: datetime
+    ) -> SceneDescription:
         """
         Trim the copy's trajectory, statecharts, segments, plan steps and detected
         events to the kept frames, and name it.
 
         :param name: The saved name.
         :param request: The save request with the labels a person gave.
+        :param recorded_at: When the run is saved.
         :return: The rewritten scene description.
         """
         kept = slice(self.frame_range.first, self.frame_range.last + 1)
@@ -224,6 +221,8 @@ class SavedBundle:
             robot_name=self.label(request.robot, scene.robot_name),
             environment_name=self.label(request.environment, scene.environment_name),
             task=self.label(request.task, scene.task),
+            robot_task=request.robot_task or scene.robot_task,
+            recorded_at=utc_stamp(recorded_at),
             world_bound=None,
             bundle_signature=None,
         )

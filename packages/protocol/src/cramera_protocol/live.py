@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing_extensions import List, Optional
 
 from cramera_protocol.document import JsonDocument, document_field
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
 
 # %% routes
@@ -332,6 +333,11 @@ class LiveInfoKey(StrEnum):
     The identity of the world model the live bundle shows.
     """
 
+    ROBOT_TASK = "robotTask"
+    """
+    The robot task the run performs.
+    """
+
 
 @dataclass(kw_only=True)
 class LiveInfo(JsonDocument):
@@ -375,6 +381,14 @@ class LiveInfo(JsonDocument):
     The identity of the world model; when it differs from
     :attr:`~cramera_protocol.bundle.scene.SceneDescription.bundle_signature` of the
     loaded live bundle, the bundle is out of date.
+    """
+
+    robot_task: Optional[RobotTask] = document_field(
+        LiveInfoKey.ROBOT_TASK, default=None
+    )
+    """
+    The robot task the run performs, or None when the run does not name one; a page
+    whose address names a robot task shows only a run of it.
     """
 
     def __post_init__(self) -> None:

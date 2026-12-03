@@ -5,7 +5,7 @@ import { EventBus } from '../../src/cramera/web/core/event-bus.js';
 import { BUSY_CLASS, Progress, PROGRESS_CLASS, PROGRESS_PROPERTY, showBusy } from '../../src/cramera/web/core/busy.js';
 import { PageStatus } from '../../src/cramera/web/core/page-status.js';
 import { RequestFailed, ViewerApi } from '../../src/cramera/web/core/viewer-api.js';
-import { ErrorKey, PageState, PageStateAttribute, ViewerEvent, ViewerRoute } from '../../src/cramera/web/protocol.js';
+import { ErrorKey, PageState, PageStateAttribute, RobotTaskKey, ViewerEvent, ViewerRoute } from '../../src/cramera/web/protocol.js';
 import { FakeDocument } from './support/fake-document.mjs';
 
 // %% event bus
@@ -146,12 +146,71 @@ test('an error answer that is not JSON falls back to the status text', async () 
 
 // %% scene addresses
 
-import { SCENE_PARAMETER, sceneOf, withScene } from '../../src/cramera/web/core/scene-address.js';
+import { robotTaskOf, SCENE_PARAMETER, sceneOf, withLive, withNewest, withRobotTask, withScene } from '../../src/cramera/web/core/scene-address.js';
+import { comparable, describeRobotTask, isNamedAfter, isRobotTask } from '../../src/cramera/web/core/robot-task.js';
 
 test('a page address names the bundle to show', () => {
   assert.equal(sceneOf(`https://sunava.github.io/cramera/?${SCENE_PARAMETER}=cell&x=1`), 'cell');
   assert.equal(sceneOf('https://sunava.github.io/cramera/'), null);
   assert.equal(withScene('https://sunava.github.io/cramera/?x=1', 'a b').href, 'https://sunava.github.io/cramera/?x=1&scene=a+b');
+});
+
+test('a page address names a robot task by its robot, task and environment', () => {
+  const href = 'http://localhost:8711/?robot=panda_omron&task=TurnOnSinkFaucet&live=http://127.0.0.1:8765';
+  assert.deepEqual(robotTaskOf(href), { [RobotTaskKey.ROBOT]: 'panda_omron', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' });
+  assert.deepEqual(robotTaskOf('http://localhost:8711/?environment=loft&task='), { [RobotTaskKey.ENVIRONMENT]: 'loft' });
+  assert.equal(robotTaskOf('http://localhost:8711/?scene=cell'), null);
+});
+
+test('showing a bundle names its robot and task, and its environment only where the address did', () => {
+  const faucet = { [RobotTaskKey.ENVIRONMENT]: 'loft', [RobotTaskKey.ROBOT]: 'pr2', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  const shown = withScene('http://localhost:8711/?live=http://127.0.0.1:8765&panel=live', 'loft_pr2_TurnOnSinkFaucet', faucet);
+  assert.equal(shown.href, 'http://localhost:8711/?panel=live&scene=loft_pr2_TurnOnSinkFaucet&robot=pr2&task=TurnOnSinkFaucet');
+  const narrowed = withScene('http://localhost:8711/?environment=galley&robot=pr2', 'loft_pr2_TurnOnSinkFaucet', faucet);
+  assert.deepEqual(robotTaskOf(narrowed.href), faucet);
+  const plain = withScene(narrowed.href, 'cell', null);
+  assert.equal(plain.href, 'http://localhost:8711/?scene=cell');
+  assert.equal(withRobotTask('http://localhost:8711/?robot=pr2', { [RobotTaskKey.ROBOT]: 'tiago' }).href, 'http://localhost:8711/?robot=tiago');
+});
+
+test('the newest bundle of a robot task is named by the robot task alone', () => {
+  const faucet = { [RobotTaskKey.ENVIRONMENT]: 'loft', [RobotTaskKey.ROBOT]: 'pr2', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  const newest = withNewest('http://localhost:8711/?scene=galley_pr2_TurnOnSinkFaucet&robot=pr2&task=TurnOnSinkFaucet&panel=live', faucet);
+  assert.equal(newest.href, 'http://localhost:8711/?robot=pr2&task=TurnOnSinkFaucet&panel=live');
+  assert.equal(sceneOf(newest.href), null);
+});
+
+test('following a live publisher keeps the robot task it waits for', () => {
+  const wanted = { [RobotTaskKey.ROBOT]: 'panda_omron', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  const live = withLive('http://localhost:8711/?scene=cell&robot=pr2&task=pick', 'http://127.0.0.1:8765', wanted);
+  assert.equal(live.searchParams.get('live'), 'http://127.0.0.1:8765');
+  assert.equal(sceneOf(live.href), null);
+  assert.deepEqual(robotTaskOf(live.href), wanted);
+  assert.equal(robotTaskOf(withLive(live.href, 'http://127.0.0.1:8765').href), null);
+});
+
+test('a robot task matches identifiers or labels alike in case and separators', () => {
+  const recorded = { [RobotTaskKey.ENVIRONMENT]: 'loft', [RobotTaskKey.ROBOT]: 'panda_omron', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  assert.equal(comparable('Panda Omron'), comparable('panda_omron'));
+  assert.equal(isRobotTask({ [RobotTaskKey.ROBOT]: 'PandaOmron', [RobotTaskKey.TASK]: 'turnonsinkfaucet' }, recorded), true);
+  assert.equal(isRobotTask({ [RobotTaskKey.ROBOT]: 'pr2' }, recorded, { [RobotTaskKey.ROBOT]: 'pr2' }), true);
+  assert.equal(isRobotTask({ [RobotTaskKey.ENVIRONMENT]: 'galley' }, recorded), false);
+  assert.equal(isRobotTask({ [RobotTaskKey.ROBOT]: 'pr2' }, null), false);
+  assert.equal(isRobotTask({}, null), true);
+});
+
+test('a name is a robot task demo\'s when it ends in robot and task, after the environment named', () => {
+  const wanted = { [RobotTaskKey.ROBOT]: 'tiago', [RobotTaskKey.TASK]: 'two_totes' };
+  assert.equal(isNamedAfter(wanted, 'warehouse_tiago_two_totes'), true);
+  assert.equal(isNamedAfter({ ...wanted, [RobotTaskKey.ENVIRONMENT]: 'Warehouse' }, 'warehouse_tiago_two_totes'), true);
+  assert.equal(isNamedAfter({ ...wanted, [RobotTaskKey.ENVIRONMENT]: 'hall' }, 'warehouse_tiago_two_totes'), false);
+  assert.equal(isNamedAfter({ [RobotTaskKey.ROBOT]: 'tiago' }, 'warehouse_tiago_two_totes'), false);
+  assert.equal(isNamedAfter(wanted, 'tiago_two_totes'), false);
+});
+
+test('a robot task reads as words', () => {
+  assert.equal(describeRobotTask({ [RobotTaskKey.ROBOT]: 'pr2', [RobotTaskKey.TASK]: 'pick', [RobotTaskKey.ENVIRONMENT]: 'loft' }), 'pr2 doing pick in loft');
+  assert.equal(describeRobotTask({ [RobotTaskKey.TASK]: 'pick' }), 'any robot doing pick');
 });
 
 test('a JSON document is posted with its media type and the answer decoded', async () => {

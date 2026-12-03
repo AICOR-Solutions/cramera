@@ -36,6 +36,7 @@ from cramera_protocol.plan_builder import (
     PlannedRobot,
     PlanStep,
 )
+from cramera_protocol.robot_task import RobotTask
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -200,7 +201,12 @@ class PlannedTaskDemo(RobotTaskDemo):
             robot_scene=scene,
         )
         if document.environment_directory is None:
-            return cls(environment=EmptyFloor(), name=plan.name, **fields)
+            return cls(
+                environment=EmptyFloor(),
+                name=plan.name,
+                robot_task=RobotTask(robot=performing.model, task=plan.name),
+                **fields,
+            )
         return cls.in_environment_bundle(
             Path(document.environment_directory),
             robot_name=performing.model,

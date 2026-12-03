@@ -96,6 +96,7 @@ from cramera_protocol.live_messages import (
 )
 from cramera_protocol.bundle.index import ReservedSceneName
 from cramera_protocol.resolutions import SceneHighlight
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.questions import (
     Members,
     PresetCatalog,
@@ -197,6 +198,12 @@ class LivePublisher:
     snapshot_interval: float = FRAME_INTERVAL
     """
     The shortest time between two state snapshots, in seconds.
+    """
+
+    robot_task: Optional[RobotTask] = None
+    """
+    The robot task the run performs, as the viewer's page address names it, or None when
+    the run does not say.
     """
 
     world: Optional[World] = field(default=None, init=False)
@@ -563,6 +570,7 @@ class LivePublisher:
             capabilities=self.capabilities(),
             running=self.world is not None,
             bundle_signature=summary.signature,
+            robot_task=self.robot_task,
         )
 
     def current_summary(self) -> ModelSummary:

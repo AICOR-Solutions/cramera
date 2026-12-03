@@ -1,9 +1,11 @@
 /**
  * A connection to a live publisher: polls its information, state, plan, statechart,
  * recording, the events its detectors saw and its debug markers, keeps only the newest
- * answers, and reports them to the application.
+ * answers, and reports them to the application. A session waiting for a robot task
+ * follows only a run of it.
  */
 
+import { isRobotTask } from '../core/robot-task.js';
 import { RequestFailed } from '../core/viewer-api.js';
 import { Capability, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerOverlayKey, ViewerEvent } from '../protocol.js';
 
@@ -63,8 +65,10 @@ export class LiveListener {
    *   offer.
    * @param {function(boolean): void} showBusy Says whether the publisher took the
    *   request for its information but did not answer it in time.
+   * @param {function(Object): void} showOtherRun Shows that the publisher runs another
+   *   robot task than the one the session waits for, given the publisher's information.
    */
-  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}) {
+  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}, showOtherRun = () => {}) {
     /**
      * Shows the bundle of the publisher's world.
      * @type {function(string): void}
@@ -125,6 +129,11 @@ export class LiveListener {
      * @type {function(boolean): void}
      */
     this.showBusy = showBusy;
+    /**
+     * Shows that the publisher runs another robot task than the one waited for.
+     * @type {function(Object): void}
+     */
+    this.showOtherRun = showOtherRun;
   }
 }
 
@@ -205,16 +214,26 @@ export class LiveSession {
   #pending = new Set();
 
   /**
+   * The robot task whose run the session follows, by `RobotTaskKey`, or null to follow
+   * whatever runs.
+   * @type {Object|null}
+   */
+  #wanted;
+
+  /**
    * @param {import('./live-client.js').LiveClient} client The publisher's routes.
    * @param {{setInterval: Function, clearInterval: Function}} timers Starts and stops timers.
    * @param {import('../core/event-bus.js').EventBus} bus The bus connection changes are published on.
    * @param {LiveListener} listener What the session reports to.
+   * @param {Object|null} wanted The robot task whose run to follow, by `RobotTaskKey`, or
+   *   null to follow whatever runs.
    */
-  constructor(client, timers, bus, listener) {
+  constructor(client, timers, bus, listener, wanted = null) {
     this.client = client;
     this.#timers = timers;
     this.#bus = bus;
     this.#listener = listener;
+    this.#wanted = wanted;
   }
 
   /**
@@ -274,7 +293,9 @@ export class LiveSession {
   /**
    * Read the publisher's information; when the world's model changed, have the
    * publisher bundle it unless it names its bundle already, and show that bundle. A
-   * publisher that is busy keeps its connection.
+   * publisher that is busy keeps its connection. A run of another robot task than the one
+   * waited for is not followed: the session waits as for a publisher that does not
+   * answer, and the last state stays shown.
    * @returns {Promise<void>} Settles once read or failed.
    */
   async pollInfo() {
@@ -282,9 +303,14 @@ export class LiveSession {
     if (info === undefined) return;
     this.#noteBusy(info === BUSY);
     if (info === BUSY) return;
-    if (info === null) {
+    const followed = info !== null && (!this.#wanted || isRobotTask(this.#wanted, info[LiveInfoKey.ROBOT_TASK] ?? null));
+    if (!followed) {
       if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
       this.info = null;
+      if (info === null) return;
+      this.#shownSignature = null;
+      this.#sceneShown = false;
+      this.#listener.showOtherRun(info);
       return;
     }
     if (!this.info) this.#bus.publish(ViewerEvent.LIVE_CONNECTED, info);
