@@ -65,15 +65,17 @@ class ReplayableTaskRun:
 
 class StoredTaskRuns:
     def stored_runs(self, uri):
-        session = TaskRunDatabase.connect(uri).session
-        return [
-            TaskRunEntry(str(run.database_id), run.task, str(run.robot), str(run.layout))
-            for run in session.scalars(select(StoredTaskRunDAO))
-        ]
+        with TaskRunDatabase.connect(uri).session as session:
+            return [
+                TaskRunEntry(
+                    str(run.database_id), run.task, str(run.robot), str(run.layout)
+                )
+                for run in session.scalars(select(StoredTaskRunDAO))
+            ]
 
     def replayable_run(self, uri, identifier):
-        session = TaskRunDatabase.connect(uri).session
-        run = session.get(StoredTaskRunDAO, int(identifier)).from_dao()
+        with TaskRunDatabase.connect(uri).session as session:
+            run = session.get(StoredTaskRunDAO, int(identifier)).from_dao()
         episode = TaskModule.tasks_by_name[run.task](
             layout=run.layout, style=run.style, seed=run.seed, robot=run.robot
         ).compose()
