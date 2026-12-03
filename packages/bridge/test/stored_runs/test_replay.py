@@ -95,7 +95,7 @@ def sliding_milk() -> States:
 def test_every_frame_shows_the_latest_moment_at_or_before_its_time():
     moments = [Moment(0.0, [1.0]), Moment(0.25, [1.25]), Moment(1.0, [2.0])]
 
-    samples = EvenSampling(moments, 4.0).samples()
+    samples = EvenSampling(moments, 0.0, 1.0, 4.0).samples()
 
     assert [offset for offset, _ in samples] == [0.0, 0.25, 0.5, 0.75, 1.0]
     assert [moment.positions[0] for _, moment in samples] == [
@@ -110,16 +110,24 @@ def test_every_frame_shows_the_latest_moment_at_or_before_its_time():
 def test_the_last_frame_shows_the_last_moment_between_two_frame_times():
     moments = [Moment(0.0, [1.0]), Moment(0.7, [2.0])]
 
-    samples = EvenSampling(moments, 2.0).samples()
+    samples = EvenSampling(moments, 0.0, 0.7, 2.0).samples()
 
     assert [offset for offset, _ in samples] == [0.0, 0.5, 1.0]
     assert samples[-1][1] is moments[-1]
 
 
+def test_the_last_frame_shows_the_state_at_the_end_not_a_later_moment():
+    moments = [Moment(0.0, [1.0]), Moment(1.0, [2.0])]
+
+    samples = EvenSampling(moments, 0.0, 0.9, 2.0).samples()
+
+    assert [moment.positions[0] for _, moment in samples] == [1.0, 1.0, 1.0]
+
+
 def test_a_moment_falling_on_a_frame_time_despite_rounding_is_shown_on_it():
     moments = [Moment(0.1 * step, [float(step)]) for step in range(4)]
 
-    samples = EvenSampling(moments, 10.0).samples()
+    samples = EvenSampling(moments, 0.0, moments[-1].simulation_time, 10.0).samples()
 
     assert [moment.positions[0] for _, moment in samples] == [0.0, 1.0, 2.0, 3.0]
 
@@ -127,24 +135,25 @@ def test_a_moment_falling_on_a_frame_time_despite_rounding_is_shown_on_it():
 @pytest.mark.parametrize("frames_per_second", [0.0, math.inf, math.nan])
 def test_a_frame_rate_must_be_a_positive_finite_number(frames_per_second):
     with pytest.raises(InvalidFramesPerSecond):
-        EvenSampling([Moment(0.0, [1.0])], frames_per_second)
+        EvenSampling([Moment(0.0, [1.0])], 0.0, 0.0, frames_per_second)
 
 
-def test_a_time_span_keeps_both_ends():
+def test_a_time_span_within_the_run_keeps_its_ends():
     moments = [Moment(time, [time]) for time in (0.0, 0.5, 1.0, 1.5)]
 
-    kept = TimeSpan(0.5, 1.0).kept(moments)
-
-    assert [moment.simulation_time for moment in kept] == [0.5, 1.0]
+    assert TimeSpan(0.3, 1.2).stretch(moments) == (0.3, 1.2)
 
 
-def test_a_time_span_orders_the_moments_it_keeps():
-    moments = [Moment(1.0, [1.0]), Moment(0.0, [0.0])]
+def test_an_open_time_span_reaches_from_the_first_to_the_last_moment():
+    moments = [Moment(time, [time]) for time in (0.0, 0.5, 1.5)]
 
-    assert [moment.simulation_time for moment in TimeSpan().kept(moments)] == [
-        0.0,
-        1.0,
-    ]
+    assert TimeSpan().stretch(moments) == (0.0, 1.5)
+
+
+def test_a_time_span_reaching_beyond_the_run_is_cut_to_its_moments():
+    moments = [Moment(time, [time]) for time in (0.5, 1.5)]
+
+    assert TimeSpan(0.0, 9.0).stretch(moments) == (0.5, 1.5)
 
 
 def test_a_time_span_that_ends_before_it_starts_is_refused():
@@ -152,15 +161,20 @@ def test_a_time_span_that_ends_before_it_starts_is_refused():
         TimeSpan(2.0, 1.0)
 
 
-def test_a_span_without_moments_is_refused():
+def test_a_span_after_the_last_moment_is_refused():
     with pytest.raises(NoMomentsToReplay) as refusal:
-        TimeSpan(5.0, None).kept([Moment(0.0, [0.0])])
-    assert "from 5.0 s to its end" in refusal.value.message()
+        TimeSpan(5.0, None).stretch([Moment(0.0, [0.0])])
+    assert refusal.value.message() == "The run holds no state from 5.0 s to its end."
+
+
+def test_a_span_before_the_first_moment_is_refused():
+    with pytest.raises(NoMomentsToReplay):
+        TimeSpan(None, 0.5).stretch([Moment(1.0, [0.0])])
 
 
 def test_a_run_without_moments_is_refused():
     with pytest.raises(NoMomentsToReplay) as refusal:
-        TimeSpan().kept([])
+        TimeSpan().stretch([])
     assert refusal.value.message() == "The run holds no moments."
 
 
@@ -193,6 +207,28 @@ def test_a_time_span_cuts_the_run():
     replayed = replay(sliding_milk(), span=TimeSpan(0.5, None))
 
     assert milk_positions(replayed) == pytest.approx([1.5, 2.0])
+
+
+def test_a_span_starting_between_moments_starts_with_the_earlier_one():
+    states = States.of([MILK_X], [0.0, 1.0], [1.0, 2.0])
+
+    replayed = replay(states, span=TimeSpan(0.3, None))
+
+    assert milk_positions(replayed) == pytest.approx([1.0, 1.0, 2.0])
+
+
+def test_a_span_between_two_moments_shows_the_earlier_one_throughout():
+    states = States.of([MILK_X], [0.0, 1.0], [1.0, 2.0])
+
+    replayed = replay(states, span=TimeSpan(0.3, 0.9))
+
+    assert milk_positions(replayed) == pytest.approx([1.0, 1.0, 1.0])
+
+
+def test_moments_stored_out_of_order_are_replayed_in_the_order_of_their_time():
+    states = States.of([MILK_X], [1.0, 2.0], [0.0, 1.0])
+
+    assert milk_positions(replay(states)) == pytest.approx([1.0, 1.0, 2.0])
 
 
 def test_degrees_of_freedom_the_run_does_not_name_stay_where_they_are():

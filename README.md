@@ -368,7 +368,8 @@ scene picker shows like any saved recording, and is kept in the bundle's plan da
 Each frame is stamped with the simulated time that passed, at an even 30 frames per
 second (`--frames-per-second`), so the bundle plays at the pace of the simulation and is
 written in seconds, without waiting. `--from` and `--to` cut the run to a stretch of its
-simulated time, such as the attempt that succeeded. `--shared`, `--task` and
+simulated time, such as the attempt that succeeded; between two moments the world is in
+the state of the earlier one, so a stretch starting between them starts with it. `--shared`, `--task` and
 `--add-run` work as for `cramera-onboard`, and `--source NAME` picks the source where
 several are installed. The plans performed in the run are not replayed yet.
 

@@ -86,12 +86,13 @@ robocasa = "experiments.robocasa_atomic_tasks.cramera_runs:StoredTaskRuns"
 ```
 
 The replay (`StoredRunReplay`) matches the degrees of freedom by name and refuses a run
-naming one the world lacks. It samples the moments at an even frame rate, each frame
-showing the latest moment at or before its time, takes the snapshot a live recording
-takes and stamps it with the simulated time that passed. The frames are written as a
-recording into a temporary scenes directory, so a live publisher's unsaved recording
-stays as it is, and saved under the run's name with the run kept in the bundle's plan
-database.
+naming one the world lacks or holds several of. It samples the moments at an even frame
+rate, each frame showing the latest moment at or before its time (so a `TimeSpan` that
+starts between two moments starts with the earlier one), takes the snapshot a live
+recording takes and stamps it with the simulated time that passed. The frames are
+written as a recording into a temporary scenes directory, so a live publisher's unsaved
+recording stays as it is, and saved under the run's name with the run kept in the
+bundle's plan database.
 
 ## Publishing how plans are resolved and the queries a process asks
 

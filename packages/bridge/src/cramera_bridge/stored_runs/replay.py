@@ -72,44 +72,45 @@ def require_valid_frame_rate(frames_per_second: float) -> None:
 class TimeSpan:
     """
     A stretch of a stored run, in the simulated time of its moments; both ends are kept.
+
+    Between two moments the world is in the state of the earlier one, so a span that
+    starts between two moments starts with the earlier one, and a span that ends between
+    two moments ends in its state.
     """
 
     start: Optional[float] = None
     """
-    The first simulated time kept, in seconds, or None from the run's beginning.
+    The simulated time the stretch starts at, in seconds, or None from the run's
+    beginning.
     """
 
     end: Optional[float] = None
     """
-    The last simulated time kept, in seconds, or None to the run's end.
+    The simulated time the stretch ends at, in seconds, or None to the run's end.
     """
 
     def __post_init__(self) -> None:
         if self.start is not None and self.end is not None and self.end < self.start:
             raise InvalidTimeSpan(self.start, self.end)
 
-    def keeps(self, moment: StoredMoment) -> bool:
+    def stretch(self, moments: Sequence[StoredMoment]) -> Tuple[float, float]:
         """
-        :param moment: A moment of a run.
-        :return: Whether it lies within the span.
+        :param moments: The moments of a run, in the order of their simulated time.
+        :return: The simulated times the replay starts and ends at: the span's own ends
+            where the run knows the world's state, from its first moment to its last,
+            and the run's first or last moment where the span reaches beyond them.
+        :raises NoMomentsToReplay: When the run holds no moments, or the span ends
+            before its first moment or starts after its last.
         """
-        return (self.start is None or moment.simulation_time >= self.start) and (
-            self.end is None or moment.simulation_time <= self.end
-        )
-
-    def kept(self, moments: Sequence[StoredMoment]) -> List[StoredMoment]:
-        """
-        :param moments: The moments of a run.
-        :return: The moments within the span, in the order of their simulated time.
-        :raises NoMomentsToReplay: When none lies within it.
-        """
-        kept = sorted(
-            (moment for moment in moments if self.keeps(moment)),
-            key=lambda moment: moment.simulation_time,
-        )
-        if not kept:
+        if not moments:
             raise NoMomentsToReplay(self.start, self.end)
-        return kept
+        first = moments[0].simulation_time
+        last = moments[-1].simulation_time
+        start = first if self.start is None else max(self.start, first)
+        end = last if self.end is None else min(self.end, last)
+        if start > end:
+            raise NoMomentsToReplay(self.start, self.end)
+        return start, end
 
 
 @dataclass(frozen=True)
@@ -117,12 +118,23 @@ class EvenSampling:
     """
     The moments of a run at an even frame rate: every frame shows the latest moment at
     or before its time, so the frames keep the pace of the simulation where the moments
-    came unevenly, and the last frame shows the last moment.
+    came unevenly, and the last frame shows the state at the end.
     """
 
     moments: Sequence[StoredMoment]
     """
-    The moments, at least one, in the order of their simulated time.
+    The moments, in the order of their simulated time, at least one of them at or before
+    :attr:`start`.
+    """
+
+    start: float
+    """
+    The simulated time of the first frame, in seconds.
+    """
+
+    end: float
+    """
+    The simulated time of the state the last frame shows, in seconds.
     """
 
     frames_per_second: float
@@ -135,23 +147,27 @@ class EvenSampling:
 
     def offsets(self) -> List[float]:
         """
-        :return: The time of every frame, in seconds after the first moment.
+        :return: The time of every frame, in seconds after :attr:`start`.
         """
-        duration = self.moments[-1].simulation_time - self.moments[0].simulation_time
+        duration = self.end - self.start
         count = math.ceil(duration * self.frames_per_second - TIME_TOLERANCE) + 1
         return [frame / self.frames_per_second for frame in range(count)]
 
     def samples(self) -> List[Tuple[float, StoredMoment]]:
         """
-        :return: The time of every frame, in seconds after the first moment, with the
-            moment it shows.
+        :return: The time of every frame, in seconds after :attr:`start`, with the
+            moment it shows; the last frame, which may lie up to one frame after
+            :attr:`end`, shows the state at :attr:`end`.
         """
         times = [moment.simulation_time for moment in self.moments]
         return [
             (
                 offset,
                 self.moments[
-                    bisect.bisect_right(times, times[0] + offset + TIME_TOLERANCE) - 1
+                    bisect.bisect_right(
+                        times, min(self.start + offset, self.end) + TIME_TOLERANCE
+                    )
+                    - 1
                 ],
             )
             for offset in self.offsets()
@@ -234,19 +250,22 @@ class StoredRunReplay:
 
     def frames(self) -> List[RecordedFrame]:
         """
-        Move the world through the moments within the span, one frame after another.
+        Move the world through the span of the run, one frame after another.
 
         :return: The frames, each stamped with the simulated time that passed until it.
         :raises DegreesOfFreedomNotInTheWorld: When the world lacks a degree of freedom
             the run names.
-        :raises NoMomentsToReplay: When no moment lies within the span.
+        :raises NoMomentsToReplay: When the run holds no moments, or the span ends
+            before its first moment or starts after its last.
         :raises MomentDoesNotMatchTheNames: When a moment lists more or fewer positions
             than the run names degrees of freedom.
         """
         columns = self.columns()
-        sampling = EvenSampling(
-            self.span.kept(self.run.states.moments), self.frames_per_second
+        moments = sorted(
+            self.run.states.moments, key=lambda moment: moment.simulation_time
         )
+        start, end = self.span.stretch(moments)
+        sampling = EvenSampling(moments, start, end, self.frames_per_second)
         model = WorldModelView.of_world(self.run.world)
         snapshots = WorldStatePublisher()
         began = self.clock()

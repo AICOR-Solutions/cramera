@@ -1152,7 +1152,9 @@ class InvalidTimeSpan(StoredRunError):
 @dataclass
 class NoMomentsToReplay(StoredRunError):
     """
-    A stored run that holds no moment within the time span it is to be replayed in.
+    A stored run whose moments say nothing of the world's state within the time span it
+    is to be replayed in: it holds none, or the span ends before its first moment or
+    starts after its last.
     """
 
     start: Optional[float]
@@ -1173,7 +1175,7 @@ class NoMomentsToReplay(StoredRunError):
             return "The run holds no moments."
         start = "its beginning" if self.start is None else f"{self.start} s"
         end = "its end" if self.end is None else f"{self.end} s"
-        return f"The run holds no moment from {start} to {end}."
+        return f"The run holds no state from {start} to {end}."
 
 
 @dataclass
