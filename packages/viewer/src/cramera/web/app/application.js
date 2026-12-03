@@ -391,6 +391,13 @@ export class Application {
   #live = null;
 
   /**
+   * The address of the live publisher followed, as the page or the Live panel named it,
+   * or null while none is wanted.
+   * @type {string|null}
+   */
+  #liveAddress = null;
+
+  /**
    * Fetches a URL; `window.fetch` in the browser.
    * @type {function(string, Object=): Promise<Response>}
    */
@@ -658,8 +665,10 @@ export class Application {
         (detected) => this.#segmind.showLive(detected),
         (overlay) => this.#showMarkers(overlay),
         (topics) => this.#livePanel.showMarkerTopics(topics),
+        (busy) => this.#showLiveBusy(busy),
       ),
     );
+    this.#liveAddress = address;
     this.#livePanel.showConnecting(true, null, address);
     this.#liveBadge.show(LiveBadgeState.CONNECTING, address);
     this.#timeline.setLive(true, WAITING_NOTE);
@@ -675,6 +684,7 @@ export class Application {
     if (!this.#live) return;
     this.#live.stop();
     this.#live = null;
+    this.#liveAddress = null;
     this.#resolutions.stop();
     this.#querySteps.stop();
     this.#markers?.clear();
@@ -731,6 +741,21 @@ export class Application {
     this.#livePanel.showConnecting(true, info);
     this.#elements.statusLine.dataset.live = String(Boolean(info));
     if (!info) this.#status.ready('The live publisher does not answer; showing the last state.');
+    else if (this.#live.showsScene) this.#status.ready(`The live publisher at ${this.#liveAddress} answers again.`);
+    else this.#status.loading(`Connected to the live publisher at ${this.#liveAddress}; waiting for the bundle of its world…`);
+  }
+
+  /**
+   * Say whether the live publisher is busy: it took the request for its information but
+   * did not answer it in time, so it is there and asked again, unlike a publisher that
+   * does not answer.
+   * @param {boolean} busy Whether it is busy.
+   */
+  #showLiveBusy(busy) {
+    if (!this.#live) return;
+    if (busy) this.#status.loading(`The live publisher at ${this.#liveAddress} is busy and did not answer in time; asking again…`);
+    else if (this.#live.info) this.#status.ready(`The live publisher at ${this.#liveAddress} answers again.`);
+    else this.#status.loading(`Waiting for the live publisher at ${this.#liveAddress}…`);
   }
 
   /**

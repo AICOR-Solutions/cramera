@@ -26,6 +26,7 @@ from cramera_bridge.exceptions import (
 )
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.live.activity import SimulationActivity
+from cramera_bridge.live.world_lock import WorldFirstLock
 from cramera_bridge.robots import RobotParts
 from cramera_protocol.live_messages import TeleoperationRequest
 from krrood.symbolic_math.symbolic_math import CompiledFunction, VariableParameters
@@ -403,9 +404,10 @@ class TeleoperationDriver:
     Tells whether a plan moves the robot, in which case the driver stands aside.
     """
 
-    world_lock: threading.RLock
+    world_lock: WorldFirstLock
     """
-    The lock every reader and writer of the world holds.
+    The publisher's lock every reader and writer of the world holds, which takes the
+    world's own lock first.
     """
 
     targets: Dict[str, TeleoperationRequest] = field(default_factory=dict, init=False)

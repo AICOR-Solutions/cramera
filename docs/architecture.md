@@ -117,7 +117,8 @@ outside the class: dataclasses with a `from_json` classmethod.
   and the changes the page makes, each with who may make it (`RELAYED_CHANGES`).
   Stopping, saving and discarding the recording and executing a resolution stay with
   this machine; stepping through the queries is also offered behind the proxy. A
-  publisher that does not answer is a 503.
+  publisher that does not answer is a 503, one that took the request but did not
+  answer within 30 s is busy, a 504, and the page keeps its connection to it.
 - `cramera connect user@server [--container NAME]` reaches a viewer on another machine
   through the user's `ssh`: one shared connection (`-M -S`), the viewer's port forwarded
   with `-L`, or, for a container, every browser connection carried by its own

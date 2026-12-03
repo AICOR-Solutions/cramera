@@ -43,6 +43,7 @@ jobs:
               --cov=cramera_bridge.live.query_steps
               --cov=cramera_bridge.live.recording
               --cov=cramera_bridge.live.segments
+              --cov=cramera_bridge.live.world_lock
               --cov=cramera_bridge.plans.objects
               --cov=cramera_bridge.questions.matching
               --cov=cramera_bridge.questions.presets

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { BUSY_CLASS } from '../../src/cramera/web/core/busy.js';
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
+import { RequestFailed } from '../../src/cramera/web/core/viewer-api.js';
 import { liveAddressOf, sceneOf, withLive } from '../../src/cramera/web/core/scene-address.js';
 import { LiveClient, readAddressOf } from '../../src/cramera/web/live/live-client.js';
 import { LiveListener, LiveSession, PollInterval } from '../../src/cramera/web/live/live-session.js';
@@ -132,6 +133,47 @@ test('a publisher that stops answering is reported as disconnected', async () =>
   await session.pollInfo();
   assert.deepEqual(disconnected, [true]);
   assert.equal(session.info, null);
+});
+
+test('a busy publisher keeps its connection and is told apart from one that is gone', async () => {
+  let answer = INFO;
+  const { client } = fakeClient({ [LiveRoute.INFO]: () => answer });
+  const bus = new EventBus();
+  const disconnected = [];
+  bus.subscribe(ViewerEvent.LIVE_DISCONNECTED, () => disconnected.push(true));
+  const busy = [];
+  const listener = new LiveListener(() => {}, () => {}, () => {}, () => {}, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, (state) => busy.push(state));
+  const session = new LiveSession(client, new ManualTimers(), bus, listener);
+  await session.pollInfo();
+  answer = new RequestFailed('/api/live/info', 504, 'The live publisher is busy');
+  await session.pollInfo();
+  assert.equal(session.busy, true);
+  assert.deepEqual(session.info, INFO);
+  assert.deepEqual(disconnected, []);
+  answer = INFO;
+  await session.pollInfo();
+  answer = new RequestFailed('/api/live/info', 503, 'No live publisher answers');
+  await session.pollInfo();
+  assert.deepEqual(busy, [true, false]);
+  assert.deepEqual(disconnected, [true]);
+  assert.equal(session.busy, false);
+});
+
+test('every read gives up in time, and one that did counts the publisher as busy', async () => {
+  const signals = [];
+  const client = {
+    read: async (route, signal) => {
+      signals.push(signal);
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    },
+  };
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), recordingListener().listener);
+  await session.pollInfo();
+  await session.pollInfo();
+  assert.equal(session.busy, true);
+  assert.equal(session.info, null);
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => signal instanceof AbortSignal));
 });
 
 test('states apply only once the scene is shown, newest first, never an older one', async () => {

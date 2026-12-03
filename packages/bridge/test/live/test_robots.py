@@ -199,21 +199,19 @@ def test_the_driver_waits_while_another_thread_holds_the_world(
             arm=left_arm_name(fresh_robot), position=Vector3(-1.0, 0.0, 0.0)
         )
     )
-    holding, released = threading.Event(), threading.Event()
+    held: list = []
 
     def hold_world() -> None:
+        # the publisher's lock holds the world's own, so only this thread reads it
         with robot_publisher.world_lock:
-            holding.set()
-            released.wait()
+            held.append(left_arm_positions(fresh_robot))
+            wait_ticks()
+            held.append(left_arm_positions(fresh_robot))
 
     holder = threading.Thread(target=hold_world)
     holder.start()
-    holding.wait()
-    held_before = left_arm_positions(fresh_robot)
-    wait_ticks()
-    held_after = left_arm_positions(fresh_robot)
-    released.set()
     holder.join()
+    held_before, held_after = held
     wait_ticks()
     released_after = left_arm_positions(fresh_robot)
     robot_publisher.stop_teleoperation()
