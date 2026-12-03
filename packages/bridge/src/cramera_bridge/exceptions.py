@@ -1157,7 +1157,7 @@ class NoMomentsToReplay(StoredRunError):
 @dataclass
 class InvalidFramesPerSecond(StoredRunError):
     """
-    A frame rate that is not positive.
+    A frame rate that is not a positive finite number.
     """
 
     frames_per_second: float
@@ -1166,4 +1166,7 @@ class InvalidFramesPerSecond(StoredRunError):
     """
 
     def message(self) -> str:
-        return f"A frame rate must be positive, not {self.frames_per_second}."
+        return (
+            f"A frame rate must be a positive finite number, not "
+            f"{self.frames_per_second}."
+        )

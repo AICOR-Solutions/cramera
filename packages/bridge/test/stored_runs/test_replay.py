@@ -4,6 +4,7 @@ Replaying a stored run into a scene bundle, at the pace of its simulation.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -122,9 +123,10 @@ def test_a_moment_falling_on_a_frame_time_despite_rounding_is_shown_on_it():
     assert [moment.positions[0] for _, moment in samples] == [0.0, 1.0, 2.0, 3.0]
 
 
-def test_a_frame_rate_must_be_positive():
+@pytest.mark.parametrize("frames_per_second", [0.0, math.inf, math.nan])
+def test_a_frame_rate_must_be_a_positive_finite_number(frames_per_second):
     with pytest.raises(InvalidFramesPerSecond):
-        EvenSampling([Moment(0.0, [1.0])], 0.0)
+        EvenSampling([Moment(0.0, [1.0])], frames_per_second)
 
 
 def test_a_time_span_keeps_both_ends():

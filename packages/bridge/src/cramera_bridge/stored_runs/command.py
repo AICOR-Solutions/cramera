@@ -23,6 +23,7 @@ from cramera_bridge.stored_runs.replay import (
     DEFAULT_FRAMES_PER_SECOND,
     StoredRunReplay,
     TimeSpan,
+    require_valid_frame_rate,
 )
 from cramera_bridge.stored_runs.sources import (
     StoredRunDatabase,
@@ -197,6 +198,9 @@ class ReplayRunCommand:
     The frame rate the run is recorded at.
     """
 
+    def __post_init__(self) -> None:
+        require_valid_frame_rate(self.frames_per_second)
+
     @classmethod
     def parse(
         cls,
@@ -213,6 +217,8 @@ class ReplayRunCommand:
         :raises StoredRunSourceNotChosen: When no source is named and there are several.
         :raises UnknownStoredRunSource: When there is no source of the name given.
         :raises InvalidTimeSpan: When the span ends before it starts.
+        :raises InvalidFramesPerSecond: When the frame rate is not a positive finite
+            number; both are refused before the source builds any world.
         """
         parser = ArgumentParser(
             prog="cramera-replay-run",

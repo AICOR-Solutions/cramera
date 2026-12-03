@@ -57,6 +57,15 @@ saved.
 # %% the moments shown
 
 
+def require_valid_frame_rate(frames_per_second: float) -> None:
+    """
+    :param frames_per_second: A frame rate a run is to be recorded at.
+    :raises InvalidFramesPerSecond: When it is not a positive finite number.
+    """
+    if not (math.isfinite(frames_per_second) and frames_per_second > 0):
+        raise InvalidFramesPerSecond(frames_per_second)
+
+
 @dataclass(frozen=True)
 class TimeSpan:
     """
@@ -120,8 +129,7 @@ class EvenSampling:
     """
 
     def __post_init__(self) -> None:
-        if not self.frames_per_second > 0:
-            raise InvalidFramesPerSecond(self.frames_per_second)
+        require_valid_frame_rate(self.frames_per_second)
 
     def offsets(self) -> List[float]:
         """

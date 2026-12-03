@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 from cramera.locations import DataLocations
 from cramera_bridge.database.runs import PlanDatabase, SavedRun
 from cramera_bridge.documents import DocumentFile
-from cramera_bridge.exceptions import SceneNameTaken, UnknownStoredRun
+from cramera_bridge.exceptions import (
+    InvalidFramesPerSecond,
+    SceneNameTaken,
+    UnknownStoredRun,
+)
 from cramera_bridge.stored_runs.command import (
     SCENE_NAME_LENGTH,
     EntrySceneName,
@@ -173,6 +177,15 @@ def test_the_span_and_frame_rate_given_shape_the_bundle(source, locations):
     recorded = trajectory(locations.local_scenes, saved.scene)
     assert recorded.frames_per_second == 4.0
     assert len(recorded.frames) == 3
+
+
+@pytest.mark.parametrize("frames_per_second", ["0", "-30", "inf", "nan"])
+def test_a_frame_rate_that_is_no_positive_finite_number_is_refused_at_once(
+    source, locations, frames_per_second
+):
+    with pytest.raises(InvalidFramesPerSecond):
+        command(source, locations, "7", "--frames-per-second", frames_per_second)
+    assert source.built == []
 
 
 def test_a_taken_name_is_refused_before_the_world_is_built(source, locations):
