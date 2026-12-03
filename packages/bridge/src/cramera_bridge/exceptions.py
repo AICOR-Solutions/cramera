@@ -14,6 +14,7 @@ from pathlib import Path
 from typing_extensions import List, Optional
 
 from cramera.exceptions import ViewerError
+from cramera_bridge.stored_runs.database_uri import DatabaseUri
 
 # %% base
 
@@ -1038,7 +1039,7 @@ class UnknownStoredRun(StoredRunError):
 
     uri: str
     """
-    The database's URI.
+    The database's URI, which the message shows without its password.
     """
 
     def status(self) -> HTTPStatus:
@@ -1046,8 +1047,8 @@ class UnknownStoredRun(StoredRunError):
 
     def message(self) -> str:
         return (
-            f"{self.uri} holds no run {self.identifier!r}; it holds "
-            f"{len(self.offered)} runs."
+            f"{DatabaseUri(self.uri).shown()} holds no run {self.identifier!r}; it "
+            f"holds {len(self.offered)} runs."
         )
 
 
