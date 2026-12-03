@@ -281,8 +281,8 @@ class LiveVisualization:
                 listener = self.robokudo_image_listener()
                 acquired.callback(listener.stop)
                 publisher.plan.images.cameras.append(listener)
-            publisher.attach(self.world)
             acquired.callback(publisher.collision_checks.stop)
+            publisher.attach(self.world)
             acquired.callback(self.finish_recording, publisher)
             if self.detect_events:
                 self.detections = DetectionRecorder(
