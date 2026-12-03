@@ -26,7 +26,7 @@
  * origin, as a `server` carries its access token.
  */
 
-export const LOBBY = 'https://yxzhan.github.io/robot-lobby/';
+export const LOBBY = 'https://aicor-vrb.github.io/robot-lobby/';
 
 /** This page's parameters that are not the lobby's. */
 export const OWN = ['lobby'];
