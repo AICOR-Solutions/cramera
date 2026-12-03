@@ -36,6 +36,7 @@ from cramera_protocol.bundle.index import ReservedSceneName, SceneIndexEntry, Sc
 from cramera_protocol.bundle.scene import SceneDescription
 from cramera_protocol.bundle.statecharts import Statecharts
 from cramera_protocol.bundle.trajectory import Trajectory
+from cramera_protocol.timestamps import utc_stamp
 from cramera_protocol.live_messages import (
     RecordingSaveRequest,
     RecordingState,
@@ -231,9 +232,7 @@ class SavedBundle:
             environment_name=self.label(request.environment, scene.environment_name),
             task=self.label(request.task, scene.task),
             robot_task=request.robot_task or scene.robot_task,
-            recorded_at=recorded_at.replace(microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z"),
+            recorded_at=utc_stamp(recorded_at),
             world_bound=None,
             bundle_signature=None,
         )

@@ -1,9 +1,11 @@
 """
 Robot tasks: the identifiers a page address names a robot task with, kept by bundles,
-their index entries, save requests and live publishers.
+their index entries, save requests and live publishers, and when a run was saved.
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 from cramera_protocol.browser import BROWSER_ENUMERATIONS
 from cramera_protocol.bundle.index import IndexEntryKey, SceneIndexEntry
@@ -12,6 +14,7 @@ from cramera_protocol.live import LiveInfo, LiveInfoKey
 from cramera_protocol.live_messages import RecordingSaveRequest
 from cramera_protocol.page import PageParameter
 from cramera_protocol.robot_task import RobotTask, RobotTaskKey
+from cramera_protocol.timestamps import utc_stamp
 
 FAUCET = RobotTask(
     environment="robocasa_kitchen", robot="panda_omron", task="TurnOnSinkFaucet"
@@ -93,3 +96,8 @@ def test_the_page_address_names_a_robot_task():
         PageParameter.ENVIRONMENT.value,
     ] == ["robot", "task", "environment"]
     assert RobotTaskKey in BROWSER_ENUMERATIONS
+
+
+def test_a_moment_is_stamped_in_utc_to_the_second():
+    moment = datetime(2026, 12, 2, 13, 0, 0, 999999, tzinfo=timezone.utc)
+    assert utc_stamp(moment) == "2026-12-02T13:00:00Z"
