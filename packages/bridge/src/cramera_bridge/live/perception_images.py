@@ -48,7 +48,8 @@ wraps a PR2's kinect up to 7 cm ahead of its lens.
 
 FARTHEST_SURFACE = 10.0
 """
-How far from the camera, in metres, a rendered ray reaches.
+How far from a camera, in metres, a rendered ray reaches at most; a camera that names a
+nearer end of its usable range is traced only that far.
 """
 
 AMBIENT_LIGHT = 0.35
@@ -331,8 +332,8 @@ class WorldModelCamera(PerceptionCamera):
     It traces the bodies' collision shapes from :data:`NEAREST_SURFACE` ahead of the
     camera, as CRAM's check whether the camera sees an object does, so a body without
     any is not drawn and the robot's own camera housing does not hide the view. A camera
-    that names the nearest distance it can use is traced from there instead, as CRAM
-    renders that camera's own images.
+    that names the distances it can use is traced over them instead, as CRAM renders
+    that camera's own images, though never farther than :data:`FARTHEST_SURFACE`.
     """
 
     tracer: Optional[RayTracer] = field(default=None, init=False)
@@ -372,7 +373,8 @@ class WorldModelCamera(PerceptionCamera):
     ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
         """
         Cast one ray through every pixel of the camera and keep the nearest surface it
-        hits beyond the camera's housing, as :meth:`nearest_surface` tells.
+        hits between :meth:`nearest_surface`, beyond the camera's housing, and
+        :meth:`farthest_surface`.
 
         The rays leave the camera's optical frame, so the image is upright as the
         camera's own axes have it: its x axis to the right, its y axis down.
@@ -393,12 +395,13 @@ class WorldModelCamera(PerceptionCamera):
         origins = camera_rays.origin_points
         directions = camera_rays.direction_vectors
         pixels = camera_rays.pixel_coordinates
+        near, far = self.nearest_surface(camera), self.farthest_surface(camera)
         intersections = self.tracer.ray_test(
             origins,
-            origins + directions * FARTHEST_SURFACE,
+            origins + directions * far,
             multiple_hits=True,
-            min_distance=self.nearest_surface(camera),
-            max_distance=FARTHEST_SURFACE,
+            min_distance=near,
+            max_distance=far,
         )
         points, rays = intersections.hit_points, intersections.ray_indices
         hit_bodies = intersections.bodies
@@ -430,6 +433,16 @@ class WorldModelCamera(PerceptionCamera):
         if camera.camera_range.minimum_distance > 0:
             return camera.camera_range.minimum_distance
         return NEAREST_SURFACE
+
+    @staticmethod
+    def farthest_surface(camera: Camera) -> float:
+        """
+        :param camera: A camera.
+        :return: How far from it, in metres, a surface may be and still count as seen:
+            the farthest distance the camera names as usable, but no farther than
+            :data:`FARTHEST_SURFACE`.
+        """
+        return min(camera.camera_range.maximum_distance, FARTHEST_SURFACE)
 
     @staticmethod
     def normals(surface: np.ndarray, seen: np.ndarray) -> np.ndarray:

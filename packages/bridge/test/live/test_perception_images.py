@@ -5,6 +5,7 @@ and how a step's images reach the live plan, its route and a recording.
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 
@@ -16,6 +17,7 @@ from cramera_bridge.exceptions import UnknownPerceptionImage
 from cramera_bridge.live.bundles import LiveBundleWriter, PlanTrees
 from cramera_bridge.live.perception_images import (
     CAMERA_RESOLUTION,
+    FARTHEST_SURFACE,
     PERCEIVED_OUTLINE,
     PerceptionCamera,
     RawImage,
@@ -207,6 +209,19 @@ class RobotBeforeABox:
         """
         return self.robot.world.get_body_by_name("head_mount_link")
 
+    def kinect_seeing(self, camera_range: CameraRange) -> Camera:
+        """
+        :param camera_range: The distances the camera names as usable.
+        :return: A camera at the kinect's optical frame, with the kinect's field of view
+            and the given range.
+        """
+        return Camera(
+            name=PrefixedName("kinect_with_a_range"),
+            root=self.kinect.root,
+            camera_model=self.kinect.camera_model,
+            camera_range=camera_range,
+        )
+
     @property
     def front_face_ahead(self) -> float:
         """
@@ -317,17 +332,34 @@ def test_a_robot_sees_past_its_own_camera_housing(robot_before_a_box):
 def test_a_camera_that_names_its_usable_range_is_traced_from_its_nearest_distance(
     robot_before_a_box,
 ):
-    kinect = robot_before_a_box.kinect
-    from_its_lens = Camera(
-        name=PrefixedName("kinect_from_its_lens"),
-        root=kinect.root,
-        camera_model=kinect.camera_model,
-        camera_range=CameraRange(minimum_distance=0.05),
-    )
+    from_its_lens = robot_before_a_box.kinect_seeing(CameraRange(minimum_distance=0.05))
     bodies, _, _, _ = WorldModelCamera().trace(
         robot_before_a_box.robot.world, from_its_lens
     )
     assert np.all(bodies == robot_before_a_box.head_mount.index)
+
+
+def test_a_camera_that_names_its_usable_range_is_traced_up_to_its_farthest_distance(
+    robot_before_a_box,
+):
+    world = robot_before_a_box.robot.world
+    front_face = robot_before_a_box.front_face_ahead
+    short = robot_before_a_box.kinect_seeing(
+        CameraRange(maximum_distance=front_face - 0.1)
+    )
+    assert WorldModelCamera().trace(world, short) is None
+    farther = robot_before_a_box.kinect_seeing(
+        CameraRange(maximum_distance=front_face + 0.1)
+    )
+    bodies, depth, _, _ = WorldModelCamera().trace(world, farther)
+    assert robot_before_a_box.box.index in bodies
+    assert depth.max() <= front_face + 0.1
+
+
+def test_a_camera_that_names_no_farthest_distance_is_traced_as_far_as_ever():
+    camera = BoxWorld.build().camera
+    assert camera.camera_range.maximum_distance == math.inf
+    assert WorldModelCamera.farthest_surface(camera) == FARTHEST_SURFACE
 
 
 def test_a_robot_without_a_default_camera_takes_no_images(boxes):
