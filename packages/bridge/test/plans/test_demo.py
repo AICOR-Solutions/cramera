@@ -48,7 +48,9 @@ from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.specifications.kinematic_structure_entities import (
     BodySpecification,
 )
@@ -241,7 +243,7 @@ def test_a_spot_on_a_surface_rests_the_object_on_it(demo, built):
     world, _ = built
     table = BodySpecification.box("table", TABLE_SIZE).spawn(
         world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             *TABLE_POSITION, TABLE_SIZE.z / 2
         ),
     )
@@ -277,8 +279,10 @@ def test_an_environment_bundle_names_the_recording(document, locations):
 def test_an_object_far_from_its_pose_fails_the_task(demo, built):
     world, context = built
     milk = demo.bodies["milk"]
-    milk.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        5.0, 5.0, 0.0, reference_frame=world.root
+    milk.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            5.0, 5.0, 0.0, reference_frame=world.root
+        )
     )
     with pytest.raises(TaskFailed):
         demo.measure(context)

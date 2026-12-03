@@ -35,7 +35,8 @@ from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPose
 from krrood.entity_query_language.factories import a, variable
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from krrood_spatial_math.spatial_types import Pose3Dimensional
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from cramera.http.messages import HttpMethod
 
 from ..dataset.live_worlds import HeightChart
@@ -101,7 +102,9 @@ def reaching_the_milk(kitchen) -> CartesianPose:
     """
     return CartesianPose(
         kinematic_chain=KinematicChain(root=kitchen.root, tip=kitchen.milk),
-        goal_pose=Pose.from_xyz_rpy(1.0, 0.0, 0.9, reference_frame=kitchen.root),
+        goal_pose=Pose3Dimensional.from_xyz_rpy(
+            1.0, 0.0, 0.9, reference_frame=kitchen.root
+        ),
     )
 
 
@@ -371,7 +374,9 @@ def test_a_constraint_posted_by_the_plan_view_reaches_its_node(
 
 def test_a_sub_action_left_to_be_found_is_named_by_what_it_matches():
     pick_up = a(MoveAndPickUpAction)(
-        navigate=a(NavigateAction)(planar_goal_pose=variable(Pose2D, domain=[])),
+        navigate=a(NavigateAction)(
+            planar_goal_pose=variable(Pose2Dimensional, domain=[])
+        ),
         pick_up=a(PickUpAction)(),
     )
     assert DesignatorSummary.render(pick_up, set()) == (
@@ -381,4 +386,7 @@ def test_a_sub_action_left_to_be_found_is_named_by_what_it_matches():
 
 
 def test_a_value_left_open_is_named_by_its_type():
-    assert DesignatorSummary.render(variable(Pose, domain=[]), set()) == "any Pose"
+    assert (
+        DesignatorSummary.render(variable(Pose3Dimensional, domain=[]), set())
+        == "any Pose3Dimensional"
+    )

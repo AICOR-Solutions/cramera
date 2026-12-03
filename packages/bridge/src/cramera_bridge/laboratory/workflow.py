@@ -36,8 +36,8 @@ from semantic_digital_twin.robots.robot_parts import Arm
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
     Quaternion,
     RotationMatrix,
 )
@@ -111,12 +111,12 @@ class Stand:
     Which way the base faces, in radians about the vertical.
     """
 
-    def pose(self, world: World) -> Pose:
+    def pose(self, world: World) -> Pose3Dimensional:
         """
         :param world: A world holding the laboratory.
         :return: The base's pose at the stand.
         """
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             self.x, self.y, yaw=self.heading, reference_frame=world.root
         )
 
@@ -238,7 +238,7 @@ class Slot:
     The slot's identifier in the bench's layout.
     """
 
-    def pose(self, laboratory: LaboratoryEnvironment, world: World) -> Pose:
+    def pose(self, laboratory: LaboratoryEnvironment, world: World) -> Pose3Dimensional:
         """
         :param laboratory: The laboratory holding the slot.
         :param world: A world holding the laboratory.
@@ -394,7 +394,7 @@ class VesselPlacing:
     The vessel.
     """
 
-    target: Pose
+    target: Pose3Dimensional
     """
     Where the vessel's bottom ends.
     """
@@ -409,7 +409,7 @@ class VesselPlacing:
         :param world: The world holding the vessel.
         :return: The distance between the vessel's bottom and its target, in metres.
         """
-        desired = world.transform(self.target.homogeneous_matrix, world.root).to_np()
+        desired = world.transform(self.target, world.root).to_np()
         return float(
             np.linalg.norm(self.vessel.global_pose.to_np()[:3, 3] - desired[:3, 3])
         )
@@ -830,10 +830,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         world = context.world
         shoulder = self.shoulder_offset(context)
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world).homogeneous_matrix, world.root
+            self.laboratory.slot_pose(move.source, world), world.root
         ).to_np()[:3, 3]
         holder = world.transform(
-            move.target.pose(self.laboratory, world).homogeneous_matrix, world.root
+            move.target.pose(self.laboratory, world), world.root
         ).to_np()[:3, 3]
         reach = source[1] - RACK_STAND.y
         pick = Stand(float(source[0]) + shoulder, RACK_STAND.y)
@@ -856,7 +856,8 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         top = RotationMatrix.from_rpy(0, math.pi / 2, -math.pi / 2)
         return VesselGrip(
             orientation=(
-                RotationMatrix.from_rpy(self.loading_tilt, 0, 0) @ top
+                RotationMatrix.from_rpy(self.loading_tilt, 0, 0).to_coordinate_change()
+                @ top
             ).quaternion,
             height=self.loading_grasp_height,
             approach_clearance=self.approach_clearance,
@@ -1015,7 +1016,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         door_grasp = self.grasp_at(
             context,
             handle,
-            Pose.from_xyz_quaternion(
+            Pose3Dimensional.from_xyz_quaternion(
                 0,
                 0,
                 0,
@@ -1055,12 +1056,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         grasp = self.grasp(context, vessel, grip)
         stands = self.storing_stands(context, move)
         holder = world.transform(
-            move.target.pose(self.laboratory, world).homogeneous_matrix, world.root
+            move.target.pose(self.laboratory, world), world.root
         ).to_np()[:3, 3]
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world).homogeneous_matrix, world.root
+            self.laboratory.slot_pose(move.source, world), world.root
         ).to_np()[:3, 3]
-        in_front = Pose.from_xyz_quaternion(
+        in_front = Pose3Dimensional.from_xyz_quaternion(
             holder[0],
             stands.front.y + source[1] - RACK_STAND.y,
             holder[2] + grip.lowering + grip.height,
@@ -1131,7 +1132,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         lid_grasp = self.grasp_at(
             context,
             handle,
-            Pose.from_xyz_quaternion(
+            Pose3Dimensional.from_xyz_quaternion(
                 0,
                 0,
                 0,
@@ -1191,7 +1192,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         return TuckArmsAction(arms=[context.robot.left_arm], raise_torso=raise_torso)
 
     def move_tool(
-        self, arm: Arm, target: Pose, allow_gripper_collision: bool = False
+        self, arm: Arm, target: Pose3Dimensional, allow_gripper_collision: bool = False
     ) -> MoveManipulatorAction:
         """
         :param arm: The arm whose tool moves.
@@ -1242,8 +1243,8 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         arm = context.robot.left_arm
         gripper = arm.end_effector
 
-        def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose:
-            return Pose.from_xyz_quaternion(
+        def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose3Dimensional:
+            return Pose3Dimensional.from_xyz_quaternion(
                 point.x, point.y, point.z, *orientation.to_np(), reference_frame=lid
             )
 
@@ -1262,7 +1263,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             MechanismAction(part=lid, arm=arm, position=position),
             self.move_tool(
                 arm,
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+                Pose3Dimensional.from_xyz_rpy(
+                    -self.back_off, reference_frame=gripper.tool_frame
+                ),
                 allow_gripper_collision=True,
             ),
             self.park(context),
@@ -1279,7 +1282,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             HeldBaseGripperAction(arm=arm, state=GripperState.OPEN),
             self.move_tool(
                 arm,
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+                Pose3Dimensional.from_xyz_rpy(
+                    -self.back_off, reference_frame=gripper.tool_frame
+                ),
                 allow_gripper_collision=True,
             ),
         ]
@@ -1437,7 +1442,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             environment=environment,
             robot=RobotSpecification(
                 semantic_annotation_type=PR2,
-                odometry_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(
+                odometry_T_robot_start=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=RACK_STAND.x, y=RACK_STAND.y, yaw=RACK_STAND.heading
                 ),
             ),

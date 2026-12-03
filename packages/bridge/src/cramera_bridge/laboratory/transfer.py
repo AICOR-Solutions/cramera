@@ -25,7 +25,9 @@ from semantic_digital_twin.callbacks.callback import StateChangeCallback
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -500,7 +502,7 @@ class VesselTransferDemo(VesselTaskDemo):
             environment=environment,
             robot=RobotSpecification(
                 semantic_annotation_type=PR2,
-                odometry_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(
+                odometry_T_robot_start=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=x, y=y, yaw=heading
                 ),
             ),

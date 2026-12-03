@@ -56,8 +56,11 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 )
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
-from krrood_spatial_math.spatial_types import Point3, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import FixedConnection
 
@@ -187,20 +190,20 @@ class ScenePlacement:
     """
 
     @property
-    def transform(self) -> HomogeneousTransformationMatrix:
+    def transform(self) -> HomogeneousTransformationMatrix3Dimensional:
         """
         :return: The placement as a transform.
         """
-        return HomogeneousTransformationMatrix.from_xyz_rpy(
+        return HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             self.x, self.y, self.z, yaw=self.yaw
         )
 
     @property
-    def position(self) -> Point3:
+    def position(self) -> Point3Dimensional:
         """
         :return: Where the placement is, without its heading.
         """
-        return Point3.from_iterable([self.x, self.y, self.z])
+        return Point3Dimensional.from_iterable(data=[self.x, self.y, self.z])
 
 
 class ScenePose(Enum):
@@ -321,7 +324,7 @@ class GarmiApartmentEnvironment(SceneEnvironment):
                 world=world,
                 parent=world.root,
                 child=apartment.root,
-                parent_T_connection_expression=HomogeneousTransformationMatrix(),
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional(),
             )
             world.merge_world(apartment, root_connection=connection)
 
@@ -398,7 +401,9 @@ class GarmiApartmentDemo(RobotTaskDemo):
         apartment = context.world.get_body_by_name(SceneBody.APARTMENT)
         return TransportAction.from_graspable_by_closest_grasps(
             graspable=graspable,
-            goal_pose=Pose(position=target.position, reference_frame=apartment),
+            goal_pose=Pose3Dimensional(
+                position=target.position, reference_frame=apartment
+            ),
             arm=context.robot.get_right_arm_if_specified(),
             context=context.statechart_context(),
         )

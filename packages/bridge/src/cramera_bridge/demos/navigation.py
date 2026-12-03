@@ -19,7 +19,10 @@ from cramph.node import StatechartNode
 from semantic_digital_twin.specifications.kinematic_structure_entities import (
     BodySpecification,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose2D
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.geometry import Scale
 
@@ -83,7 +86,7 @@ class BarrierEnvironment(SceneEnvironment):
         BodySpecification.box(
             NavigationBody.BARRIER,
             self.barrier_size,
-            parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
+            parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 self.distance / 2, 0, self.barrier_size.z / 2
             ),
         ).spawn(world)
@@ -105,7 +108,9 @@ class NavigationDemo(RobotTaskDemo):
     """
 
     def build_plan(self, context: TaskContext) -> StatechartNode:
-        target = Pose2D.from_xy_yaw(self.target_x, reference_frame=context.world.root)
+        target = Pose2Dimensional.from_xy_yaw(
+            x=self.target_x, reference_frame=context.world.root
+        )
         return NavigateAction(planar_goal_pose=target)
 
     def measure(self, context: TaskContext) -> AcceptanceMetrics:

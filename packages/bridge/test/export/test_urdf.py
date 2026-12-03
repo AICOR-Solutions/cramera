@@ -28,7 +28,7 @@ from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_protocol.bundle.files import BundleFile
 from semantic_digital_twin.adapters.mjcf import MJCFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
     ScrewAxisConnection,
@@ -222,7 +222,7 @@ def test_a_prismatic_joint_without_limits_is_refused(kitchen, tmp_path):
                 parent=kitchen.table,
                 child=slide,
                 screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
-                    axis=Vector3.X(reference_frame=kitchen.table)
+                    axis=Vector3Dimensional.X(reference_frame=kitchen.table)
                 ),
             )
         )
@@ -238,7 +238,7 @@ def test_an_unlimited_revolute_joint_is_continuous(kitchen, tmp_path):
             parent=kitchen.table,
             child=wheel,
             screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
-                axis=Vector3.Z(reference_frame=kitchen.table)
+                axis=Vector3Dimensional.Z(reference_frame=kitchen.table)
             ),
         )
         kitchen.world.add_connection(connection)

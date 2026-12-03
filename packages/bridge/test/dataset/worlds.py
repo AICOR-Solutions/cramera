@@ -17,7 +17,9 @@ from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
 from semantic_digital_twin.robots.pr2 import PR2
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
@@ -135,7 +137,7 @@ class KitchenWorld:
                 FixedConnection(
                     parent=root,
                     child=table,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         1.0, 0.0, 0.75
                     ),
                 )
@@ -150,8 +152,10 @@ class KitchenWorld:
             world.add_connection(
                 Connection6DoF.create_with_dofs(parent=root, child=frame, world=world)
             )
-        milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0, 0.1, 0.9, reference_frame=root
+        milk_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                1.0, 0.1, 0.9, reference_frame=root
+            )
         )
         return cls(
             world=world,

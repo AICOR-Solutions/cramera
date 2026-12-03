@@ -32,7 +32,9 @@ from cramera_protocol.bundle.scene import (
 from cramera_protocol.bundle.trajectory import Trajectory
 from cramera_protocol.geometry import Pose
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
@@ -109,12 +111,14 @@ class PoseText:
     The pose.
     """
 
-    def native(self, reference_frame: Body) -> HomogeneousTransformationMatrix:
+    def native(
+        self, reference_frame: Body
+    ) -> HomogeneousTransformationMatrix3Dimensional:
         """
         :param reference_frame: The frame the pose is relative to.
         :return: The transformation.
         """
-        return HomogeneousTransformationMatrix.from_xyz_quaternion(
+        return HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
             self.pose.x,
             self.pose.y,
             self.pose.z,
