@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy
 from typing_extensions import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 
+from cramera_bridge.live.marker_topics import CollisionMarkerNamespace
 from cramera_protocol.bundle.collision_checks import (
     CollisionCheck,
     CollisionPair,
@@ -45,13 +46,6 @@ Decimal places of a published distance.
 POINT_PRECISION = 3
 """
 Decimal places of a published closest point; a millimetre is finer than a line shows.
-"""
-
-ROS_MARKER_NAMESPACES = ("__closest_points__", "__closest_points_labels__")
-"""
-The marker namespaces of the lines and labels CRAM's
-``CollisionVisualizationMarkerPublisher`` draws the same checks with for RViz, by
-default.
 """
 
 BodyKeys = Callable[["Body"], str]
@@ -278,7 +272,9 @@ class CollisionCheckBoard(CollisionConsumer):
 
     document: CollisionChecks = field(
         default_factory=lambda: CollisionChecks(
-            marker_namespaces=list(ROS_MARKER_NAMESPACES)
+            marker_namespaces=[
+                namespace.value for namespace in CollisionMarkerNamespace
+            ]
         ),
         init=False,
     )
@@ -450,7 +446,9 @@ class CollisionCheckDocument:
             version=version,
             pairs=pairs,
             checks=checks,
-            marker_namespaces=list(ROS_MARKER_NAMESPACES),
+            marker_namespaces=[
+                namespace.value for namespace in CollisionMarkerNamespace
+            ],
         )
 
 

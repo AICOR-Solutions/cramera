@@ -13,9 +13,10 @@ from typing_extensions import Dict, Iterator
 
 from cramera.http.messages import HttpMethod
 from cramera_bridge.documents import DocumentFile
-from cramera_bridge.live.collision_checks import (
-    ROS_MARKER_NAMESPACES,
-    CollisionCheckBoard,
+from cramera_bridge.live.collision_checks import CollisionCheckBoard
+from cramera_bridge.live.marker_topics import (
+    CollisionMarkerNamespace,
+    DefaultMarkerTopic,
 )
 from cramera_bridge.live.publisher import LivePublisher
 from cramera_bridge.live.recorded_collision_checks import RecordedCollisionCheckSets
@@ -216,7 +217,10 @@ def test_a_rule_put_in_force_classifies_the_next_check(boxes, board):
 def test_nothing_is_published_before_collisions_were_checked(board):
     document = board.refresh(names)
     assert (document.version, document.checks) == (0, [])
-    assert document.marker_namespaces == list(ROS_MARKER_NAMESPACES)
+    assert document.marker_namespaces == [
+        CollisionMarkerNamespace.LINES,
+        CollisionMarkerNamespace.LABELS,
+    ]
 
 
 def test_a_new_version_is_published_only_after_a_new_check(boxes, board):
@@ -395,6 +399,12 @@ def test_the_ros_namespaces_are_those_crams_publisher_draws_the_checks_in():
         field.name: field.default
         for field in dataclasses.fields(CollisionVisualizationMarkerPublisher)
     }
-    assert (defaults["namespace"], defaults["label_namespace"]) == tuple(
-        ROS_MARKER_NAMESPACES
+    assert (
+        defaults["topic_name"],
+        defaults["namespace"],
+        defaults["label_namespace"],
+    ) == (
+        DefaultMarkerTopic.SEMANTIC_WORLD,
+        CollisionMarkerNamespace.LINES,
+        CollisionMarkerNamespace.LABELS,
     )
