@@ -618,6 +618,14 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **cramera-bridge follows CRAM's spatial types named by their dimension.** CRAM
+  main since 2 Dec 2026 (krrspatial-interfaces) calls them
+  `HomogeneousTransformationMatrix3Dimensional`, `Pose3Dimensional`,
+  `Point3Dimensional`, `Vector3Dimensional` and `Pose2Dimensional`, the planar pose
+  a navigation drives to. A pose becomes its transform by `to_coordinate_change()`,
+  and more of the spatial calls take keywords. Nothing saved names a spatial type, so
+  `names.py` is unchanged; where the plan view names a value left open by its type,
+  it now reads `any Pose3Dimensional`.
 - **Changelog entries are files of their own.** A pull request adds its entry as
   `changelog.d/<name>.<section>.md` instead of editing `CHANGELOG.md`, where every
   pull request added at the top of the same section, so after each merge every other
