@@ -54,6 +54,7 @@ import { KeyboardShortcuts, PlaybackActions } from './keyboard-shortcuts.js';
 import { PluginContext, PluginModules } from './plugin-modules.js';
 import { ontologyAddress } from './ontology-page.js';
 import { ONTOLOGY_ROUTE, SCENE_PAGE, SiteHeader, ThemeSetting } from './site-header.js';
+import { RememberedView, ViewMemory } from './view-memory.js';
 
 /**
  * The screens on which the columns stack, as `styles/viewer.css` declares them; there
@@ -414,6 +415,18 @@ export class Application {
   #picker = null;
 
   /**
+   * What this tab remembers of the scene page.
+   * @type {ViewMemory}
+   */
+  #memory;
+
+  /**
+   * The view the tab remembered when the page started, until the first scene is shown.
+   * @type {RememberedView|null}
+   */
+  #remembered = null;
+
+  /**
    * @param {PageElements} elements The page elements.
    * @param {import('../core/viewer-api.js').ViewerApi} api The viewer's routes.
    * @param {Location} location The page's location.
@@ -421,9 +434,11 @@ export class Application {
    * @param {function(string, Object=): Promise<Response>} fetch Fetches a URL.
    * @param {{setInterval: Function, clearInterval: Function}} timers Starts and stops timers.
    * @param {Storage|null} storage The browser's local storage, or null where it is refused.
+   * @param {ViewMemory} memory What the tab remembers of the scene page.
    */
-  constructor(elements, api, location, history, fetch, timers, storage) {
+  constructor(elements, api, location, history, fetch, timers, storage, memory = new ViewMemory(null)) {
     this.#elements = elements;
+    this.#memory = memory;
     this.#fetch = fetch;
     this.#timers = timers;
     this.#api = api;
@@ -440,7 +455,11 @@ export class Application {
     new PaneSplit(elements.split, elements.divider, COLUMNS, storage);
     new PaneSplit(elements.column, elements.rowDivider, ROWS, storage);
     this.#panels.onShow((panel) => this.#header.markCurrent(panel && !this.#panels.tabbed(panel) ? panel : SCENE_PAGE));
-    elements.popOut.addEventListener('click', () => window.open(sceneAlone(this.#location.href).href, '_blank', 'popup'));
+    elements.popOut.addEventListener('click', () => {
+      // the popped-out window starts with a copy of this tab's memory
+      this.rememberView();
+      window.open(sceneAlone(this.#location.href).href, '_blank', 'popup');
+    });
     this.#details = new DetailsPanel(elements.document);
     this.#sceneGraph = new SceneGraphPanel(elements.document, this.bus, (path) => ontologyAddress(api.url(ONTOLOGY_ROUTE), path));
     this.#perception = new PerceptionPanel(elements.document, this.bus);
@@ -480,7 +499,8 @@ export class Application {
   }
 
   /**
-   * Load the viewer's information and scenes, then show the requested or default scene.
+   * Load the viewer's information and scenes, then show the requested scene, else the
+   * one the tab showed last, else the default scene.
    * @param {function(string): Promise<Object>} importModule Imports a plugin module by URL.
    * @returns {Promise<void>} Settles once the first scene is shown or has failed.
    */
@@ -491,7 +511,8 @@ export class Application {
     const layout = layoutOf(this.#location.href);
     if (layout) this.#elements.document.documentElement.dataset.layout = layout;
     const choice = new SceneChoice(index);
-    const requested = sceneOf(this.#location.href);
+    this.#remembered = this.#memory.recall();
+    const requested = sceneOf(this.#location.href) ?? this.#remembered?.scene;
     if (requested) choice.chooseScene(requested);
     const liveAddress = liveAddressOf(this.#location.href);
     if (!choice.scene && !liveAddress) {
@@ -585,6 +606,7 @@ export class Application {
     this.#perception.show(loaded, SceneKey.PLAN_TREES, (file) => this.#api.sceneFileUrl(loaded.name, file));
     this.#segmind.show(loaded);
     if (!this.#live) this.#querySteps.showRecorded(loaded.querySteps);
+    this.#continueView(name);
     this.#rememberScene(name);
     this.#elements.stageMessage.hidden = true;
     const missing = loaded.missingFiles().length;
@@ -608,11 +630,14 @@ export class Application {
 
   /**
    * Follow a live publisher: show its world and apply its states as they arrive; a page
-   * reads the publisher at the default address through the viewer.
+   * reads the publisher at the default address through the viewer. The tab forgets the
+   * view it remembered, so the scene page opened again does not go back to the scene
+   * shown before the run.
    * @param {string} address The publisher's address.
    */
   connectLive(address) {
     this.disconnectLive();
+    this.#memory.forget();
     const client = new LiveClient(this.#fetch, readAddressOf(address, this.#api.url(ViewerRoute.LIVE_RELAY)));
     this.#live = new LiveSession(
       client,
@@ -840,6 +865,30 @@ export class Application {
     this.#objectsShown = shown;
     if (this.#scene) this.#scene.objects.group.visible = shown;
     this.#view.requestRender();
+  }
+
+  /**
+   * Remember the shown scene with its camera and selection for this tab, as the page is
+   * left or popped out, so the scene page opened again continues where it was; a live
+   * run is not remembered, and starting one forgets what was.
+   */
+  rememberView() {
+    if (!this.#scene || this.#live) return;
+    const { camera, controls } = this.#view;
+    this.#memory.keep(new RememberedView(this.#scene.name, camera.position.toArray(), controls.target.toArray(), this.#picking.selection()));
+  }
+
+  /**
+   * Show the camera and selection the tab remembered, if the first scene shown is the
+   * one it remembered.
+   * @param {string} name The shown bundle's name.
+   */
+  #continueView(name) {
+    const remembered = this.#remembered;
+    this.#remembered = null;
+    if (remembered?.scene !== name) return;
+    this.#view.lookFrom(new THREE.Vector3(...remembered.position), new THREE.Vector3(...remembered.target));
+    if (remembered.selection) this.#picking.selectNamed(remembered.selection);
   }
 
   /**

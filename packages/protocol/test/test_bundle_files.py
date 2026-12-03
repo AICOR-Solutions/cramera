@@ -105,3 +105,8 @@ def test_valid_scene_names_are_accepted(name):
 def test_invalid_scene_names_are_refused(name):
     with pytest.raises(InvalidSceneName):
         SceneName(name)
+
+
+def test_only_the_reserved_names_are_reserved():
+    assert all(SceneName.is_reserved(name) for name in ReservedSceneName)
+    assert not SceneName.is_reserved("pr2_kitchen")

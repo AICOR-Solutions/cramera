@@ -26,7 +26,6 @@ from cramera.http.addresses import (
 )
 from cramera.http.messages import (
     BodyStream,
-    CacheDirective,
     Header,
     HttpMethod,
     Request,
@@ -161,9 +160,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             # the unread rest of the body would be taken for the next request
             self.close_connection = True
         self.send_response(response.status)
-        self.send_header(Header.CONTENT_TYPE, response.media_type)
-        self.send_header(Header.CONTENT_LENGTH, str(len(response.body)))
-        self.send_header(Header.CACHE_CONTROL, CacheDirective.NO_STORE)
+        if response.status is not HTTPStatus.NOT_MODIFIED:
+            # a 304 has no content; its type and length would replace the kept file's
+            self.send_header(Header.CONTENT_TYPE, response.media_type)
+            self.send_header(Header.CONTENT_LENGTH, str(len(response.body)))
+        self.send_header(Header.CACHE_CONTROL, response.cache)
         for name, value in response.headers.items():
             self.send_header(name, value)
         self.end_headers()

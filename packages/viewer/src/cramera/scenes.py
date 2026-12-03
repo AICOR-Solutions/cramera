@@ -16,7 +16,6 @@ from cramera.exceptions import UnknownScene
 from cramera_protocol.bundle.files import BundleFile, ScenesDirectoryFile
 from cramera_protocol.bundle.index import (
     InvalidSceneName,
-    ReservedSceneName,
     SceneIndex,
     SceneIndexEntry,
     SceneName,
@@ -290,7 +289,7 @@ class SceneCatalog:
         :return: The directory whose bundle of that name is shown.
         :raises UnknownScene: When no directory holds a valid bundle of that name.
         """
-        reserved = name in {member.value for member in ReservedSceneName}
+        reserved = SceneName.is_reserved(name)
         if not reserved and not SceneName.is_valid(name):
             raise UnknownScene(name)
         sources = [SceneSource.LOCAL] if reserved else list(SceneSource)
