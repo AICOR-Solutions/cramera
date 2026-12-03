@@ -182,6 +182,12 @@ class PlanBuilderRoute(StrEnum):
     plays back while it waits; a get answers with the validation preview.
     """
 
+    SHARED_PLAN = "shared-plan"
+    """
+    The plan an agent works on, shared with the open pages: a get answers with the
+    shared plan, a posted shared plan replaces it.
+    """
+
     CHECK = "check"
     """
     The grounding and check service's entry: validates a posted plan as
@@ -275,6 +281,11 @@ class PlanBuilderTopic(StrEnum):
     LAYOUTS = "layouts"
     """
     Where a person moved each environment's furniture, as the catalog's layouts.
+    """
+
+    SHARED_PLAN = "shared-plan"
+    """
+    The plan an agent works on, as :attr:`PlanBuilderRoute.SHARED_PLAN` answers it.
     """
 
     VALIDATION_PREVIEW = "validation-preview"

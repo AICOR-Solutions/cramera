@@ -625,3 +625,151 @@ class ValidationPreview(JsonDocument):
     """
     The motion of each step grounded so far.
     """
+
+
+# %% the plan shared with the open pages
+
+
+class SharedPlanAuthor(StrEnum):
+    """
+    Who shared a plan last.
+    """
+
+    AGENT = "agent"
+    """
+    An agent, through the plan builder's MCP server.
+    """
+
+    PERSON = "person"
+    """
+    A person, editing the shared plan in a plan builder page.
+    """
+
+
+class SharedValidationKey(StrEnum):
+    """
+    The keys of the latest validation of a shared plan.
+    """
+
+    RUNNING = "running"
+    """
+    Whether it still runs.
+    """
+
+    SINCE = "since"
+    """
+    The number of the validation started before it.
+    """
+
+    REPORT = "report"
+    """
+    Its report, once it ended with one.
+    """
+
+    REFUSAL = "refusal"
+    """
+    Why it ended without a report.
+    """
+
+
+@dataclass(kw_only=True)
+class SharedValidation(JsonDocument):
+    """
+    The latest validation of the shared plan, whoever asked for it, so every page
+    showing the plan follows it as if it had asked.
+    """
+
+    running: bool = document_field(SharedValidationKey.RUNNING, default=True)
+    """
+    Whether it still runs.
+    """
+
+    since: int = document_field(SharedValidationKey.SINCE, default=0)
+    """
+    :attr:`ValidationPreview.validation` before it started: the preview of a later
+    validation is this one's.
+    """
+
+    report: Optional[ValidationReport] = document_field(
+        SharedValidationKey.REPORT, default=None
+    )
+    """
+    Its report, without the grounding; None while it runs or when it was refused.
+    """
+
+    refusal: Optional[str] = document_field(SharedValidationKey.REFUSAL, default=None)
+    """
+    Why it ended without a report; None while it runs or once it has one.
+    """
+
+
+class SharedPlanKey(StrEnum):
+    """
+    The keys of the plan shared with the open pages.
+    """
+
+    VERSION = "version"
+    """
+    Counts the plans shared.
+    """
+
+    PLAN = "plan"
+    """
+    The plan.
+    """
+
+    IDENTIFIER = "id"
+    """
+    The identity it is saved under.
+    """
+
+    AUTHOR = "author"
+    """
+    Who shared it.
+    """
+
+    VALIDATION = "validation"
+    """
+    Its latest validation.
+    """
+
+
+@dataclass(kw_only=True)
+class SharedPlan(JsonDocument):
+    """
+    The plan an agent works on, shown by every open plan builder page: an agent shares
+    each change of its working plan, and a page that took it shares the person's
+    edits back, so the agent's next tool works on them.
+    """
+
+    version: int = document_field(SharedPlanKey.VERSION, default=0)
+    """
+    Counts the plans shared since the plan builder started, so a reader tells a new one
+    from the one it knows; 0 before any. The plan builder sets it; a posted one is
+    ignored.
+    """
+
+    plan: Optional[PlanDocument] = document_field(SharedPlanKey.PLAN, default=None)
+    """
+    The plan; None before any was shared.
+    """
+
+    identifier: Optional[str] = document_field(SharedPlanKey.IDENTIFIER, default=None)
+    """
+    The identity the plan is saved under; None for a plan not saved yet.
+    """
+
+    author: SharedPlanAuthor = document_field(
+        SharedPlanKey.AUTHOR, default=SharedPlanAuthor.AGENT
+    )
+    """
+    Who shared the plan.
+    """
+
+    validation: Optional[SharedValidation] = document_field(
+        SharedPlanKey.VALIDATION, default=None
+    )
+    """
+    The latest validation of this very plan; None before one. The plan builder sets
+    it; a posted one is ignored.
+    """
