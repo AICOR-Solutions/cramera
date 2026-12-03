@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from typing_extensions import List
+from typing_extensions import List, Tuple
 
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.geometry import Vector3
@@ -95,6 +95,45 @@ class CollisionPair(JsonDocument):
     buffer_zone_distance: float = document_field(CollisionPairKey.BUFFER_ZONE_DISTANCE)
     """
     The distance in metres below which the pair is within the buffer zone of its rule.
+    """
+
+    def identity(self) -> CollisionPairIdentity:
+        """
+        :return: What tells the pair apart from other pairs.
+        """
+        return CollisionPairIdentity(
+            bodies=tuple(self.bodies),
+            names=tuple(self.names),
+            violated_distance=self.violated_distance,
+            buffer_zone_distance=self.buffer_zone_distance,
+        )
+
+
+@dataclass(frozen=True)
+class CollisionPairIdentity:
+    """
+    What tells two checked pairs apart: their bodies and their rule's distances, so that
+    a pair is kept once.
+    """
+
+    bodies: Tuple[str, ...]
+    """
+    The keys of the two bodies.
+    """
+
+    names: Tuple[str, ...]
+    """
+    The names of the two bodies.
+    """
+
+    violated_distance: float
+    """
+    The distance below which the rule of the pair is violated.
+    """
+
+    buffer_zone_distance: float
+    """
+    The distance below which the pair is within the buffer zone of its rule.
     """
 
 

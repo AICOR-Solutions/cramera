@@ -21,6 +21,7 @@ from cramera_bridge.live.marker_topics import CollisionMarkerNamespace
 from cramera_protocol.bundle.collision_checks import (
     CollisionCheck,
     CollisionPair,
+    CollisionPairIdentity,
     CollisionProximity,
 )
 from cramera_protocol.geometry import Vector3
@@ -433,11 +434,11 @@ class CollisionCheckDocument:
         :return: The document, with each pair and rule once.
         """
         pairs: List[CollisionPair] = []
-        positions: Dict[Tuple, int] = {}
+        positions: Dict[CollisionPairIdentity, int] = {}
         checks: List[CollisionCheck] = []
         for contact in contacts:
             pair = pair_of(contact)
-            identity = PairIdentity.of(pair)
+            identity = pair.identity()
             if identity not in positions:
                 positions[identity] = len(pairs)
                 pairs.append(pair)
@@ -449,24 +450,4 @@ class CollisionCheckDocument:
             marker_namespaces=[
                 namespace.value for namespace in CollisionMarkerNamespace
             ],
-        )
-
-
-@dataclass(frozen=True)
-class PairIdentity:
-    """
-    What tells two published pairs apart: their bodies and their rule's distances.
-    """
-
-    @staticmethod
-    def of(pair: CollisionPair) -> Tuple:
-        """
-        :param pair: A published pair.
-        :return: Its identity.
-        """
-        return (
-            tuple(pair.bodies),
-            tuple(pair.names),
-            pair.violated_distance,
-            pair.buffer_zone_distance,
         )

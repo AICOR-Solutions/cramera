@@ -79,6 +79,19 @@ def test_recorded_collision_checks_map_frames_to_results(read_json):
     assert RecordedCollisionChecks.from_json(recorded.to_json()) == recorded
 
 
+def test_a_collision_pair_is_told_apart_by_its_bodies_and_its_rule(read_json):
+    recorded = RecordedCollisionChecks.from_json(
+        read_json("collision_checks_excerpt.json")
+    )
+    first, second = recorded.pairs
+    identities = {first.identity(), second.identity()}
+    assert len(identities) == 2
+    assert (
+        first.identity()
+        == RecordedCollisionChecks.from_json(recorded.to_json()).pairs[0].identity()
+    )
+
+
 def test_a_scene_names_its_collision_checks_file():
     scene = SceneDescription.from_json(
         {

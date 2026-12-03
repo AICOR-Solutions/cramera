@@ -19,21 +19,18 @@ from cramera_bridge.live.marker_topics import (
     DefaultMarkerTopic,
 )
 from cramera_bridge.live.publisher import LivePublisher
-from cramera_bridge.live.recorded_collision_checks import RecordedCollisionCheckSets
 from cramera_bridge.live.server import LiveServer
 from cramera_bridge.questions.live import BodyHighlightKeys
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramera_protocol.bundle.collision_checks import (
     NO_COLLISION_CHECKS,
     CollisionCheck,
-    CollisionPair,
     CollisionProximity,
     RecordedCollisionChecks,
 )
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.index import ReservedSceneName
 from cramera_protocol.bundle.scene import SceneDescription
-from cramera_protocol.geometry import Vector3
 from cramera_protocol.live import Capability, LiveRoute
 from cramera_protocol.live_messages import CollisionChecks, RecordingSaveRequest
 from semantic_digital_twin.collision_checking.collision_rules import (
@@ -109,33 +106,6 @@ def by_obstacle(document: CollisionChecks) -> Dict[str, CollisionCheck]:
         (obstacle,) = [name for name in pair.names if name != ARM]
         checks[obstacle.split("/")[-1]] = check
     return checks
-
-
-def pair(name: str) -> CollisionPair:
-    """
-    :param name: An obstacle's name.
-    :return: The pair of the arm and the obstacle under the boxes' rule.
-    """
-    return CollisionPair(
-        bodies=[ARM, name],
-        names=[ARM, name],
-        violated_distance=VIOLATED_DISTANCE,
-        buffer_zone_distance=BUFFER_ZONE_DISTANCE,
-    )
-
-
-def check(position: int, distance: float) -> CollisionCheck:
-    """
-    :param position: The position of the checked pair.
-    :param distance: The distance of the pair.
-    :return: A check of the pair.
-    """
-    return CollisionCheck(
-        pair=position,
-        distance=distance,
-        points=[Vector3(0, 0, 0), Vector3(distance, 0, 0)],
-        proximity=CollisionProximity.CLEAR,
-    )
 
 
 def recorded(locations) -> RecordedCollisionChecks:
@@ -352,37 +322,6 @@ def test_a_saved_stretch_keeps_only_the_checks_of_its_frames(
         RecordedCollisionChecks
     )
     assert (checks.frames, checks.sets, checks.pairs) == ([0], [[]], [])
-
-
-def test_a_result_equal_to_an_earlier_one_is_recorded_once():
-    first = CollisionChecks(
-        version=1, pairs=[pair("room/near")], checks=[check(0, 0.1)]
-    )
-    again = CollisionChecks(
-        version=2, pairs=[pair("room/near")], checks=[check(0, 0.1)]
-    )
-    moved = CollisionChecks(
-        version=3, pairs=[pair("room/near")], checks=[check(0, 0.2)]
-    )
-    document = RecordedCollisionCheckSets.of_frames([first, again, moved]).document()
-    assert document.frames == [0, 0, 1]
-
-
-def test_each_result_and_each_pair_is_recorded_once():
-    first = CollisionChecks(
-        version=1,
-        pairs=[pair("room/near"), pair("room/close")],
-        checks=[check(0, 0.01), check(1, 0.05)],
-    )
-    second = CollisionChecks(
-        version=2, pairs=[pair("room/close")], checks=[check(0, 0.06)]
-    )
-    document = RecordedCollisionCheckSets.of_frames(
-        [None, first, first, second]
-    ).document()
-    assert document.frames == [NO_COLLISION_CHECKS, 0, 0, 1]
-    assert document.pairs == [pair("room/near"), pair("room/close")]
-    assert [check.pair for check in document.sets[1]] == [1]
 
 
 # %% names

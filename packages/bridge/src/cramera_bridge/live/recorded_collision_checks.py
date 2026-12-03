@@ -9,12 +9,12 @@ from dataclasses import dataclass, field, replace
 
 from typing_extensions import Dict, List, Optional, Sequence, Tuple
 
-from cramera_bridge.live.collision_checks import PairIdentity
 from cramera_bridge.live.recording import FrameRange
 from cramera_protocol.bundle.collision_checks import (
     NO_COLLISION_CHECKS,
     CollisionCheck,
     CollisionPair,
+    CollisionPairIdentity,
     RecordedCollisionChecks,
 )
 from cramera_protocol.live_messages import CollisionChecks
@@ -44,7 +44,7 @@ class RecordedCollisionCheckSets:
     The result each frame showed.
     """
 
-    pair_positions: Dict[Tuple, int] = field(default_factory=dict)
+    pair_positions: Dict[CollisionPairIdentity, int] = field(default_factory=dict)
     """
     The position of each pair by its identity.
     """
@@ -114,7 +114,7 @@ class RecordedCollisionCheckSets:
         :param pair: A checked pair.
         :return: Its position, added on first sight.
         """
-        identity = PairIdentity.of(pair)
+        identity = pair.identity()
         if identity not in self.pair_positions:
             self.pair_positions[identity] = len(self.pairs)
             self.pairs.append(pair)
