@@ -5,6 +5,7 @@ and how a step's images reach the live plan, its route and a recording.
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 
@@ -16,6 +17,7 @@ from cramera_bridge.exceptions import UnknownPerceptionImage
 from cramera_bridge.live.bundles import LiveBundleWriter, PlanTrees
 from cramera_bridge.live.perception_images import (
     CAMERA_RESOLUTION,
+    FARTHEST_SURFACE,
     PERCEIVED_OUTLINE,
     PerceptionCamera,
     RawImage,
@@ -25,7 +27,10 @@ from cramera_bridge.live.perception_images import (
 from cramera_bridge.performing import TaskContext
 from cramera_protocol.bundle.scene import PerceptionImageSource
 from cramph.data_types import LifeCycleValue
-from semantic_digital_twin.datastructures.camera_model import FieldOfViewCameraModel
+from semantic_digital_twin.datastructures.camera_model import (
+    CameraRange,
+    FieldOfViewCameraModel,
+)
 from semantic_digital_twin.datastructures.field_of_view import FieldOfView
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import MissingDefaultCameraError
@@ -40,6 +45,7 @@ from semantic_digital_twin.world_description.shape_collection import ShapeCollec
 from semantic_digital_twin.world_description.world_entity import Body
 
 from ..dataset.live_worlds import SmallPlan
+from ..dataset.worlds import RobotWorld
 from .test_perception import SeenQuery, detecting
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -149,6 +155,86 @@ class BoxWorld:
 
 
 @dataclass
+class RobotBeforeABox:
+    """
+    A PR2 with a box 2 m ahead of it, a little below its head, within its kinect's field
+    of view.
+    """
+
+    robot: RobotWorld
+    """
+    The PR2 and its world.
+    """
+
+    box: Body
+    """
+    The box.
+    """
+
+    @classmethod
+    def build(cls) -> RobotBeforeABox:
+        """
+        :return: A new PR2 and box.
+        """
+        robot = RobotWorld.build()
+        shapes = ShapeCollection(
+            shapes=[
+                Box(scale=Scale(0.4, 0.4, 0.4), color=Color.from_rgba(0.1, 0.4, 0.8))
+            ]
+        )
+        box = Body(name=PrefixedName("box"), visual=shapes, collision=shapes)
+        with robot.world.modify_world():
+            robot.world.add_connection(
+                FixedConnection(
+                    parent=robot.world.root,
+                    child=box,
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                        x=2.0, z=1.2
+                    ),
+                )
+            )
+        return cls(robot=robot, box=box)
+
+    @property
+    def kinect(self) -> Camera:
+        """
+        The PR2's default camera.
+        """
+        return self.robot.robot.get_default_camera()
+
+    @property
+    def head_mount(self) -> Body:
+        """
+        The body whose collision mesh wraps the kinect.
+        """
+        return self.robot.world.get_body_by_name("head_mount_link")
+
+    def kinect_seeing(self, camera_range: CameraRange) -> Camera:
+        """
+        :param camera_range: The distances the camera names as usable.
+        :return: A camera at the kinect's optical frame, with the kinect's field of view
+            and the given range.
+        """
+        return Camera(
+            name=PrefixedName("kinect_with_a_range"),
+            root=self.kinect.root,
+            camera_model=self.kinect.camera_model,
+            camera_range=camera_range,
+        )
+
+    @property
+    def front_face_ahead(self) -> float:
+        """
+        How far ahead of the kinect, along the world's x axis, the face of the box
+        turned towards it lies.
+        """
+        (shape,) = self.box.collision.shapes
+        box_x = self.box.global_transform.to_np()[0, 3]
+        kinect_x = self.kinect.root.global_transform.to_np()[0, 3]
+        return box_x - shape.scale.x / 2 - kinect_x
+
+
+@dataclass
 class FixedCamera(PerceptionCamera):
     """
     Takes the same image of every step, and counts the steps it saw start.
@@ -174,6 +260,14 @@ def boxes() -> BoxWorld:
     :return: A new world of one box.
     """
     return BoxWorld.build()
+
+
+@pytest.fixture(scope="module")
+def robot_before_a_box() -> RobotBeforeABox:
+    """
+    :return: A PR2 before a box, shared by the tests that only read it.
+    """
+    return RobotBeforeABox.build()
 
 
 def png_size(png: bytes) -> tuple:
@@ -220,6 +314,52 @@ def test_the_images_are_png_files_the_camera_s_size(boxes):
         (CAMERA_RESOLUTION.width, CAMERA_RESOLUTION.height)
     }
     assert {image.source for image in images} == {PerceptionImageSource.CAMERA}
+
+
+def test_a_robot_sees_past_its_own_camera_housing(robot_before_a_box):
+    kinect = robot_before_a_box.kinect
+    bodies, depth, _, _ = WorldModelCamera().trace(
+        robot_before_a_box.robot.world, kinect
+    )
+    assert robot_before_a_box.head_mount.index not in bodies
+    rows, columns = np.nonzero(bodies == robot_before_a_box.box.index)
+    assert columns.min() < CAMERA_RESOLUTION.width / 2 < columns.max()
+    assert depth[rows, columns].min() == pytest.approx(
+        robot_before_a_box.front_face_ahead, abs=0.05
+    )
+
+
+def test_a_camera_that_names_its_usable_range_is_traced_from_its_nearest_distance(
+    robot_before_a_box,
+):
+    from_its_lens = robot_before_a_box.kinect_seeing(CameraRange(minimum_distance=0.05))
+    bodies, _, _, _ = WorldModelCamera().trace(
+        robot_before_a_box.robot.world, from_its_lens
+    )
+    assert np.all(bodies == robot_before_a_box.head_mount.index)
+
+
+def test_a_camera_that_names_its_usable_range_is_traced_up_to_its_farthest_distance(
+    robot_before_a_box,
+):
+    world = robot_before_a_box.robot.world
+    front_face = robot_before_a_box.front_face_ahead
+    short = robot_before_a_box.kinect_seeing(
+        CameraRange(maximum_distance=front_face - 0.1)
+    )
+    assert WorldModelCamera().trace(world, short) is None
+    farther = robot_before_a_box.kinect_seeing(
+        CameraRange(maximum_distance=front_face + 0.1)
+    )
+    bodies, depth, _, _ = WorldModelCamera().trace(world, farther)
+    assert robot_before_a_box.box.index in bodies
+    assert depth.max() <= front_face + 0.1
+
+
+def test_a_camera_that_names_no_farthest_distance_is_traced_as_far_as_ever(boxes):
+    camera = boxes.camera
+    assert camera.camera_range.maximum_distance == math.inf
+    assert WorldModelCamera.farthest_surface(camera) == FARTHEST_SURFACE
 
 
 def test_a_robot_without_a_default_camera_takes_no_images(boxes):
