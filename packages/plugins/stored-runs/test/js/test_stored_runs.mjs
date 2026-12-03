@@ -174,3 +174,8 @@ test('a refused replay fails the making', async () => {
   const { scenes } = await registered([LISTING, new RequestFailed('/replay', 404, 'No run')]);
   await assert.rejects(scenes.find('open_the_oven-12').make(() => {}), /No run/);
 });
+
+test('a replay the viewer no longer knows, as after it started again, fails the making', async () => {
+  const { scenes } = await registered([LISTING, status(StoredRunReplayState.BUILDING), replays()]);
+  await assert.rejects(scenes.find('open_the_oven-12').make(() => {}), /the viewer no longer replays open the oven, run 12; choose it again/);
+});

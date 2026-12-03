@@ -139,7 +139,8 @@ export class StoredRuns {
    * @param {Object} run A run as the listing names it.
    * @param {function(string, Progress=): void} report Told how far the replay is.
    * @returns {Promise<string>} Settles with the bundle's name once it is written.
-   * @throws {Error} When the run could not be replayed.
+   * @throws {Error} When the run could not be replayed, or the viewer no longer knows
+   *   its replay, as after it started again.
    */
   async replay(run, report) {
     const request = {
@@ -154,7 +155,9 @@ export class StoredRuns {
       report(replayText(run, status), replayProgress(status));
       await new Promise((resolve) => this.#timers.setTimeout(resolve, POLL_INTERVAL));
       const replays = await this.#api.json(this.#url(StoredRunsRoute.REPLAYS));
-      status = (replays[StoredRunReplaysKey.REPLAYS] ?? []).find((replay) => isOfRun(replay, run)) ?? status;
+      status = (replays[StoredRunReplaysKey.REPLAYS] ?? []).find((replay) => isOfRun(replay, run));
+      // a viewer started again since knows no replay of before; the page must not wait for it
+      if (!status) throw new Error(`the viewer no longer replays ${run[StoredRunChoiceKey.TASK]}; choose it again`);
     }
     if (status[StoredRunReplayStatusKey.STATE] === StoredRunReplayState.FAILED) {
       throw new Error(status[StoredRunReplayStatusKey.PROBLEM] ?? 'the replay failed');
