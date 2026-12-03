@@ -660,7 +660,7 @@ FIELDS = {
         "position_threshold",
         "orientation_threshold",
         "target_pose",
-        "arm",
+        "end_effector",
         "allow_gripper_collision",
     ),
     "move_to_reach": (
@@ -669,7 +669,7 @@ FIELDS = {
         "target_pose_offset_robot",
         "hip_rotation",
         "reference_T_grasp",
-        "arm",
+        "end_effector",
     ),
     "move_torso": ("torso_state",),
     "navigate": ("target_location",),
@@ -780,8 +780,9 @@ FIELDS = {
 The identifier of every field of each pinned action, by the action's identifier: the
 field names when the action was pinned.
 
-A field CRAM dropped is dropped here too, such as the end effector of the manipulator
-motions, which take an arm instead.
+A field CRAM dropped is dropped here too. A field CRAM replaced by one that takes the
+same choice keeps its identifier, such as the end effector of the manipulator motions,
+which take its arm instead: a step names either by its side.
 """
 
 GRASP_FIELD_RENAMES = {
@@ -809,7 +810,8 @@ FIELD_RENAMES: Dict[str, Dict[str, str]] = {
     "face_at": {"target": "look_target"},
     "grasping": CLOSING_FIELD_RENAMES,
     "look_at": {"target": "look_target"},
-    "move_manipulator": {"target_pose": "goal_pose"},
+    "move_manipulator": {"target_pose": "goal_pose", "end_effector": "arm"},
+    "move_to_reach": {"end_effector": "arm"},
     "navigate": {"target_location": "planar_goal_pose"},
     "path_planning_navigate": {"target": "planar_goal_pose"},
     "pick_up": CLOSING_FIELD_RENAMES,
