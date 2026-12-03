@@ -85,11 +85,6 @@ An iteration moving the joints less than this, in radians or metres, ends the so
 the arm has come as near as it can.
 """
 
-FINITE_DIFFERENCE = 1e-7
-"""
-How far a joint is moved to measure how the tool frame follows it.
-"""
-
 STOP_TIMEOUT_SECONDS = 2.0
 """
 How long stopping waits for the driver thread.
@@ -142,6 +137,13 @@ class ArmChain:
     :attr:`degrees_of_freedom`.
     """
 
+    pose_derivatives: CompiledFunction = field(init=False)
+    """
+    How each entry of :attr:`forward_kinematics` follows each of
+    :attr:`degrees_of_freedom`, of their positions: a row per entry of the pose, its
+    columns one after another, and a column per degree of freedom.
+    """
+
     def __post_init__(self) -> None:
         tip = self.arm.end_effector.tool_frame
         self.degrees_of_freedom = [
@@ -151,15 +153,15 @@ class ArmChain:
             )
             for degree_of_freedom in connection.active_dofs
         ]
-        self.forward_kinematics = self.world.compose_forward_kinematics_expression(
-            self.arm.root, tip
-        ).compile(
-            parameters=VariableParameters.from_lists(
-                [
-                    degree_of_freedom.variables.position
-                    for degree_of_freedom in self.degrees_of_freedom
-                ]
-            )
+        pose = self.world.compose_forward_kinematics_expression(self.arm.root, tip)
+        positions = [
+            degree_of_freedom.variables.position
+            for degree_of_freedom in self.degrees_of_freedom
+        ]
+        parameters = VariableParameters.from_lists(positions)
+        self.forward_kinematics = pose.compile(parameters=parameters)
+        self.pose_derivatives = pose.jacobian(variables=positions).compile(
+            parameters=parameters
         )
 
     def positions(self) -> numpy.ndarray:
@@ -214,14 +216,17 @@ class ArmChain:
         :param positions: Positions of :attr:`degrees_of_freedom`.
         :param pose: The tool frame's pose there.
         :return: How the tool frame's translation and rotation follow each degree of
-            freedom there.
+            freedom there, a column each: the derivative of its position, then that of
+            its rotation times the rotation's transpose, a skew-symmetric matrix read as
+            the vector it turns about.
         """
-        columns = []
-        for index in range(len(positions)):
-            moved = positions.copy()
-            moved[index] += FINITE_DIFFERENCE
-            columns.append(self.error(self.pose(moved), pose) / FINITE_DIFFERENCE)
-        return numpy.column_stack(columns)
+        derivatives = numpy.asarray(
+            self.pose_derivatives(positions.astype(float))
+        ).reshape(4, 4, len(positions), order="F")
+        turning = numpy.einsum("ikj,lk->ilj", derivatives[:3, :3], pose[:3, :3])
+        return numpy.vstack(
+            [derivatives[:3, 3], turning[2, 1], turning[0, 2], turning[1, 0]]
+        )
 
     def solve(self, target: numpy.ndarray) -> Optional[Dict[DegreeOfFreedom, float]]:
         """
@@ -253,6 +258,10 @@ class ArmChain:
                     numpy.maximum(lower - positions, -LARGEST_JOINT_STEP),
                     numpy.minimum(upper - positions, LARGEST_JOINT_STEP),
                 ),
+                # exact for an arm's few joints, and several times faster than the
+                # default method, which a solve that starts where the arm is stretched
+                # out, as the PR2's arms are, runs dozens of times
+                method="bvls",
             ).x
             if numpy.linalg.norm(step) < SMALLEST_JOINT_STEP:
                 return None
