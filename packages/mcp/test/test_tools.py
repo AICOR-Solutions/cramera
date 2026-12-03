@@ -307,3 +307,67 @@ def test_a_platform_that_does_not_answer_is_named(
         ViewerUnreachable(url="http://127.0.0.1:9", reason="x").message().split(" (")[0]
         in answer
     )
+
+
+# %% reading the site
+
+
+def test_the_site_names_its_robot_skills_with_their_fields_zones_and_scene(
+    server: MCPServer, stand_in: PlanBuilderStandIn
+):
+    (site,) = call_tools(server, (ToolName.GET_SITE, {}))
+    profile = stand_in.catalog["profile"]
+    assert site["environment"] == profile["environment"]
+    assert site["robot"]["model"] == profile["robot"]
+    assert [skill["id"] for skill in site["skills"]] == [
+        s["id"] for s in profile["skills"]
+    ]
+    place = next(skill for skill in site["skills"] if skill["action"] == "place")
+    assert {f["name"] for f in place["fields"]} == {
+        "object_designator",
+        "target_location",
+    }
+    assert next(f for f in place["fields"] if f["name"] == "target_location")[
+        "acceptsDestination"
+    ]
+    assert [zone["id"] for zone in site["zones"]] == [z["id"] for z in profile["zones"]]
+    assert [o["id"] for o in site["sceneObjects"]] == [
+        o["id"] for o in stand_in.catalog["twin"]["objects"]
+    ]
+    assert site["simulationModes"] == [mode.value for mode in SimulationMode]
+
+
+def test_object_models_are_found_by_all_words_and_containers_are_marked(
+    server: MCPServer, stand_in: PlanBuilderStandIn
+):
+    totes, nothing, every = call_tools(
+        server,
+        (ToolName.LIST_OBJECTS, {"search": "TOTE handle"}),
+        (ToolName.LIST_OBJECTS, {"search": "tote", "group": "no such group"}),
+        (ToolName.LIST_OBJECTS, {}),
+    )
+    assert [o["id"] for o in totes["objects"]] == [
+        "aicor/objects/containers/rail_tote/model.urdf"
+    ]
+    assert totes["objects"][0]["container"] is True
+    assert nothing["count"] == 0
+    assert every["count"] == len(stand_in.catalog["objects"])
+
+
+def test_saved_plans_are_listed_and_opened_as_the_working_plan(
+    server: MCPServer, stand_in: PlanBuilderStandIn
+):
+    answers = call_tools(
+        server,
+        (ToolName.LOAD_TEMPLATE, {"template": stand_in.catalog["templates"][0]["id"]}),
+        (ToolName.SAVE_PLAN, {}),
+        (ToolName.NEW_PLAN, {"name": "other", "task": "Another."}),
+        (ToolName.LIST_SAVED_PLANS, {}),
+        (ToolName.OPEN_SAVED_PLAN, {"plan_id": "plan-1"}),
+        (ToolName.GET_PLAN, {}),
+    )
+    assert [p["id"] for p in answers[3]["plans"]] == ["plan-1"]
+    assert answers[5]["savedAs"] == "plan-1"
+    assert (
+        answers[5]["plan"]["name"] == stand_in.catalog["templates"][0]["plan"]["name"]
+    )
