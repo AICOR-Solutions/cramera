@@ -6,6 +6,7 @@ installed extensions, over Streamable HTTP on this machine, behind the access to
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,7 +21,7 @@ from typing_extensions import Optional, Sequence
 
 from cramera_mcp.access import AccessToken, ListeningAddress, TokenGate
 from cramera_mcp.session import PlanBuilderSession
-from cramera_mcp.tools import PlanBuilderTools, server_instructions
+from cramera_mcp.tools import PlanBuilderTools, answered_to_agent, server_instructions
 from cramera_mcp.viewer import ViewerClient
 
 # %% names
@@ -43,8 +44,9 @@ class McpServerName(StrEnum):
 
     EXTENSIONS = "cramera.mcp_tools"
     """
-    The entry point group of further tools: each names a callable that takes the server
-    and the :class:`ViewerClient` and adds its tools to the server.
+    The entry point group of further tools: each names a callable that takes the
+    :class:`ViewerClient` and returns functions, each offered as a tool named by the
+    function and described by its docstring.
     """
 
 
@@ -99,7 +101,13 @@ class McpApplication:
         )
         if self.load_extensions:
             for extension in entry_points(group=McpServerName.EXTENSIONS):
-                extension.load()(server, self.viewer)
+                for tool in extension.load()(self.viewer):
+                    server.add_tool(
+                        answered_to_agent(tool, self.viewer.url),
+                        name=tool.__name__,
+                        description=inspect.cleandoc(tool.__doc__ or ""),
+                        structured_output=False,
+                    )
         return server
 
     def asgi_application(self) -> ASGIApp:

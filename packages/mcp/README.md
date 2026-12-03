@@ -35,6 +35,8 @@ claude mcp add --transport http cramera http://127.0.0.1:8722/mcp \
   the real robot keeps its `real` executor, one in simulation has it removed. A run on the
   real robot is never stopped from here.
 - **Extensions.** A package adds tools through the entry point group
-  `cramera.mcp_tools`: a callable taking the `MCPServer` and the `ViewerClient`.
+  `cramera.mcp_tools`: a callable that takes the `ViewerClient` and returns functions,
+  each offered as a tool named by the function and described by its docstring, so the
+  package needs no import of this one.
 
 Tests: `python -m pytest -q test` (a stand-in plan builder; no viewer needed).
