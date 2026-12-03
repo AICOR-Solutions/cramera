@@ -300,6 +300,8 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .picker select:disabled { opacity: 1; color: var(--text-muted); }
 .scene-picker[data-filtered="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .picker-all { align-self: end; font-size: 12.5px; white-space: nowrap; }
+.picker-notes { grid-column: 1 / -1; font-size: 12px; color: var(--warning); overflow-wrap: anywhere; }
+.picker-notes p { margin: 0; }
 
 /* %% stage */
 

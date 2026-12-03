@@ -34,7 +34,7 @@ holds is offered as that saved bundle, so it is replayed once, whether here or w
 A replay runs in a thread of its own, one at a time, since each builds a world with the
 CRAM workspace; the status line says how far it is. A second replay of a run whose replay
 has not ended is refused, and a page that asks for one follows the replay that runs. A
-database that cannot be read is named in the status line with why; no URI is shown with
+database that cannot be read is named below the picker with why; no URI is shown with
 its password. Pages behind a password-checking proxy (`cramera --public-origin ...`) may
 replay the runs offered too. The plans performed in a run are not replayed.
 

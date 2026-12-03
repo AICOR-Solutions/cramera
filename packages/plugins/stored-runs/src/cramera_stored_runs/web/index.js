@@ -59,7 +59,7 @@ export function offeredEntry(run) {
 export function replayText(run, status) {
   const replaying = `Replaying ${run[StoredRunChoiceKey.TASK]}`;
   const state = status[StoredRunReplayStatusKey.STATE];
-  if (state === StoredRunReplayState.WAITING) return `${replaying}: waiting for another replay to end…`;
+  if (state === StoredRunReplayState.WAITING) return `${replaying}: waiting to start…`;
   if (state === StoredRunReplayState.BUILDING) return `${replaying}: building its world…`;
   if (state === StoredRunReplayState.RECORDING) {
     return `${replaying}: frame ${status[StoredRunReplayStatusKey.DONE]} of ${status[StoredRunReplayStatusKey.TOTAL]}`;

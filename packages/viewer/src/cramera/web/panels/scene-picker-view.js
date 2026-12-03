@@ -1,6 +1,8 @@
 /**
  * The scene picker in the header: robot, environment and task, and, while it offers
- * only the bundles of the robot task the page address names, a button offering all.
+ * only the bundles of the robot task the page address names, a button offering all;
+ * below them, the notes of the plugins that offer scenes, such as a database whose runs
+ * could not be listed.
  */
 
 import { SceneChoice } from './scene-choice.js';
@@ -32,14 +34,22 @@ export class ScenePickerView {
   #onChoose;
 
   /**
+   * The notes of the plugins that offer scenes.
+   * @type {function(): Array<string>}
+   */
+  #notes;
+
+  /**
    * @param {HTMLElement} root The picker's element.
    * @param {SceneChoice} choice The choice the pickers show and change.
    * @param {function(string): void} onChoose Called with the chosen bundle's name.
+   * @param {function(): Array<string>=} notes The notes of the plugins that offer scenes.
    */
-  constructor(root, choice, onChoose) {
+  constructor(root, choice, onChoose, notes = () => []) {
     this.#root = root;
     this.#choice = choice;
     this.#onChoose = onChoose;
+    this.#notes = notes;
     this.render();
   }
 
@@ -64,7 +74,27 @@ export class ScenePickerView {
       this.#picker('Task', this.#choice.tasks(), this.#choice.task, (value) => this.#choice.chooseTask(value)),
     ];
     if (this.#choice.filtered) pickers.push(this.#offerAll());
+    const notes = this.#notes();
+    if (notes.length) pickers.push(this.#noted(notes));
     this.#root.replaceChildren(...pickers);
+  }
+
+  /**
+   * @param {Array<string>} notes The notes of the plugins that offer scenes.
+   * @returns {HTMLElement} The notes, one line each.
+   */
+  #noted(notes) {
+    const document = this.#root.ownerDocument;
+    const element = document.createElement('div');
+    element.className = 'picker-notes';
+    element.replaceChildren(
+      ...notes.map((note) => {
+        const line = document.createElement('p');
+        line.textContent = note;
+        return line;
+      }),
+    );
+    return element;
   }
 
   /**

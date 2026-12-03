@@ -126,6 +126,20 @@ test('with nothing chosen yet, a picker of one label lets it be chosen', () => {
   assert.equal(root.children[0].children[1].disabled, true);
 });
 
+test('the scene picker shows the notes of the plugins that offer scenes below its pickers', () => {
+  const document = new FakeDocument();
+  const index = { [IndexKey.SCENES]: [{ [IndexEntryKey.NAME]: 'one', [IndexEntryKey.ROBOT]: 'pr2', [IndexEntryKey.ENVIRONMENT]: 'kitchen', [IndexEntryKey.TASK]: 'pick' }] };
+  const notes = ['The runs of sqlite:////gone.sqlite could not be listed: no such file'];
+  const root = document.createElement('nav');
+  const picker = new ScenePickerView(root, new SceneChoice(index), () => {}, () => notes);
+  assert.equal(root.children.length, 4);
+  assert.equal(root.children[3].className, 'picker-notes');
+  assert.equal(root.children[3].children[0].textContent, notes[0]);
+  notes.pop();
+  picker.render();
+  assert.equal(root.children.length, 3);
+});
+
 test('the scene picker says while the chosen scene loads', () => {
   const root = new FakeDocument().createElement('nav');
   const picker = new ScenePickerView(root, new SceneChoice({}), () => {});

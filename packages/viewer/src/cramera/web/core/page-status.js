@@ -68,13 +68,6 @@ export class PageStatus {
   }
 
   /**
-   * @returns {string} What the status line says.
-   */
-  get text() {
-    return this.#line.textContent;
-  }
-
-  /**
    * @returns {string|undefined} The current `PageState` value.
    */
   get state() {

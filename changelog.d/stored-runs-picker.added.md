@@ -7,6 +7,7 @@
   frame, writing the bundle); the picker then opens the bundle, which it offers as saved
   from then on. The bundle is named as `cramera-replay-run` names it by default, with
   the database's name in front where several are configured. A second replay of a run
-  that has not ended is refused, a database that cannot be read is named in the status
-  line, and no URI is shown with its password. `CRAMERA_STORED_RUN_SOURCE` picks the
+  that has not ended is refused, a database that cannot be read is named below the
+  picker, and no URI is shown with its password. A viewer without a saved bundle no
+  longer fails when the picker offers runs. `CRAMERA_STORED_RUN_SOURCE` picks the
   source where several are installed (#101).

@@ -93,7 +93,7 @@ test('a run is offered under its bundle name, its task marked as stored', () => 
 });
 
 test('a replay is told in a sentence, with the frames recorded once their number is known', () => {
-  assert.equal(replayText(OVEN, status(StoredRunReplayState.WAITING)), 'Replaying open the oven, run 12: waiting for another replay to end…');
+  assert.equal(replayText(OVEN, status(StoredRunReplayState.WAITING)), 'Replaying open the oven, run 12: waiting to start…');
   assert.equal(replayText(OVEN, status(StoredRunReplayState.BUILDING)), 'Replaying open the oven, run 12: building its world…');
   assert.equal(replayText(OVEN, status(StoredRunReplayState.RECORDING, { done: 30, total: 90 })), 'Replaying open the oven, run 12: frame 30 of 90');
   assert.equal(replayText(OVEN, status(StoredRunReplayState.WRITING, { done: 90, total: 90 })), 'Replaying open the oven, run 12: writing its bundle…');
@@ -143,7 +143,7 @@ test('making an offered run replays it, telling how far, and settles with its bu
     body: { database: DATABASE, run: '12' },
   });
   assert.deepEqual(reports, [
-    ['Replaying open the oven, run 12: waiting for another replay to end…', null],
+    ['Replaying open the oven, run 12: waiting to start…', null],
     ['Replaying open the oven, run 12: building its world…', null],
     ['Replaying open the oven, run 12: frame 45 of 90', 0.5],
   ]);

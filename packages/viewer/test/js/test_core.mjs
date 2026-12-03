@@ -256,10 +256,3 @@ test('a plugin\'s offers replace those it made before, and each change is told',
   assert.equal(offers.find('c').name, 'c');
   assert.equal(offers.find('a'), null);
 });
-
-test('the status line says what it shows', () => {
-  const document = new FakeDocument();
-  const status = new PageStatus(document.createElement('html'), document.createElement('p'));
-  status.ready('Showing one');
-  assert.equal(status.text, 'Showing one');
-});

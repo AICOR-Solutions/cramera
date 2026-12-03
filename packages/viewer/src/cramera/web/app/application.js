@@ -89,9 +89,9 @@ export const NO_SCENES_TEXT = 'No scenes found. Record a run or add a scenes dir
 export const NOTHING_SAVED_TEXT = 'No scene is saved yet; choose one the picker offers to make it.';
 
 /**
- * Separates the sentence of the scene shown from the plugins' notes in the status line.
+ * Separates the sentences of a failure from the plugins' notes.
  */
-const NOTE_SEPARATOR = ' · ';
+const NOTE_SEPARATOR = ' ';
 
 // %% elements
 
@@ -455,18 +455,6 @@ export class Application {
   #offers = new SceneOffers();
 
   /**
-   * The sentence the status line said last when ready, before the plugins' notes.
-   * @type {string}
-   */
-  #readyText = '';
-
-  /**
-   * The status line as it was said last when ready, with the plugins' notes.
-   * @type {string}
-   */
-  #readyLine = '';
-
-  /**
    * The scene picker, once the scenes are known.
    * @type {ScenePickerView|null}
    */
@@ -577,10 +565,15 @@ export class Application {
     const liveAddress = liveAddressOf(this.#location.href);
     this.#index = index;
     this.#choice = choice;
-    this.#picker = new ScenePickerView(this.#elements.picker, choice, (name) => {
-      this.disconnectLive();
-      this.open(name);
-    });
+    this.#picker = new ScenePickerView(
+      this.#elements.picker,
+      choice,
+      (name) => {
+        this.disconnectLive();
+        this.open(name);
+      },
+      () => this.#offers.notes(),
+    );
     this.#view = new SceneView(this.#elements.stage);
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
@@ -684,12 +677,12 @@ export class Application {
    */
   #sayShown() {
     if (!this.#scene) {
-      this.#ready('Not following a live publisher; no scene is shown.');
+      this.#status.ready('Not following a live publisher; no scene is shown.');
       return;
     }
     const name = this.#scene.name;
     const missing = this.#scene.missingFiles().length;
-    this.#ready(missing ? `Showing ${name}; ${missing} files could not be loaded (see Details)` : `Showing ${name}`);
+    this.#status.ready(missing ? `Showing ${name}; ${missing} files could not be loaded (see Details)` : `Showing ${name}`);
   }
 
   /**
@@ -741,35 +734,28 @@ export class Application {
   }
 
   /**
-   * Have the scene picker offer the scenes the plugins offer to make, and the status
-   * line say their notes where it says what the page shows.
+   * Have the scene picker offer the scenes the plugins offer to make, with their notes.
    */
   #offerScenes() {
     if (!this.#choice) return;
     this.#choice.update(this.#index, this.#offers.offers().map((offer) => offer.entry));
     this.#picker.render();
     if (!this.#choice.scene && !this.#live) this.#showNothingSaved();
-    else if (this.#status.state === PageState.READY && this.#status.text === this.#readyLine) this.#ready(this.#readyText);
   }
 
   /**
-   * Say that no bundle is saved, and whether the picker offers scenes to make.
+   * Say over the 3D view that no bundle is saved, and whether the picker offers scenes
+   * to make; without any, the page has failed and says the plugins' notes too, as the
+   * picker is hidden.
    */
   #showNothingSaved() {
-    if (this.#choice.robots().length) {
-      this.#elements.stageMessage.hidden = true;
-      this.#ready(NOTHING_SAVED_TEXT);
-    } else this.#fail([NO_SCENES_TEXT, ...this.#offers.notes()].join(NOTE_SEPARATOR));
-  }
-
-  /**
-   * Say the page is ready, followed by the plugins' notes.
-   * @param {string} text What the page shows.
-   */
-  #ready(text) {
-    this.#readyText = text;
-    this.#readyLine = [text, ...this.#offers.notes()].join(NOTE_SEPARATOR);
-    this.#status.ready(this.#readyLine);
+    if (!this.#choice.robots().length) {
+      this.#fail([NO_SCENES_TEXT, ...this.#offers.notes()].join(NOTE_SEPARATOR));
+      return;
+    }
+    this.#status.ready(NOTHING_SAVED_TEXT);
+    this.#elements.stageMessage.textContent = NOTHING_SAVED_TEXT;
+    this.#elements.stageMessage.hidden = false;
   }
 
   /**
