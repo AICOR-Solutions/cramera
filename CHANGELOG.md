@@ -470,6 +470,16 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **The waiting sign ends wherever a page stops waiting.** When the scene builder could
+  not read its catalog, or the plan builder failed after its catalog arrived, they said
+  so in a line of their own below the page, while the status line kept turning on
+  "Reading the catalog…" and the page's state stayed `loading`; both now say it in
+  their status line and end the sign. Disconnecting in the Live panel while the page
+  still waited for the publisher left "Waiting for the live publisher…" turning over
+  the 3D view; the line now names the shown scene again. The scene builder shows the
+  sign while a point cloud or scan uploads, until the server answers.
+  `PageStatus.loadingFiles(name, done, total)` writes the "n of m files" line that the
+  scene page, the laboratory page and the plan builder each spelled (#130).
 - **A PR2's camera view shows the world again, not its own head.** The world model
   camera counted every surface from 5 cm ahead of the lens as seen, and the collision
   mesh of a PR2's head mount wraps its kinect up to 7 cm ahead, so every ray hit it and
@@ -704,6 +714,11 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **The meshes submodule follows its renamed repository.** `resources/private_meshes`
+  is now checked out from
+  [sunava/semantic_digital_twin_meshes](https://github.com/sunava/semantic_digital_twin_meshes),
+  formerly sunava/private_meshes. The folder keeps its name, since library models are
+  named after it in saved plans (#151).
 - **cramera-bridge follows CRAM's spatial types named by their dimension.** CRAM
   main since 2 Dec 2026 (krrspatial-interfaces) calls them
   `HomogeneousTransformationMatrix3Dimensional`, `Pose3Dimensional`,
