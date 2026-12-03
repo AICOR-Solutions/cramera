@@ -14,7 +14,7 @@ import {
   ViewerRoute,
 } from '../../protocol.js';
 import { showBusy } from '../../core/busy.js';
-import { LIVE_PARAMETER, withScene } from '../../core/scene-address.js';
+import { withScene } from '../../core/scene-address.js';
 import { SidePanel } from '../../panels/panel-host.js';
 
 /**
@@ -56,9 +56,7 @@ export function stateText(status, runs) {
  * @returns {URL} The page replaying the recording instead of following a live run.
  */
 export function replayAddress(href, scene) {
-  const url = withScene(href, scene);
-  url.searchParams.delete(LIVE_PARAMETER);
-  return url;
+  return withScene(href, scene);
 }
 
 // %% panel
