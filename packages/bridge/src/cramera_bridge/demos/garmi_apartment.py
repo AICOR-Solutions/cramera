@@ -35,7 +35,10 @@ from coraplex.robot_plans.actions.core.robot_body import ParkArmsAction
 from coraplex.robot_plans.plan_transformations import OpenDrawerBeforeMoveAndPickUp
 from cramera_bridge.exceptions import TaskFailed
 from cramera_bridge.performing import TaskContext
-from cramera_bridge.plans.workspace import OBJECT_DIRECTORY
+from cramera_bridge.plans.workspace import (
+    OBJECT_DIRECTORY,
+    installed_object_directory,
+)
 from cramera_bridge.robot_task import RobotTaskDemo, TaskCommand
 from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
@@ -127,6 +130,8 @@ class SceneFile(StrEnum):
     def path(self) -> str:
         """
         :return: Where the file is read from.
+        :raises ObjectMeshesNotInstalled: For a mesh where coraplex's object meshes are
+            not installed.
         """
         if self is SceneFile.APARTMENT:
             # ROS is only needed for this demo, so it is imported here.
@@ -135,7 +140,7 @@ class SceneFile(StrEnum):
             return os.path.join(
                 get_package_share_directory(APARTMENT_PACKAGE), self.value
             )
-        return str(OBJECT_DIRECTORY / self.value)
+        return str(installed_object_directory(OBJECT_DIRECTORY) / self.value)
 
 
 class SceneBody(StrEnum):

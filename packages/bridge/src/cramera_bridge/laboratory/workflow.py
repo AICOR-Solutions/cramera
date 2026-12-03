@@ -20,7 +20,6 @@ from pathlib import Path
 import numpy as np
 from typing_extensions import Dict, List, Optional, Tuple
 
-from coraplex.robot_plans.actions.core.pick_up import GraspingAction
 from coraplex.robot_plans.actions.core.robot_body import MoveManipulatorAction
 from cramph.composites import Sequence
 from cramph.node import StatechartNode
@@ -47,9 +46,14 @@ from semantic_digital_twin.world_description.world_entity import Body
 
 from cramera_bridge.exceptions import TaskFailed
 from cramera_bridge.laboratory.grasping import PadContact
-from cramera_bridge.laboratory.handling import VesselGrip, VesselTaskDemo
+from cramera_bridge.laboratory.handling import (
+    VesselGrip,
+    VesselTaskDemo,
+    smallest_collision_distance,
+)
 from cramera_bridge.laboratory.mobility import (
     DriveAction,
+    HeldBaseGraspingAction,
     HeldBaseGripperAction,
     HeldBaseJointsAction,
     MechanismAction,
@@ -546,16 +550,9 @@ class WorkflowObservation(StateChangeCallback):
         self.widest_door = max(self.widest_door, float(self.door.position))
         self.widest_lid = max(self.widest_lid, float(self.lid.position))
         self.untouched_still = self.untouched_still and self.still()
-        if not hasattr(self.context.world.collision_manager, "collision_matrix"):
-            return
-        contacts = self.context.world.collision_manager.compute_collisions().contacts
-        if contacts:
-            distance = min(float(contact.distance) for contact in contacts)
-            self.smallest_collision_distance = (
-                distance
-                if self.smallest_collision_distance is None
-                else min(self.smallest_collision_distance, distance)
-            )
+        self.smallest_collision_distance = smallest_collision_distance(
+            self.context.world, self.smallest_collision_distance
+        )
 
     def record_release(self, vessel: Body) -> None:
         """
@@ -1219,7 +1216,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         arm = context.robot.left_arm
         return [
-            GraspingAction(
+            HeldBaseGraspingAction(
                 grasp_candidate=grasp,
                 arm=arm,
                 approach_clearance=self.handle_clearance,

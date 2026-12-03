@@ -3,9 +3,10 @@ Moving the PR2 between its stands in the laboratory, tucking its arm in, and mov
 hinged parts such as a door or a lid while the gripper holds them.
 
 What keeps the base where it stands while the arm works is the base hold of each step:
-CRAM's tool goals hold it, and the tucking, the gripper steps and the door and lid
-motions here hold it too, so collision avoidance cannot push it away. A drive alone
-moves the base, and lets it come up to the edge of the bench.
+CRAM's tool goals hold it, and the tucking, the gripper steps, the opening of the gripper
+before a grasp and the door and lid motions here hold it too, so collision avoidance
+cannot push it away. A drive alone moves the base, and lets it come up to the edge of
+the bench.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from dataclasses import dataclass
 from typing_extensions import List
 
 from coraplex.robot_plans.actions.base import GoalAction, ParallelAction
+from coraplex.robot_plans.actions.core.pick_up import GraspingAction, ReachAction
 from coraplex.robot_plans.actions.core.robot_body import ParkArmsAction
 from coraplex.robot_plans.mixins import OperatesGripper
+from cramph.composites import Parallel
 from cramph.node import StatechartNode
 from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPose
 from giskardpy.motion_statechart.tasks.grasped_mechanism import (
@@ -201,6 +204,42 @@ class HeldBaseGripperAction(OperatesGripper, ParallelAction):
                 configuration=self.arm.end_effector.default_configuration(self.state)
             ),
             *self.keep_base_still(),
+        ]
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class HeldBaseReachAction(ReachAction):
+    """
+    CRAM's reach, with the base held while the gripper opens at the pre-pose too: CRAM's
+    tool goals hold the base, its opening of the gripper does not.
+    """
+
+    def create_steps(self) -> List[StatechartNode]:
+        return [
+            (
+                Parallel(nodes=[step, *self.keep_base_still()])
+                if isinstance(step, self.gripper_goal_type)
+                else step
+            )
+            for step in super().create_steps()
+        ]
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class HeldBaseGraspingAction(GraspingAction):
+    """
+    CRAM's grasp, reaching as :class:`HeldBaseReachAction` does, so the base stays held
+    while the gripper opens before the final approach.
+    """
+
+    def create_steps(self) -> List[StatechartNode]:
+        return [
+            (
+                HeldBaseReachAction(**step.designator_parameter)
+                if type(step) is ReachAction
+                else step
+            )
+            for step in super().create_steps()
         ]
 
 

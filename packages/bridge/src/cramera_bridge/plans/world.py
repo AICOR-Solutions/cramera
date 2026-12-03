@@ -8,12 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from typing_extensions import Dict, List
+from typing_extensions import Dict, List, Optional
 
 from cramera_bridge.scenes.bundle_world import ColorText, PoseText
 from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_bridge.plans.objects import ObjectLibraries
-from cramera_bridge.plans.workspace import OBJECT_DIRECTORY
+from cramera_bridge.exceptions import ObjectMeshesNotInstalled
+from cramera_bridge.plans.workspace import OBJECT_DIRECTORY, OBJECT_PACKAGE_URI
 from cramera_protocol.plan_builder import PlannedObject
 from semantic_digital_twin.adapters.package_resolver import (
     CompositePathResolver,
@@ -95,9 +96,9 @@ class PlannedObjects:
     The objects.
     """
 
-    directory: Path = field(default=OBJECT_DIRECTORY)
+    directory: Optional[Path] = field(default=OBJECT_DIRECTORY)
     """
-    The directory of the object meshes.
+    The directory of the object meshes, None where their package is not installed.
     """
 
     libraries: ObjectLibraries = field(default_factory=ObjectLibraries.of_environment)
@@ -110,6 +111,8 @@ class PlannedObjects:
         :param world: The world receiving the objects at their start poses, below its
             root, each annotated as graspable.
         :return: Each object's body, a library model's root link, by its identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         bodies = {
             planned.identifier: self.spawn_one(world, planned)
@@ -126,8 +129,12 @@ class PlannedObjects:
         :param planned: The object.
         :return: Its body, free to move: the mesh's, or the root link of the URDF of a
             library model with every link named below the object's identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         path = self.libraries.path_of(planned.model, self.directory)
+        if path is None:
+            raise ObjectMeshesNotInstalled(OBJECT_PACKAGE_URI)
         pose = PoseText(planned.pose).native(world.root)
         if path.suffix.lower() != URDF_SUFFIX:
             return BodySpecification.mesh(

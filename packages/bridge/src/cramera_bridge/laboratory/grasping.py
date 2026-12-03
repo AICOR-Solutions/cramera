@@ -19,11 +19,7 @@ import numpy as np
 import trimesh
 from typing_extensions import List, Optional
 
-from coraplex.robot_plans.actions.core.pick_up import (
-    GraspingAction,
-    PickUpAction,
-    ReachAction,
-)
+from coraplex.robot_plans.actions.core.pick_up import GraspingAction, PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from cramph.composites import Parallel
 from cramph.node import StatechartNode
@@ -44,6 +40,7 @@ from semantic_digital_twin.world_description.kinematic_chain import KinematicCha
 from semantic_digital_twin.world_description.world_entity import Body
 
 from cramera.exceptions import ViewerError
+from cramera_bridge.laboratory.mobility import HeldBaseReachAction
 
 ACTION_FIELD_TYPES = (Optional,)
 """
@@ -448,9 +445,10 @@ class CalibratedVesselApproach:
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
-class VesselReachAction(CalibratedVesselApproach, ReachAction):
+class VesselReachAction(CalibratedVesselApproach, HeldBaseReachAction):
     """
-    Reaches the vessel using the calibrated tool-frame distances.
+    Reaches the vessel using the calibrated tool-frame distances, the base held while
+    the gripper opens at the pre-pose as well.
     """
 
     grasp_position_threshold: Optional[float] = None

@@ -874,6 +874,28 @@ class ObjectNotGraspable(PlanError):
 
 
 @dataclass
+class ObjectMeshesNotInstalled(PlanError):
+    """
+    An object mesh asked for where the ROS package holding the object meshes is not
+    installed.
+    """
+
+    package_uri: str
+    """
+    Where the object meshes are looked for.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return (
+            f"The object meshes are not installed: {self.package_uri} names no ROS "
+            f"package of the sourced workspaces."
+        )
+
+
+@dataclass
 class UnknownWorkspaceClass(PlanError):
     """
     A robot or surface annotation class the CRAM workspace does not define.

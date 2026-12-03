@@ -15,6 +15,7 @@ from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import (
+    MoveManipulatorAction,
     MoveTorsoAction,
     ParkArmsAction,
     SetGripperAction,
@@ -196,6 +197,21 @@ def test_a_switch_the_action_lacks_is_left_out(demo, actions):
     switch = LOOK_SWITCH
     pick_up.constraints = [StepConstraint(text="Look", switch=switch)]
     assert not hasattr(actions.action(pick_up), switch)
+
+
+def test_a_step_saved_with_an_end_effector_moves_its_arm(built, actions):
+    _, context = built
+    reach = PlanStep(
+        identifier="step_9",
+        action="move_manipulator",
+        values={
+            "end_effector": "left",
+            "target_pose": [0.6, 0.2, 0.9, 0.0, 0.0, 0.0, 1.0],
+        },
+    )
+    action = actions.action(reach)
+    assert isinstance(action, MoveManipulatorAction)
+    assert action.arm is context.robot.left_arm
 
 
 def test_a_navigation_drives_to_its_target(document, actions):

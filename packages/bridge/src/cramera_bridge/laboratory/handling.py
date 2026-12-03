@@ -130,6 +130,30 @@ class VesselGrip:
     """
 
 
+# %% observation
+
+
+def smallest_collision_distance(
+    world: World, smallest: Optional[float]
+) -> Optional[float]:
+    """
+    :param world: The world a run moves.
+    :param smallest: The smallest distance of a checked collision pair so far, in
+        metres, or None if none was measured yet.
+    :return: The smaller of that and the distances of the pairs the world's collision
+        manager checks now; `smallest` while the manager has no collision matrix yet.
+    """
+    manager = world.collision_manager
+    if not hasattr(manager, "collision_matrix"):
+        return smallest
+    distances = [
+        float(contact.distance) for contact in manager.compute_collisions().contacts
+    ]
+    if smallest is not None:
+        distances.append(smallest)
+    return min(distances, default=None)
+
+
 # %% demo
 
 
