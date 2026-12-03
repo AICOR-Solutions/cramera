@@ -91,8 +91,6 @@ from cramera_protocol.live import LiveRoute
 from cramera_protocol.reach import ReachRequest, ReachRequestKey
 from cramera_protocol.robot_profile import (
     ExecutorKind,
-    GraspClosingAxis,
-    PerceptionSettings,
     RobotConnection,
     RobotProfileVariable,
 )
@@ -768,23 +766,24 @@ class PlanBuilderRoutes:
             environment_directory = str((directory / plan.environment).resolve())
             if layout is None and self.layout_store is not None:
                 layout = self.layout_store.layout(plan.environment)
-        return DemoDocument(
+        demo = DemoDocument(
             plan=plan,
             environment_directory=environment_directory,
-            zones=[] if profile is None else list(profile.zones),
-            safety=None if profile is None else profile.safety,
-            perception=PerceptionSettings() if profile is None else profile.perception,
-            grasp_closing_axis=(
-                GraspClosingAxis.X if profile is None else profile.grasp_closing_axis
-            ),
-            camera_mount=None if profile is None else profile.camera_mount,
-            base_in_physics=None if profile is None else profile.base_in_physics,
-            required_topics=(
-                []
-                if profile is None
-                else plan.topics_required_on_the_real_robot(skills=profile.skills)
-            ),
             environment_layout=layout if layout is not None and layout.bodies else None,
+        )
+        if profile is None:
+            return demo
+        return replace(
+            demo,
+            zones=list(profile.zones),
+            safety=profile.safety,
+            perception=profile.perception,
+            grasp_closing_axis=profile.grasp_closing_axis,
+            camera_mount=profile.camera_mount,
+            base_in_physics=profile.base_in_physics,
+            required_topics=plan.topics_required_on_the_real_robot(
+                skills=profile.skills
+            ),
         )
 
     def answer_demo(self, request: Request) -> Response:
@@ -858,11 +857,8 @@ class PlanBuilderRoutes:
             an application around the plan builder may let end with leaving the site,
             and, while it runs, whether its live world is published yet.
         """
-        current = self.runner.current
         running = (
-            status.state is RunState.RUNNING
-            and current is not None
-            and current.process.poll() is None
+            status.state is RunState.RUNNING and self.runner.running_mode() is not None
         )
         return replace(
             status,
@@ -870,7 +866,9 @@ class PlanBuilderRoutes:
             simulated_twin=status.mode is RunMode.STAGE
             and self.profile.connection is not RobotConnection.REAL,
             published=(
-                self.publisher.answers(self.live_url, current) if running else None
+                self.publisher.answers(self.live_url, self.runner.current)
+                if running
+                else None
             ),
         )
 
@@ -929,14 +927,9 @@ class PlanBuilderRoutes:
         :return: Whether a staged world runs and its live publisher answers, as it does
             once the world is built and shown.
         """
-        current = self.runner.current
-        if (
-            current is None
-            or current.mode is not RunMode.STAGE
-            or current.process.poll() is not None
-        ):
+        if self.runner.running_mode() is not RunMode.STAGE:
             return False
-        return self.publisher.answers(self.live_url, current)
+        return self.publisher.answers(self.live_url, self.runner.current)
 
     # %% scans
 
@@ -1230,12 +1223,7 @@ class PlanBuilderRoutes:
         """
         :raises LayoutChangeWhileRunning: While a demo other than a staged world runs.
         """
-        current = self.runner.current
-        if (
-            current is not None
-            and current.mode is not RunMode.STAGE
-            and current.process.poll() is None
-        ):
+        if self.runner.running_mode() not in (None, RunMode.STAGE):
             raise LayoutChangeWhileRunning()
 
     @staticmethod

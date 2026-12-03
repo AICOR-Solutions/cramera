@@ -31,6 +31,7 @@ from cramera_protocol.validation import (
     ValidationReport,
 )
 
+from .conftest import installed
 from .dataset.given_workspace import DATASET
 
 INTERPRETER = DATASET / "validating_interpreter.py"
@@ -39,15 +40,6 @@ Writes a report in which every step holds.
 """
 
 # %% fixtures
-
-
-def installed() -> CramModules:
-    """
-    :return: Modules of which every one is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def report_of(verdict: StepVerdict) -> ValidationReport:

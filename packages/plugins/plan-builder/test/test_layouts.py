@@ -57,7 +57,7 @@ from cramera_protocol.plan_builder import (
 from cramera_protocol.robot_profile import RobotProfileVariable
 from cramera_protocol.validation import ValidationRequest
 
-from .conftest import send
+from .conftest import installed, send
 from .dataset.demo_source import demo_document
 from .dataset.given_workspace import DATASET
 from .test_goal_editors import entry_point
@@ -76,15 +76,6 @@ def standing(*, x: float, y: float, angle: float = 0.0) -> Pose:
     :return: A pose on the floor at the point, turned about the vertical.
     """
     return Pose(x, y, 0.0, 0.0, 0.0, math.sin(angle / 2), math.cos(angle / 2))
-
-
-def stand_in_modules() -> CramModules:
-    """
-    :return: Modules that say the CRAM workspace is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def furnished_plugin(
@@ -108,11 +99,11 @@ def furnished_plugin(
         demo_preparations=(),
         arrangements=EnvironmentArrangements(
             interpreter=str(DATASET / "arranging_interpreter.py"),
-            modules=stand_in_modules(),
+            modules=installed(),
         ),
         validations=PlanValidations(
             interpreter=str(DATASET / "validating_interpreter.py"),
-            modules=stand_in_modules(),
+            modules=installed(),
         ),
     )
 
@@ -202,9 +193,12 @@ def test_a_kept_or_reset_layout_reaches_the_pages_that_follow_the_layouts_at_onc
     save(answerer, Table__table=standing(x=1.0, y=0.3))
     assert signal.generation == before + 1
     layouts = {topic.name: topic for topic in plugin.topics()}[PlanBuilderTopic.LAYOUTS]
-    assert json.loads(json_body(layouts.read())) == json.loads(
-        send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body
-    )[PlanBuilderCatalogKey.LAYOUTS]
+    assert (
+        json.loads(json_body(layouts.read()))
+        == json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body)[
+            PlanBuilderCatalogKey.LAYOUTS
+        ]
+    )
     send(
         answerer,
         HttpMethod.POST,

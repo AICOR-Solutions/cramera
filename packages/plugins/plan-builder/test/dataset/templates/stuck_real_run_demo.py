@@ -15,8 +15,7 @@ ${demo}
 """
 
 GISKARD = (
-    "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); "
-    "time.sleep(600)"
+    "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(600)"
 )
 
 if __name__ == "__main__":

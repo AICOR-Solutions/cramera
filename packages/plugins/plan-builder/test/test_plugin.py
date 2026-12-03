@@ -103,12 +103,17 @@ from cramera_protocol.validation import (
 )
 from cramera_protocol.viewer import ErrorKey
 
-from .conftest import DEMO_PORT, send
+from .conftest import DEMO_PORT, installed, send
 from .dataset.demo_source import demo_document
 from .dataset.given_workspace import DATASET
 from cramera_plan_builder.plugin import NAVIGATION_TITLE
 from cramera_protocol.viewer import NavigationGroup, ViewerRoute
 from cramera_protocol.plan_builder import PlanBuilderFile
+
+TRACY = DATASET / "profile" / "tracy.json"
+"""
+Tracy's test profile.
+"""
 
 # %% configuration
 
@@ -436,24 +441,15 @@ def test_a_run_is_started_and_stopped(serve, output, workspace_loader, plan):
     )
     answerer = serve(plugin)
 
-    def post(route, body):
-        return send(answerer, HttpMethod.POST, route, json.dumps(body).encode())
-
-    def get(route):
-        return send(answerer, HttpMethod.GET, route)
-
-    started = RunStatus.from_json(
+    started = started_run(answerer, RunRequest(plan=plan, mode=RunMode.STAGE))
+    stopped = RunStatus.from_json(
         json.loads(
-            post(
-                PlanBuilderRoute.RUN,
-                RunRequest(plan=plan, mode=RunMode.STAGE).to_json(),
-            ).body
+            send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}").body
         )
     )
-    stopped = RunStatus.from_json(json.loads(post(PlanBuilderRoute.RUN_STOP, {}).body))
     assert started.state is RunState.RUNNING and started.mode is RunMode.STAGE
     assert stopped.state is RunState.STOPPED
-    assert RunStatus.from_json(json.loads(get(PlanBuilderRoute.RUN).body)) == stopped
+    assert run_status(answerer) == stopped
 
 
 def test_the_run_the_posture_and_the_layouts_are_topics_of_the_update_stream(
@@ -546,9 +542,7 @@ def twin_plugin(
         RobotProfileVariable.CONNECTION: connection,
     }
     if profile:
-        environment[RobotProfileVariable.PROFILE] = str(
-            DATASET / "profile" / "tracy.json"
-        )
+        environment[RobotProfileVariable.PROFILE] = str(TRACY)
     return PlanBuilderPlugin(
         environment=environment,
         workspace=workspace_loader,
@@ -557,13 +551,33 @@ def twin_plugin(
     )
 
 
+def staged_scene(answerer) -> SceneStaging:
+    """
+    :return: What the plan builder answers when the scene page asks to be shown.
+    """
+    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
+    assert answer.status == HTTPStatus.OK, answer.body
+    return SceneStaging.from_json(json.loads(answer.body))
+
+
+def started_run(answerer, request: RunRequest) -> RunStatus:
+    """
+    :return: What the plan builder answers to the run request.
+    """
+    answer = send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.RUN,
+        json.dumps(request.to_json()).encode(),
+    )
+    return RunStatus.from_json(json.loads(answer.body))
+
+
 def test_the_scene_page_is_shown_the_profiles_twin_staged_live(
     serve, output, workspace_loader
 ):
     answerer = serve(twin_plugin(output, workspace_loader))
-    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
-    assert answer.status == HTTPStatus.OK, answer.body
-    staging = SceneStaging.from_json(json.loads(answer.body))
+    staging = staged_scene(answerer)
     catalog = PlanBuilderCatalog.from_json(
         json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body)
     )
@@ -571,7 +585,7 @@ def test_the_scene_page_is_shown_the_profiles_twin_staged_live(
     assert staging.run.state is RunState.RUNNING
     assert staging.run.mode is RunMode.STAGE
     staged = demo_document(Path(staging.run.path).read_text("utf-8"))
-    twin = ConfiguredProfile.of_file(DATASET / "profile" / "tracy.json").twin()
+    twin = ConfiguredProfile.of_file(TRACY).twin()
     assert staged.plan.robots == twin.robots
     assert staged.plan.objects == twin.objects
     assert staged.plan.environment == twin.environment
@@ -582,21 +596,8 @@ def test_showing_the_scene_leaves_a_running_demo_running(
     serve, output, workspace_loader, plan
 ):
     answerer = serve(twin_plugin(output, workspace_loader))
-    started = RunStatus.from_json(
-        json.loads(
-            send(
-                answerer,
-                HttpMethod.POST,
-                PlanBuilderRoute.RUN,
-                json.dumps(
-                    RunRequest(plan=plan, mode=RunMode.STAGE).to_json()
-                ).encode(),
-            ).body
-        )
-    )
-    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
-    staging = SceneStaging.from_json(json.loads(answer.body))
-    assert staging.run.path == started.path
+    started = started_run(answerer, RunRequest(plan=plan, mode=RunMode.STAGE))
+    assert staged_scene(answerer).run.path == started.path
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
 
 
@@ -604,8 +605,7 @@ def test_the_scene_s_twin_in_a_simulation_is_said_to_be_a_simulated_twin(
     serve, output, workspace_loader
 ):
     answerer = serve(twin_plugin(output, workspace_loader))
-    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
-    staging = SceneStaging.from_json(json.loads(answer.body))
+    staging = staged_scene(answerer)
     polled = run_status(answerer)
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
 
@@ -619,8 +619,7 @@ def test_a_staged_scene_on_the_real_robot_is_no_simulated_twin(
     answerer = serve(
         twin_plugin(output, workspace_loader, connection=RobotConnection.REAL)
     )
-    answer = send(answerer, HttpMethod.POST, PlanBuilderRoute.SCENE, b"{}")
-    staging = SceneStaging.from_json(json.loads(answer.body))
+    staging = staged_scene(answerer)
     polled = run_status(answerer)
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
 
@@ -633,19 +632,9 @@ def test_a_simulated_plan_run_is_no_simulated_twin(
     serve, output, workspace_loader, plan
 ):
     answerer = serve(twin_plugin(output, workspace_loader))
-    started = RunStatus.from_json(
-        json.loads(
-            send(
-                answerer,
-                HttpMethod.POST,
-                PlanBuilderRoute.RUN,
-                json.dumps(
-                    RunRequest(
-                        plan=plan, mode=RunMode.PERFORM, override_validation=True
-                    ).to_json()
-                ).encode(),
-            ).body
-        )
+    started = started_run(
+        answerer,
+        RunRequest(plan=plan, mode=RunMode.PERFORM, override_validation=True),
     )
     polled = run_status(answerer)
     send(answerer, HttpMethod.POST, PlanBuilderRoute.RUN_STOP, b"{}")
@@ -787,39 +776,17 @@ def test_a_run_mode_the_profile_does_not_offer_is_refused(
     assert answer.status == HTTPStatus.UNPROCESSABLE_ENTITY
 
 
-def test_the_catalog_carries_the_profiles_templates(serve, output, workspace_loader):
-    profile_file = DATASET / "profile" / "tracy.json"
-    plugin = PlanBuilderPlugin(
-        environment={
-            PlanBuilderVariable.OUTPUT: str(output),
-            RobotProfileVariable.PROFILE: str(profile_file),
-        },
-        workspace=workspace_loader,
-    )
-    answer = send(serve(plugin), HttpMethod.GET, PlanBuilderRoute.CATALOG)
-    catalog = PlanBuilderCatalog.from_json(json.loads(answer.body))
-    assert [template.identifier for template in catalog.templates] == ["park"]
-
-
-def test_the_catalog_carries_the_twin_new_plans_start_from(
-    serve, output, workspace_loader
+def test_the_catalog_carries_the_profiles_templates_and_the_twin_new_plans_start_from(
+    profiled,
 ):
     """
     A new plan starts from the world the scene page shows: in simulation the profile's
     environment, its robot where the simulated scene stands it and its objects.
     """
-    profile_file = DATASET / "profile" / "tracy.json"
-    plugin = PlanBuilderPlugin(
-        environment={
-            PlanBuilderVariable.OUTPUT: str(output),
-            RobotProfileVariable.PROFILE: str(profile_file),
-        },
-        workspace=workspace_loader,
-    )
-    answer = send(serve(plugin), HttpMethod.GET, PlanBuilderRoute.CATALOG)
+    answer = send(profiled, HttpMethod.GET, PlanBuilderRoute.CATALOG)
     catalog = PlanBuilderCatalog.from_json(json.loads(answer.body))
-    twin = ConfiguredProfile.of_file(profile_file).twin()
-    assert catalog.twin == twin
+    assert [template.identifier for template in catalog.templates] == ["park"]
+    assert catalog.twin == ConfiguredProfile.of_file(TRACY).twin()
     assert len(catalog.twin.objects) > 0
 
 
@@ -834,29 +801,15 @@ def test_without_a_profile_the_catalog_carries_no_twin(get):
 def test_a_scan_sees_the_simulated_scene_the_profile_names(
     serve, output, workspace_loader, plan
 ):
-    profile_file = DATASET / "profile" / "tracy.json"
-    plugin = PlanBuilderPlugin(
-        environment={
-            PlanBuilderVariable.OUTPUT: str(output),
-            RobotProfileVariable.PROFILE: str(profile_file),
-        },
-        workspace=workspace_loader,
-        scans=SceneScans(
-            interpreter=str(DATASET / "scanning_interpreter.py"),
-            modules=CramModules(
-                finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-            ),
-        ),
-    )
     answer = send(
-        serve(plugin),
+        serve(scanning_plugin(output, workspace_loader)),
         HttpMethod.POST,
         PlanBuilderRoute.SCAN,
         json.dumps(ScanRequest(plan=plan).to_json()).encode(),
     )
     assert answer.status == HTTPStatus.OK, answer.body
     scan = SceneScan.from_json(json.loads(answer.body))
-    assert scan.objects == ConfiguredProfile.of_file(profile_file).simulated_objects
+    assert scan.objects == ConfiguredProfile.of_file(TRACY).simulated_objects
 
 
 def scanning_plugin(output, workspace_loader) -> PlanBuilderPlugin:
@@ -867,14 +820,12 @@ def scanning_plugin(output, workspace_loader) -> PlanBuilderPlugin:
     return PlanBuilderPlugin(
         environment={
             PlanBuilderVariable.OUTPUT: str(output),
-            RobotProfileVariable.PROFILE: str(DATASET / "profile" / "tracy.json"),
+            RobotProfileVariable.PROFILE: str(TRACY),
         },
         workspace=workspace_loader,
         scans=SceneScans(
             interpreter=str(DATASET / "scanning_interpreter.py"),
-            modules=CramModules(
-                finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-            ),
+            modules=installed(),
         ),
     )
 
@@ -915,7 +866,7 @@ def test_a_scan_refuses_an_object_the_catalog_does_not_offer(
 def validating_plugin(
     output,
     workspace_loader,
-    profile_file,
+    profile_file: Path = TRACY,
     connection: RobotConnection = RobotConnection.SIMULATED,
     unvalidated_real_runs: bool = False,
 ) -> PlanBuilderPlugin:
@@ -938,10 +889,20 @@ def validating_plugin(
         demo_preparations=(),
         validations=PlanValidations(
             interpreter=str(DATASET / "validating_interpreter.py"),
-            modules=CramModules(
-                finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-            ),
+            modules=installed(),
         ),
+    )
+
+
+def posted_validation(answer, plan):
+    """
+    :return: The answer to a validation of the plan.
+    """
+    return send(
+        answer,
+        HttpMethod.POST,
+        PlanBuilderRoute.VALIDATE,
+        json.dumps(ValidationRequest(plan=plan).to_json()).encode(),
     )
 
 
@@ -949,12 +910,7 @@ def validate(answer, plan) -> ValidationReport:
     """
     :return: The report of the plan's validation.
     """
-    validation = send(
-        answer,
-        HttpMethod.POST,
-        PlanBuilderRoute.VALIDATE,
-        json.dumps(ValidationRequest(plan=plan).to_json()).encode(),
-    )
+    validation = posted_validation(answer, plan)
     assert validation.status == HTTPStatus.OK, validation.body
     return ValidationReport.from_json(json.loads(validation.body))
 
@@ -978,17 +934,13 @@ def validating(serve, output, workspace_loader):
     :return: Answers requests to a plan builder of Tracy's test profile, which names no
         executor for the robot's run, with the stand-in validator.
     """
-    return serve(
-        validating_plugin(output, workspace_loader, DATASET / "profile" / "tracy.json")
-    )
+    return serve(validating_plugin(output, workspace_loader))
 
 
 def test_the_motion_of_the_validation_started_last_is_a_route_and_a_topic(
     serve, output, workspace_loader, plan
 ):
-    plugin = validating_plugin(
-        output, workspace_loader, DATASET / "profile" / "tracy.json"
-    )
+    plugin = validating_plugin(output, workspace_loader)
     answerer = serve(plugin)
     report = validate(answerer, plan)
 
@@ -1013,13 +965,12 @@ def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_twin(
     A new plan starts as a copy of the twin, never from a template, so the validator
     started ahead expects the twin's world.
     """
-    profile_file = DATASET / "profile" / "tracy.json"
-    plugin = validating_plugin(output, workspace_loader, profile_file)
+    plugin = validating_plugin(output, workspace_loader)
     serve(plugin)
 
     plugin.warm_ups.release()
 
-    twin = ConfiguredProfile.of_file(profile_file).twin()
+    twin = ConfiguredProfile.of_file(TRACY).twin()
     expected = plugin.validations.next_process.waiting.file(ProcessFile.EXPECTED)
     order = ValidationOrder.from_json(json.loads(expected.read_text("utf-8")))
     assert order.demo.plan == twin
@@ -1028,9 +979,7 @@ def test_a_plan_builder_with_a_profile_prepares_a_validator_for_its_twin(
 def test_the_validator_started_ahead_waits_while_the_twin_starts(
     serve, output, workspace_loader
 ):
-    plugin = validating_plugin(
-        output, workspace_loader, DATASET / "profile" / "tracy.json"
-    )
+    plugin = validating_plugin(output, workspace_loader)
 
     serve(plugin)
 
@@ -1041,9 +990,7 @@ def test_the_validator_started_ahead_waits_while_the_twin_starts(
 def test_the_warm_ups_start_at_the_latest_at_their_deadline(
     serve, output, workspace_loader
 ):
-    plugin = validating_plugin(
-        output, workspace_loader, DATASET / "profile" / "tracy.json"
-    )
+    plugin = validating_plugin(output, workspace_loader)
     plugin.warm_up_deadline = 0.1
 
     serve(plugin)
@@ -1056,9 +1003,7 @@ def test_the_warm_ups_start_at_the_latest_at_their_deadline(
 
 
 def test_a_validation_releases_the_warm_ups(serve, output, workspace_loader, plan):
-    plugin = validating_plugin(
-        output, workspace_loader, DATASET / "profile" / "tracy.json"
-    )
+    plugin = validating_plugin(output, workspace_loader)
     answer = serve(plugin)
 
     validate(answer, plan)
@@ -1219,9 +1164,7 @@ def test_a_plan_builder_without_a_profile_prepares_no_validator(serve, plugin):
 def test_closing_the_plan_builder_ends_the_validator_it_prepared(
     output, workspace_loader, scenes, locations
 ):
-    plugin = validating_plugin(
-        output, workspace_loader, DATASET / "profile" / "tracy.json"
-    )
+    plugin = validating_plugin(output, workspace_loader)
     application = ViewerApplication(
         catalog=scenes, locations=locations, plugins=[plugin]
     )
@@ -1234,7 +1177,9 @@ def test_closing_the_plan_builder_ends_the_validator_it_prepared(
     assert waiting.wait(timeout=10) is not None
 
 
-def test_a_validation_answers_the_validators_report(validating, plan):
+def test_a_validation_answers_the_validators_report_without_its_grounding(
+    validating, plan
+):
     report = validate(validating, plan)
 
     assert report.passed
@@ -1242,12 +1187,7 @@ def test_a_validation_answers_the_validators_report(validating, plan):
         step.identifier for step in plan.performing_robot().steps
     ]
     assert report.seconds > 0
-
-
-def test_the_page_is_never_sent_the_grounding_a_validation_passes_on(validating, plan):
-    report = validate(validating, plan)
-
-    assert report.passed
+    # the page is never sent the grounding a validation passes on
     assert report.grounding is None
 
 
@@ -1323,9 +1263,7 @@ def test_the_plan_builder_of_another_site_hands_a_run_no_grounding(
     site's, even of the same plan.
     """
     validate(validating, plan)
-    other = serve(
-        validating_plugin(output, workspace_loader, DATASET / "profile" / "tracy.json")
-    )
+    other = serve(validating_plugin(output, workspace_loader))
 
     assert DemoOption.GROUNDING not in started_with(other, plan, RunMode.PERFORM)
 
@@ -1392,15 +1330,13 @@ def test_a_validation_cancelled_as_the_plan_changed_answers_so_and_admits_nothin
 ):
     hanging = PlanValidations(
         interpreter=str(DATASET / "hanging_interpreter.py"),
-        modules=CramModules(
-            finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-        ),
+        modules=installed(),
     )
     answer = serve(
         PlanBuilderPlugin(
             environment={
                 PlanBuilderVariable.OUTPUT: str(output),
-                RobotProfileVariable.PROFILE: str(DATASET / "profile" / "tracy.json"),
+                RobotProfileVariable.PROFILE: str(TRACY),
             },
             workspace=workspace_loader,
             validations=hanging,
@@ -1453,10 +1389,9 @@ def test_the_run_status_says_whether_a_validation_is_held(validating, plan):
 def test_a_restarted_plan_builder_holds_no_validation(
     serve, output, workspace_loader, plan
 ):
-    profile = DATASET / "profile" / "tracy.json"
-    validate(serve(validating_plugin(output, workspace_loader, profile)), plan)
+    validate(serve(validating_plugin(output, workspace_loader)), plan)
 
-    restarted = serve(validating_plugin(output, workspace_loader, profile))
+    restarted = serve(validating_plugin(output, workspace_loader))
 
     assert run_status(restarted).validation_held is False
 
@@ -1487,7 +1422,7 @@ def real_robot_profile(tmp_path) -> Path:
     :return: Tracy's test profile, written into the test's directory, that runs the
         robot run mode on the real robot.
     """
-    profile_file = DATASET / "profile" / "tracy.json"
+    profile_file = TRACY
     document = json.loads(profile_file.read_text("utf-8"))
     document[RobotProfileKey.EXECUTORS] = {RunMode.ROBOT: ExecutorKind.REAL}
     real = tmp_path / "profile" / "tracy.json"
@@ -1539,14 +1474,10 @@ def mirroring_plugin(
         left shoulder whose right arm's driver never reported.
     """
     return replace(
-        validating_plugin(
-            output, workspace_loader, DATASET / "profile" / "tracy.json", connection
-        ),
+        validating_plugin(output, workspace_loader, connection=connection),
         mirror=PostureMirror(
             interpreter=str(DATASET / interpreter),
-            modules=CramModules(
-                finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-            ),
+            modules=installed(),
             clock=clock,
         ),
     )
@@ -1697,16 +1628,12 @@ def test_a_run_on_the_real_robot_answers_that_it_took_the_validation(
     attached_to_the_real_robot, plan
 ):
     validate(attached_to_the_real_robot, plan)
-    request = RunRequest(plan=plan, mode=RunMode.ROBOT)
 
-    started = send(
-        attached_to_the_real_robot,
-        HttpMethod.POST,
-        PlanBuilderRoute.RUN,
-        json.dumps(request.to_json()).encode(),
+    started = started_run(
+        attached_to_the_real_robot, RunRequest(plan=plan, mode=RunMode.ROBOT)
     )
 
-    assert RunStatus.from_json(json.loads(started.body)).validation_held is False
+    assert started.validation_held is False
 
 
 def test_no_request_overrides_the_gate_of_a_run_on_the_real_robot_by_default(
@@ -1841,31 +1768,18 @@ def test_a_real_run_refused_before_anything_moved_keeps_the_plans_validation(
 
     assert run_on_the_robot(answer, plan) == HTTPStatus.OK
     deadline = time.monotonic() + 10.0
-    while plugin_run_state(answer) is not RunState.REFUSED:
+    while run_status(answer).state is not RunState.REFUSED:
         assert time.monotonic() < deadline
         time.sleep(0.05)
 
     assert run_on_the_robot(answer, plan) == HTTPStatus.OK
 
 
-def plugin_run_state(answer) -> RunState:
-    """
-    :return: The state of the plan builder's demo started last.
-    """
-    status = send(answer, HttpMethod.GET, PlanBuilderRoute.RUN)
-    return RunStatus.from_json(json.loads(status.body)).state
-
-
 def refused_validation(answer, plan):
     """
     :return: The answer to a validation of the plan the plan builder refused.
     """
-    validation = send(
-        answer,
-        HttpMethod.POST,
-        PlanBuilderRoute.VALIDATE,
-        json.dumps(ValidationRequest(plan=plan).to_json()).encode(),
-    )
+    validation = posted_validation(answer, plan)
     assert validation.status != HTTPStatus.OK
     return validation
 
@@ -1949,16 +1863,12 @@ def profiled(serve, output, workspace_loader):
         PlanBuilderPlugin(
             environment={
                 PlanBuilderVariable.OUTPUT: str(output),
-                RobotProfileVariable.PROFILE: str(DATASET / "profile" / "tracy.json"),
+                RobotProfileVariable.PROFILE: str(TRACY),
             },
             workspace=workspace_loader,
             reaches=RobotReaches(
                 interpreter=str(DATASET / "reaching_interpreter.py"),
-                modules=CramModules(
-                    finder=lambda name: ModuleSpec(
-                        name, loader=None, origin=f"{name}.py"
-                    )
-                ),
+                modules=installed(),
             ),
         )
     )
@@ -1982,21 +1892,28 @@ def placing_at(plan, destination: Destination):
     return replace(plan, robots=[replace(robot, steps=steps), *others])
 
 
+def posted_demo(answerer, plan) -> DemoDocument:
+    """
+    :return: What the demo the plan builder generated of the plan runs.
+    """
+    answer = send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.DEMO,
+        json.dumps(plan.to_json()).encode(),
+    )
+    assert answer.status == HTTPStatus.OK, answer.body
+    return demo_document(DemoSource.from_json(json.loads(answer.body)).source)
+
+
 def test_a_demo_carries_the_profiles_zones_a_place_step_names(profiled, plan):
     placed = placing_at(
         plan,
         Destination(placement=PlacementMode.ZONE, zone="left_tray"),
     )
 
-    answer = send(
-        profiled,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(placed.to_json()).encode(),
-    )
+    document = posted_demo(profiled, placed)
 
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
     assert [zone.identifier for zone in document.zones] == ["left_tray"]
 
 
@@ -2004,16 +1921,9 @@ def test_a_demo_carries_the_topics_its_steps_need_on_the_real_robot(profiled, pl
     """
     The plan picks up a cup, and the profile's Pick needs the wrists' wrenches.
     """
-    answer = send(
-        profiled,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
+    document = posted_demo(profiled, plan)
 
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    profile = RobotProfile.from_file(DATASET / "profile" / "tracy.json")
+    profile = RobotProfile.from_file(TRACY)
     assert document.required_topics == plan.topics_required_on_the_real_robot(
         skills=profile.skills
     )
@@ -2022,54 +1932,39 @@ def test_a_demo_carries_the_topics_its_steps_need_on_the_real_robot(profiled, pl
     )
 
 
-def test_a_demo_carries_the_profiles_safety_limits(profiled, plan):
-    answer = send(
-        profiled,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
+def test_a_demo_carries_the_profiles_safety_perception_grasp_axis_and_camera_mount(
+    profiled, plan
+):
+    document = posted_demo(profiled, plan)
 
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    profile = RobotProfile.from_file(DATASET / "profile" / "tracy.json")
+    profile = RobotProfile.from_file(TRACY)
     assert document.safety == profile.safety
-
-
-def test_a_demo_carries_the_profiles_perception_settings(profiled, plan):
-    answer = send(
-        profiled,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
-
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    profile = RobotProfile.from_file(DATASET / "profile" / "tracy.json")
     assert document.perception == profile.perception
-
-
-def test_a_demo_carries_the_profiles_grasp_axis_and_camera_mount(profiled, plan):
-    answer = send(
-        profiled,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
-
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    profile = RobotProfile.from_file(DATASET / "profile" / "tracy.json")
     assert document.grasp_closing_axis is profile.grasp_closing_axis
     assert document.camera_mount is profile.camera_mount
 
 
-def test_a_demo_of_a_profile_closing_its_hand_along_y_says_so(
-    serve, output, workspace_loader, plan, tmp_path
+@pytest.mark.parametrize(
+    "key, value, carried",
+    [
+        (
+            RobotProfileKey.GRASP_CLOSING_AXIS,
+            GraspClosingAxis.Y,
+            lambda document: document.grasp_closing_axis,
+        ),
+        (
+            RobotProfileKey.BASE_IN_PHYSICS,
+            BaseInPhysics.WALK_THEN_FIX,
+            lambda document: document.base_in_physics,
+        ),
+    ],
+    ids=["hand closing along y", "walking base in physics"],
+)
+def test_a_demo_carries_what_its_profile_changes_from_tracys(
+    serve, output, workspace_loader, plan, tmp_path, key, value, carried
 ):
-    written = RobotProfile.from_file(DATASET / "profile" / "tracy.json").to_json()
-    written[RobotProfileKey.GRASP_CLOSING_AXIS] = GraspClosingAxis.Y.value
+    written = RobotProfile.from_file(TRACY).to_json()
+    written[key] = value.value
     written[RobotProfileKey.TEMPLATES] = []
     del written[RobotProfileKey.SIMULATED_SCENE]
     profile_file = tmp_path / "profile.json"
@@ -2084,47 +1979,7 @@ def test_a_demo_of_a_profile_closing_its_hand_along_y_says_so(
         )
     )
 
-    answer = send(
-        plan_builder,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
-
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    assert document.grasp_closing_axis is GraspClosingAxis.Y
-
-
-def test_a_demo_carries_how_the_profile_moves_a_walking_base_in_physics(
-    serve, output, workspace_loader, plan, tmp_path
-):
-    written = RobotProfile.from_file(DATASET / "profile" / "tracy.json").to_json()
-    written[RobotProfileKey.BASE_IN_PHYSICS] = BaseInPhysics.WALK_THEN_FIX.value
-    written[RobotProfileKey.TEMPLATES] = []
-    del written[RobotProfileKey.SIMULATED_SCENE]
-    profile_file = tmp_path / "profile.json"
-    profile_file.write_text(json.dumps(written), encoding="utf-8")
-    plan_builder = serve(
-        PlanBuilderPlugin(
-            environment={
-                PlanBuilderVariable.OUTPUT: str(output),
-                RobotProfileVariable.PROFILE: str(profile_file),
-            },
-            workspace=workspace_loader,
-        )
-    )
-
-    answer = send(
-        plan_builder,
-        HttpMethod.POST,
-        PlanBuilderRoute.DEMO,
-        json.dumps(plan.to_json()).encode(),
-    )
-
-    assert answer.status == HTTPStatus.OK, answer.body
-    document = demo_document(DemoSource.from_json(json.loads(answer.body)).source)
-    assert document.base_in_physics is BaseInPhysics.WALK_THEN_FIX
+    assert carried(posted_demo(plan_builder, plan)) is value
 
 
 @pytest.mark.parametrize(
@@ -2171,13 +2026,7 @@ def test_a_place_step_on_top_of_or_into_an_object_or_at_a_marker_has_a_demo(
             placement=PlacementMode.MARKER, pose=Pose(0.7, 0.3, 0.8, 0, 0, 0, 1)
         ),
     ):
-        answer = send(
-            profiled,
-            HttpMethod.POST,
-            PlanBuilderRoute.DEMO,
-            json.dumps(placing_at(plan, destination).to_json()).encode(),
-        )
-        assert answer.status == HTTPStatus.OK, answer.body
+        posted_demo(profiled, placing_at(plan, destination))
 
 
 def test_what_a_robot_model_reaches_is_answered_and_an_unknown_model_refused(profiled):

@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from typing_extensions import IO, List, Optional, Sequence
+from typing_extensions import IO, List, Optional, Sequence, Tuple
 
 from cramera.process_sessions import ProcessSession
 from cramera_plan_builder.bridge_processes import SUGGESTION_PREFIX
@@ -253,11 +253,64 @@ class OutputLog:
         stream.close()
 
 
+# %% child processes
+
+
+def started_process(
+    command: List[str], log: OutputLog, directory: Optional[Path] = None
+) -> Tuple[subprocess.Popen, threading.Thread]:
+    """
+    :param command: The command to start in a process group of its own.
+    :param log: Receives the process's output.
+    :param directory: Where the process starts; this process's directory when None.
+    :return: The started process and the thread moving its output into the log.
+    :raises OSError: When the operating system cannot start the command.
+    """
+    process = subprocess.Popen(
+        command,
+        cwd=directory,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    reader = threading.Thread(target=log.follow, args=(process.stdout,), daemon=True)
+    reader.start()
+    return process, reader
+
+
+@dataclass
+class FollowedProcess:
+    """
+    A child process leading its own process group, whose output a thread follows.
+    """
+
+    process: subprocess.Popen
+    """
+    The process.
+    """
+
+    reader: threading.Thread
+    """
+    The thread moving the process's output into a log.
+    """
+
+    def end(self) -> None:
+        """
+        Kill the process, unless it ended, and release its pipes.
+        """
+        if self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
+        self.reader.join(STOP_TIMEOUT)
+        self.process.stdin.close()
+
+
 # %% the plan builder's own halt of the arms
 
 
 @dataclass
-class ArmHaltProcess:
+class ArmHaltProcess(FollowedProcess):
     """
     The plan builder's own halt of the real robot's arms after it stopped a run there,
     independent of the run, which may have been killed before it could halt them:
@@ -267,16 +320,6 @@ class ArmHaltProcess:
     when the plan builder ends, so the arms are halted then as well.
     """
 
-    process: subprocess.Popen
-    """
-    The halt's process.
-    """
-
-    reader: threading.Thread
-    """
-    The thread moving the halt's output into the run's output.
-    """
-
     @classmethod
     def start(cls, command: List[str], log: OutputLog) -> ArmHaltProcess:
         """
@@ -284,17 +327,7 @@ class ArmHaltProcess:
         :param log: The run's output, which the halt's output joins.
         :return: The started halt, waiting for its input to close.
         """
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        reader = threading.Thread(
-            target=log.follow, args=(process.stdout,), daemon=True
-        )
-        reader.start()
+        process, reader = started_process(command, log)
         return cls(process=process, reader=reader)
 
     def halt(self, deadline: float) -> bool:
@@ -314,23 +347,12 @@ class ArmHaltProcess:
         self.reader.join(STOP_TIMEOUT)
         return self.process.returncode == 0
 
-    def dismiss(self) -> None:
-        """
-        End the halt without halting, once the run it guarded ended on its own and
-        halted the arms itself.
-        """
-        if self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGKILL)
-        self.process.wait()
-        self.reader.join(STOP_TIMEOUT)
-        self.process.stdin.close()
-
 
 # %% the interpreter prepared ahead
 
 
 @dataclass
-class PreparedProcess:
+class PreparedProcess(FollowedProcess):
     """
     A demo's interpreter started ahead of its demo, which prepares what every demo needs
     and then waits for the demo it is handed (see
@@ -338,19 +360,9 @@ class PreparedProcess:
     what the preparation printed opens the demo's output.
     """
 
-    process: subprocess.Popen
-    """
-    The interpreter's process, leader of its own process group.
-    """
-
     log: OutputLog
     """
     The interpreter's newest output, which becomes its demo's.
-    """
-
-    reader: threading.Thread
-    """
-    The thread moving the output into :attr:`log`.
     """
 
     @classmethod
@@ -368,21 +380,10 @@ class PreparedProcess:
         # the boundary to the operating system, where a refused start leaves the next
         # demo to start as it would without preparation
         try:
-            process = subprocess.Popen(
-                command,
-                cwd=directory,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            process, reader = started_process(command, log, directory)
         except OSError as error:
             logger.warning("No demo interpreter was prepared ahead: %s", error)
             return None
-        reader = threading.Thread(
-            target=log.follow, args=(process.stdout,), daemon=True
-        )
-        reader.start()
         return cls(process=process, log=log, reader=reader)
 
     def hand_over(self, command: List[str]) -> bool:
@@ -403,16 +404,6 @@ class PreparedProcess:
             self.end()
             return False
         return True
-
-    def end(self) -> None:
-        """
-        Kill the interpreter, which no demo was handed, and release its pipes.
-        """
-        if self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGKILL)
-        self.process.wait()
-        self.reader.join(STOP_TIMEOUT)
-        self.process.stdin.close()
 
 
 # %% one process
@@ -512,20 +503,9 @@ class DemoProcess:
             )
         # the boundary to the operating system, where a refused start becomes an answer
         try:
-            process = subprocess.Popen(
-                command,
-                cwd=path.parent,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            process, reader = started_process(command, log, path.parent)
         except OSError as error:
             raise DemoNotStarted(path, str(error)) from error
-        reader = threading.Thread(
-            target=log.follow, args=(process.stdout,), daemon=True
-        )
-        reader.start()
         return cls(
             path=path,
             mode=mode,
@@ -676,7 +656,7 @@ class DemoProcess:
                 halted = self.arm_halt.halt(max(deadline, started + ARM_HALT_TIMEOUT))
                 self.halted = ended and halted
         if self.arm_halt is not None:
-            self.arm_halt.dismiss()
+            self.arm_halt.end()
         self.process.wait()
         self.reader.join(timeout)
         self.process.stdin.close()
@@ -846,9 +826,7 @@ class DemoRunner:
             mode,
             OutputLog(self.log_limit),
             arm_halt_command=(
-                self.arm_halt_command()
-                if (executor or mode.default_executor) is ExecutorKind.REAL
-                else None
+                self.arm_halt_command() if performed_by is ExecutorKind.REAL else None
             ),
             prepared=prepared,
         )
@@ -869,14 +847,14 @@ class DemoRunner:
             of the demo started last.
         :raises RunRecordSaving: While the demo started last saves its run's record.
         """
+        source = self.template.render(demo).source
         with self.lock:
-            if self.current is not None and self.current.process.poll() is None:
-                source = self.template.render(demo).source
+            if self.running_mode() is not None:
                 if self.staged_twin is None or self.staged_twin == source:
                     return self.current.status()
                 self.current.stop(self.stop_timeout)
             status = self.started(demo, RunMode.STAGE)
-            self.staged_twin = self.template.render(demo).source
+            self.staged_twin = source
             return status
 
     def restage_if_staged(self, demo: DemoDocument) -> None:
@@ -888,14 +866,17 @@ class DemoRunner:
         :param demo: The world to stage, as a plan without steps.
         :raises DemoNotStarted: When the operating system cannot start it.
         """
+        if self.running_mode() is RunMode.STAGE:
+            self.stage_unless_running(demo)
+
+    def running_mode(self) -> Optional[RunMode]:
+        """
+        :return: What the demo started last does while its process runs, else None.
+        """
         current = self.current
-        if (
-            current is None
-            or current.mode is not RunMode.STAGE
-            or current.process.poll() is not None
-        ):
-            return
-        self.stage_unless_running(demo)
+        if current is None or current.process.poll() is not None:
+            return None
+        return current.mode
 
     def write_grounding(self, source: DemoSource, grounding: ValidatedGrounding) -> str:
         """
@@ -991,11 +972,7 @@ class DemoRunner:
             return
         if not self.warm_ups.is_released():
             return
-        if (
-            self.current is not None
-            and self.current.process.poll() is None
-            and self.current.mode is not RunMode.STAGE
-        ):
+        if self.running_mode() not in (None, RunMode.STAGE):
             return
         self.prepared = PreparedProcess.start(
             self.prepared_program,
