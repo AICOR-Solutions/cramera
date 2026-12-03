@@ -281,20 +281,20 @@ export async function offerArranging(context, document, api, catalog) {
  * @returns {PlanBuilderPanel} The panel.
  */
 export function register(context, document = globalThis.document, fetch = globalThis.fetch?.bind(globalThis)) {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = STEPS_STYLESHEET;
-  document.head.append(link);
+  const stylesheet = (href) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    document.head.append(link);
+  };
+  stylesheet(STEPS_STYLESHEET);
   const panel = new PlanBuilderPanel(document);
   panel.connect(context.bus, context.panels);
   context.panels.add(new SidePanel(PlanBuilderName.PLUGIN, PANEL_TITLE, panel.element));
   context.actions?.append(nextStep(document));
   // a static site has no plan builder routes to ask, and so no twin
   if (!context.worlds || context.info?.[ViewerInfoKey.SERVING] === Serving.STATIC) return panel;
-  const sceneStyle = document.createElement('link');
-  sceneStyle.rel = 'stylesheet';
-  sceneStyle.href = SCENE_STYLESHEET;
-  document.head.append(sceneStyle);
+  stylesheet(SCENE_STYLESHEET);
   const api = new PlanBuilderApi(fetch, context.api.url(''));
   const catalog = api.catalog();
   const robot = new RobotPanel(document, context.bus);

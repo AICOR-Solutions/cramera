@@ -3,6 +3,8 @@
  * listener it added when it is disposed.
  */
 
+import { PlanPose } from './poses.js';
+
 /**
  * The names of the builder's controls, kept in `data-action`, so a control can be
  * found by what it does.
@@ -494,6 +496,30 @@ export class Elements {
     const label = this.label(axis.label, input, 'number');
     label.title = axis.title;
     return label;
+  }
+
+  /**
+   * @param {Array<number>|undefined} pose A pose, or undefined for none yet.
+   * @param {function(Array<number>): void} onChange Called with the edited pose.
+   * @param {boolean} marker Whether the pose is a marker's, whose height follows the
+   *   surface below it, so only its position on the surface and its heading are edited.
+   * @returns {HTMLElement} The controls of the pose's position and heading.
+   */
+  poseRow(pose, onChange, marker = false) {
+    const target = pose ?? PlanPose.of(0, 0, 0, 0);
+    const position = PlanPose.position(target);
+    const row = this.create('div', 'pose-row');
+    if (marker) row.dataset.marker = 'true';
+    const coordinates = (marker ? [PoseAxis.X, PoseAxis.Y] : POSITION_AXES).map((axis, index) =>
+      this.number(axis, position[index], PlanAction.POSE, (value) => {
+        const moved = [...position];
+        moved[index] = value;
+        onChange(PlanPose.moved(target, moved));
+      }),
+    );
+    const heading = this.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(target)), PlanAction.POSE, (value) => onChange(PlanPose.turned(target, PlanPose.radians(value))));
+    row.append(...coordinates, heading);
+    return row;
   }
 
   /**

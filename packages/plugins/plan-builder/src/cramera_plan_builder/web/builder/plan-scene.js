@@ -23,6 +23,7 @@ import { SceneLighting } from '../../../scene/scene-lighting.js';
 import { SceneLoader } from '../../../scene/scene-loader.js';
 import { SceneView } from '../../../scene/scene-view.js';
 import { applyLayout, missingBodies } from './environment-layout.js';
+import { planePoint, pointerRay } from '../furniture-arranger.js';
 import { PlanPose } from './poses.js';
 import { SceneAxes } from './scene-axes.js';
 import { Footprint, ObjectGrip, STEP_UP, Surfaces } from './surface-place.js';
@@ -1701,12 +1702,12 @@ export class PlanScene {
     const height = marker.position.z;
     const pointer = { x: event.clientX, y: event.clientY };
     if (this.#onSurfaces && selection.kind === MarkerKind.OBJECT && !marker.userData.slides) {
-      const grip = new ObjectGrip(marker.position.toArray(), this.#ray(event).ray, this.#surfaces(marker));
+      const grip = new ObjectGrip(marker.position.toArray(), pointerRay(this.#view, event).ray, this.#surfaces(marker));
       this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], [marker.position.x, marker.position.y], pointer), height, grip };
       this.#view.controls.enabled = false;
       return;
     }
-    const grip = this.#planePoint(event, height);
+    const grip = planePoint(this.#view, event, height);
     if (!grip) return;
     this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], grip, pointer), height, grip: null };
     this.#view.controls.enabled = false;
@@ -1723,7 +1724,7 @@ export class PlanScene {
       this.#dragObject(event);
       return;
     }
-    const point = this.#planePoint(event, this.#drag.height);
+    const point = planePoint(this.#view, event, this.#drag.height);
     const position = point && this.#drag.drag.follow(point, { x: event.clientX, y: event.clientY });
     const marker = this.#byKey.get(this.#drag.drag.selection.key);
     if (!position || !marker) return;
@@ -1743,7 +1744,7 @@ export class PlanScene {
     const marker = this.#byKey.get(drag.selection.key);
     if (!marker || !drag.leftClick({ x: event.clientX, y: event.clientY })) return;
     const yaw = new THREE.Euler().setFromQuaternion(marker.quaternion, 'ZYX').z;
-    const position = grip.follow(this.#ray(event).ray, marker.userData.footprint ?? new Footprint(), yaw);
+    const position = grip.follow(pointerRay(this.#view, event).ray, marker.userData.footprint ?? new Footprint(), yaw);
     if (!position) return;
     marker.position.set(...position);
     const answer = this.#listeners.onMove(drag.selection, [...marker.position.toArray(), ...marker.quaternion.toArray()]);
@@ -1764,23 +1765,11 @@ export class PlanScene {
 
   /**
    * @param {PointerEvent} event A pointer event over the canvas.
-   * @returns {THREE.Raycaster} The ray from the camera through the pointer.
-   */
-  #ray(event) {
-    const canvas = this.#view.renderer.domElement.getBoundingClientRect();
-    const pointer = new THREE.Vector2(((event.clientX - canvas.left) / canvas.width) * 2 - 1, 1 - ((event.clientY - canvas.top) / canvas.height) * 2);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(pointer, this.#view.camera);
-    return ray;
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
    * @returns {Selection|null} The marker under the pointer a press grabs (see
    *   {@link preferredMarker}), or null.
    */
   #markerAt(event) {
-    const hits = this.#ray(event)
+    const hits = pointerRay(this.#view, event)
       .intersectObjects([...this.#byKey.values()], true)
       .map((hit) => {
         let current = hit.object;
@@ -1789,17 +1778,6 @@ export class PlanScene {
       })
       .filter(Boolean);
     return preferredMarker(hits, this.#selection);
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
-   * @param {number} height The height of a horizontal plane, in metres.
-   * @returns {Array<number>|null} Where the pointer meets the plane, `[x, y]`, or null
-   *   when it looks past it.
-   */
-  #planePoint(event, height) {
-    const point = this.#ray(event).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -height), new THREE.Vector3());
-    return point ? [point.x, point.y] : null;
   }
 
   /**

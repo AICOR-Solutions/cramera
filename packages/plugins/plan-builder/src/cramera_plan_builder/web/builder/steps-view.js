@@ -14,7 +14,6 @@ import {
   FailedActionModuleKey,
   PlacementMode,
   PlanBuilderCatalogKey,
-  PlannedObjectKey,
   PlanStepKey,
   RegionKind,
   SkillKey,
@@ -24,7 +23,7 @@ import {
   StepVerdict,
   ZoneKey,
 } from '../../../protocol.js';
-import { DomEvent, DragKind, DragText, Elements, KeyedChildren, PlanAction, POSITION_AXES, PoseAxis, SteadyChildren } from './elements.js';
+import { DomEvent, DragKind, DragText, Elements, KeyedChildren, PlanAction, SteadyChildren } from './elements.js';
 import { PlanState } from './plan-state.js';
 import { PlanPose } from './poses.js';
 import { seenImageFigures } from './seen-images.js';
@@ -670,7 +669,7 @@ export class StepsView {
     const select = this.#shown.select(PlanAction.STEP_PARAMETER, regions, current, (kind) => this.#edit(() => this.#editor.state.setRegion(identifier, name, kind)));
     const controls = [this.#labelled(step, field, select)];
     if (current === RegionKind.ZONE) controls.push(this.#zonePicker(region[DetectionRegionKey.ZONE], DetectionRegionKey.ZONE, (zone) => this.#set(step, field, { ...region, [DetectionRegionKey.ZONE]: zone })));
-    if (current === RegionKind.MARKER) controls.push(this.#markerRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose))));
+    if (current === RegionKind.MARKER) controls.push(this.#shown.poseRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)), true));
     return controls;
   }
 
@@ -685,31 +684,6 @@ export class StepsView {
     const select = this.#shown.select(PlanAction.STEP_PARAMETER, zones, zone ?? zones[0]?.value, onChange);
     select.dataset.field = key;
     return this.#shown.label('zone', select);
-  }
-
-  /**
-   * @param {Array<number>|undefined} pose A marker's pose.
-   * @param {function(Array<number>): void} onChange Called with the edited pose, before
-   *   it rests on the surface below it.
-   * @returns {HTMLElement} The controls of the marker's position on the surface and its
-   *   heading; its height follows the surface.
-   */
-  #markerRow(pose, onChange) {
-    const elements = this.#shown;
-    const target = pose ?? PlanPose.of(0, 0, 0, 0);
-    const position = PlanPose.position(target);
-    const row = elements.create('div', 'pose-row');
-    row.dataset.marker = 'true';
-    const coordinates = [PoseAxis.X, PoseAxis.Y].map((axis, index) =>
-      elements.number(axis, position[index], PlanAction.POSE, (value) => {
-        const moved = [...position];
-        moved[index] = value;
-        onChange(PlanPose.moved(target, moved));
-      }),
-    );
-    const heading = elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(target)), PlanAction.POSE, (value) => onChange(PlanPose.turned(target, PlanPose.radians(value))));
-    row.append(...coordinates, heading);
-    return row;
   }
 
   /**
@@ -819,8 +793,8 @@ export class StepsView {
     const modes = offered.map((mode) => ({ value: mode, label: PLACEMENT_LABELS[mode] }));
     const controls = [this.#labelled(step, field, elements.select(PlanAction.STEP_PARAMETER, modes, placement, (value) => this.#edit(() => this.#editor.state.setPlacement(identifier, name, value))))];
     const update = (changes) => this.#set(step, field, { ...destination, ...changes });
-    if (placement === PlacementMode.POSE) return [...controls, this.#poseRow(destination[DestinationKey.POSE], (pose) => update({ [DestinationKey.POSE]: pose }))];
-    if (placement === PlacementMode.MARKER) return [...controls, this.#markerRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)))];
+    if (placement === PlacementMode.POSE) return [...controls, this.#shown.poseRow(destination[DestinationKey.POSE], (pose) => update({ [DestinationKey.POSE]: pose }))];
+    if (placement === PlacementMode.MARKER) return [...controls, this.#shown.poseRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)), true)];
     if (placement === PlacementMode.ZONE) return [...controls, this.#zonePicker(destination[DestinationKey.ZONE], DestinationKey.ZONE, (zone) => update({ [DestinationKey.ZONE]: zone }))];
     if (placement === PlacementMode.ON_TOP_OF || placement === PlacementMode.INTO) {
       const supports = placement === PlacementMode.INTO ? state.containerChoices(identifier) : state.supportChoices(identifier);
@@ -851,33 +825,11 @@ export class StepsView {
     const name = field[ActionFieldKey.NAME];
     const label = elements.create('span', 'field-name', field[ActionFieldKey.LABEL]);
     label.title = field[ActionFieldKey.DOCUMENTATION] || name;
-    const row = this.#poseRow(StepsView.#value(step, field), (pose) => this.#set(step, field, pose));
+    const row = this.#shown.poseRow(StepsView.#value(step, field), (pose) => this.#set(step, field, pose));
     row.dataset.field = name;
     const capture = elements.button('Use the robot’s live pose', PlanAction.USE_LIVE_POSE, () => this.#editor.useLivePose(identifier, name));
     capture.dataset.field = name;
     return [label, row, capture];
-  }
-
-  /**
-   * @param {Array<number>|undefined} pose A pose, or undefined for none yet.
-   * @param {function(Array<number>): void} onChange Called with the edited pose.
-   * @returns {HTMLElement} The controls of the pose's position and heading.
-   */
-  #poseRow(pose, onChange) {
-    const elements = this.#shown;
-    const target = pose ?? PlanPose.of(0, 0, 0, 0);
-    const position = PlanPose.position(target);
-    const row = elements.create('div', 'pose-row');
-    const coordinates = POSITION_AXES.map((axis, index) =>
-      elements.number(axis, position[index], PlanAction.POSE, (value) => {
-        const moved = [...position];
-        moved[index] = value;
-        onChange(PlanPose.moved(target, moved));
-      }),
-    );
-    const heading = elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(target)), PlanAction.POSE, (value) => onChange(PlanPose.turned(target, PlanPose.radians(value))));
-    row.append(...coordinates, heading);
-    return row;
   }
 
   /**

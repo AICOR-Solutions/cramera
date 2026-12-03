@@ -6,7 +6,7 @@
  */
 
 import { PlanBuilderCatalogKey, PlannedObjectKey } from '../../../protocol.js';
-import { Elements, KeyedChildren, PlanAction, POSITION_AXES, PoseAxis } from './elements.js';
+import { Elements, KeyedChildren, PlanAction } from './elements.js';
 import { ObjectPicker } from './object-picker.js';
 import { lastSeenText } from './object-sync.js';
 import { PlanPose } from './poses.js';
@@ -156,7 +156,6 @@ export class ObjectsView {
     const state = this.#editor.state;
     const identifier = item[PlannedObjectKey.IDENTIFIER];
     const pose = item[PlannedObjectKey.POSE];
-    const position = PlanPose.position(pose);
     const entry = elements.create('li', identifier === selected ? 'object selected' : 'object');
     entry.dataset.object = identifier;
     const head = elements.create('div', 'object-head');
@@ -164,17 +163,7 @@ export class ObjectsView {
       elements.button(identifier, PlanAction.SELECT_OBJECT, () => this.#editor.select({ object: identifier })),
       elements.button('×', PlanAction.REMOVE_OBJECT, () => this.#editor.edit(() => this.#editor.state.removeObject(identifier))),
     );
-    const row = elements.create('div', 'pose-row');
-    row.append(
-      ...POSITION_AXES.map((axis, index) =>
-        elements.number(axis, position[index], PlanAction.POSE, (value) => {
-          const moved = [...position];
-          moved[index] = value;
-          this.#editor.placeObject(identifier, PlanPose.moved(pose, moved));
-        }),
-      ),
-      elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(pose)), PlanAction.POSE, (value) => this.#editor.placeObject(identifier, PlanPose.turned(pose, PlanPose.radians(value)))),
-    );
+    const row = elements.poseRow(pose, (moved) => this.#editor.placeObject(identifier, moved));
     entry.append(head, row);
     if (identifier === selected) {
       const turns = elements.create('div', 'button-row');

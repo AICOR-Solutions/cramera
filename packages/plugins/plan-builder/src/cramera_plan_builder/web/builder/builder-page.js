@@ -538,6 +538,16 @@ export function viewMode(facts) {
   return { mode: ViewMode.SIMULATION, text: facts.mode === RunMode.STAGE ? 'Simulation (live scene)' : 'Simulation (live)' };
 }
 
+/**
+ * @param {Array<Object>} surfaces Surfaces or annotations, each with a type and a name.
+ * @returns {Map<string, Array<string>>} Their names by type.
+ */
+function namesByType(surfaces) {
+  const byType = new Map();
+  for (const surface of surfaces) byType.set(surface[SurfaceKey.TYPE], [...(byType.get(surface[SurfaceKey.TYPE]) ?? []), surface[SurfaceKey.NAME]]);
+  return byType;
+}
+
 // %% environment
 
 /**
@@ -1409,7 +1419,7 @@ export class BuilderPage {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
       const key = this.#world.keys.get(identifier);
       if (!key || poses.get(identifier) === JSON.stringify(object[PlannedObjectKey.POSE])) continue;
-      this.#live.move(key, object[PlannedObjectKey.POSE], true).catch((error) => this.report(error.message, Tone.ERROR));
+      this.#live.move(key, object[PlannedObjectKey.POSE], true).catch((error) => this.#reportError(error));
     }
   }
 
@@ -1472,10 +1482,7 @@ export class BuilderPage {
    */
   async loadEnvironment(path) {
     this.report(`Loading ${path}…`);
-    const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => this.#reportError(error));
     if (!loaded) return;
     const entry = loaded[LoadedEnvironmentKey.ENTRY];
     this.state.catalog[PlanBuilderCatalogKey.ENVIRONMENTS].push(entry);
@@ -1511,10 +1518,7 @@ export class BuilderPage {
     const api = this.#environment.api;
     // a remembered folder that is gone opens the home folder instead
     const listing = remembered === null ? api.urdfFolder(path) : api.urdfFolder(remembered).catch(() => api.urdfFolder(null));
-    const folder = await listing.catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const folder = await listing.catch((error) => this.#reportError(error));
     if (folder) storage.setItem(URDF_FOLDER_KEY, folder[UrdfFolderKey.PATH]);
     return folder;
   }
@@ -1587,6 +1591,16 @@ export class BuilderPage {
   }
 
   /**
+   * Report a refused request as an error.
+   * @param {Error} error Why it was refused.
+   * @returns {null} Nothing, as the request's answer.
+   */
+  #reportError(error) {
+    this.report(error.message, Tone.ERROR);
+    return null;
+  }
+
+  /**
    * Show how a step of the flow ended in the status area, where it stands until the
    * next step starts or a run ends.
    * @param {string} tone A `Tone` value.
@@ -1628,10 +1642,7 @@ export class BuilderPage {
    *   it was refused.
    */
   async compileSentence(text) {
-    return this.#environment.api.compile({ [ConstraintTextKey.TEXT]: text }).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    return this.#environment.api.compile({ [ConstraintTextKey.TEXT]: text }).catch((error) => this.#reportError(error));
   }
 
   /**
@@ -1649,10 +1660,7 @@ export class BuilderPage {
     };
     const subject = this.state.stepObject(step);
     if (subject !== undefined) request[ConstraintTextKey.STEP_OBJECT] = subject;
-    const compiled = await this.#environment.api.compile(request).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const compiled = await this.#environment.api.compile(request).catch((error) => this.#reportError(error));
     if (!compiled) return;
     if (!compiled[StepConstraintKey.MONITOR_TYPE]) {
       this.report(`No rule reads “${text}”; it is not attached.`);
@@ -1696,16 +1704,9 @@ export class BuilderPage {
   async #readAnnotations(environment) {
     this.#environmentAnnotations = new Map();
     if (environment === null) return;
-    const answer = await this.#environment.api.environmentAnnotations(environment).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const answer = await this.#environment.api.environmentAnnotations(environment).catch((error) => this.#reportError(error));
     if (!answer || environment !== this.#shownEnvironment) return;
-    const byType = new Map();
-    for (const annotation of answer[EnvironmentAnnotationsKey.ANNOTATIONS]) {
-      byType.set(annotation[SurfaceKey.TYPE], [...(byType.get(annotation[SurfaceKey.TYPE]) ?? []), annotation[SurfaceKey.NAME]]);
-    }
-    this.#environmentAnnotations = byType;
+    this.#environmentAnnotations = namesByType(answer[EnvironmentAnnotationsKey.ANNOTATIONS]);
     this.render();
   }
 
@@ -2141,10 +2142,7 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the plan is shown or refused.
    */
   async #open(identifier) {
-    const record = await this.#environment.api.plan(identifier).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const record = await this.#environment.api.plan(identifier).catch((error) => this.#reportError(error));
     if (!record) return;
     this.#planIdentifier = record[PlanRecordKey.IDENTIFIER];
     this.#adopt(new PlanState(this.state.catalog, record[PlanRecordKey.DOCUMENT]));
@@ -2170,10 +2168,7 @@ export class BuilderPage {
     this.#savingPlan = true;
     this.render();
     const sent = JSON.stringify(this.state.document);
-    const saved = await this.#environment.api.save(this.state.document, this.#planIdentifier).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    }).finally(() => {
+    const saved = await this.#environment.api.save(this.state.document, this.#planIdentifier).catch((error) => this.#reportError(error)).finally(() => {
       this.#savingPlan = false;
       this.render();
     });
@@ -2193,10 +2188,7 @@ export class BuilderPage {
    * @returns {Promise<?Object>} The generated demo, or null once it was refused.
    */
   async #generateDemo() {
-    const demo = await this.#environment.api.demo(this.state.document).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const demo = await this.#environment.api.demo(this.state.document).catch((error) => this.#reportError(error));
     if (!demo) return null;
     this.#parts.output.textContent = demo[DemoSourceKey.SOURCE];
     return demo;
@@ -2209,10 +2201,7 @@ export class BuilderPage {
   async #writeDemo() {
     if (!(await this.#generateDemo())) return;
     this.#parts.output.parentElement.open = true;
-    const saved = await this.#environment.api.writeDemo(this.state.document).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const saved = await this.#environment.api.writeDemo(this.state.document).catch((error) => this.#reportError(error));
     if (saved) this.report(`Wrote ${saved[SavedDemoKey.PATH]}; run it with: ${saved[SavedDemoKey.COMMAND]}`);
   }
 
@@ -2864,14 +2853,10 @@ export class BuilderPage {
     const nodes = LiveNames.stepNodes(plan);
     const statuses = this.state.steps().map((step, index) => nodes[index]?.[LivePlanNodeKey.STATUS] ?? null);
     const observations = this.state.steps().map((step, index) => new Map((nodes[index]?.[LivePlanNodeKey.CONSTRAINTS] ?? []).map((observed) => [observed[ConstraintObservationKey.TEXT], observed[ConstraintObservationKey.OBSERVATION] ?? null])));
-    const byType = new Map();
-    for (const surface of surfaces[SurfacesKey.SURFACES] ?? []) {
-      byType.set(surface[SurfaceKey.TYPE], [...(byType.get(surface[SurfaceKey.TYPE]) ?? []), surface[SurfaceKey.NAME]]);
-    }
     if (this.#run[RunStatusKey.MODE] !== RunMode.STAGE) await this.#sendConstraints(plan);
     const seen = (plan[LivePlanKey.NODES] ?? []).filter((node) => (node[LivePlanNodeKey.IMAGES] ?? []).length > 0).at(-1);
     const images = (seen?.[LivePlanNodeKey.IMAGES] ?? []).map((image) => ({ ...image, url: live.perceptionImageUrl(image[PerceptionImageKey.FILE]) }));
-    const world = new PageWorld({ keys, objects: new Map(), robots: new Map(), statuses, observations, surfaces: byType, images, published: true });
+    const world = new PageWorld({ keys, objects: new Map(), robots: new Map(), statuses, observations, surfaces: namesByType(surfaces[SurfacesKey.SURFACES] ?? []), images, published: true });
     world.move(roster, captured, this.#robotIdentities());
     return world;
   }
@@ -2993,19 +2978,9 @@ export class BuilderPage {
    */
   async scanScene() {
     if (this.busy()) return;
-    const scan = await this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
-      this.#announceFailure('The scan', error);
-      return null;
-    });
+    const scan = await this.#scan('The scan');
     if (!scan) return;
-    // Where a scan finds the objects is the robot's view of the table, not the person's
-    // edit, and a new scan finds it again: a plan without unsaved changes keeps none. A
-    // plan with some keeps them, so no edit of the person's is ever replaced unasked.
-    const unchanged = !this.#unsaved();
-    this.edit(() => {
-      this.state.replaceObjects(scan[SceneScanKey.OBJECTS]);
-      if (unchanged) this.#baseline = JSON.stringify(this.state.document);
-    }, PageChange.SCAN);
+    this.#takeFoundObjects(scan[SceneScanKey.OBJECTS], PageChange.SCAN);
     this.#showScanImages(scan);
     this.#announce(Tone.SUCCESS, scanMessage(scan));
   }
@@ -3024,10 +2999,7 @@ export class BuilderPage {
     if (sync === null || this.busy()) return;
     this.#settleSync(null);
     const before = JSON.stringify(this.state.objects());
-    const scan = await this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
-      this.#announceFailure(SyncText.request(sync), error);
-      return null;
-    });
+    const scan = await this.#scan(SyncText.request(sync));
     if (!scan) return;
     this.#showScanImages(scan);
     if (JSON.stringify(this.state.objects()) !== before) {
@@ -3040,13 +3012,25 @@ export class BuilderPage {
     }
     const result = syncObjects(this.state.objects(), scan, sync, new Date(this.#environment.clock()).toISOString());
     if (!result.changes()) {
-      this.#applySync(result);
+      this.#takeFoundObjects(result.objects, PageChange.SYNC);
       this.#announce(Tone.SUCCESS, SyncText.unchanged(sync));
       return;
     }
     this.#pendingSync = { result, before, sync, unrecognized: scan[SceneScanKey.UNRECOGNIZED] ?? 0 };
     this.#showSyncConfirm();
     this.render();
+  }
+
+  /**
+   * @param {string} request What the person asked for, as the subject of a sentence.
+   * @returns {Promise<Object|null>} The `SceneScan` of the plan's scene, or null once its
+   *   failure is shown.
+   */
+  #scan(request) {
+    return this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
+      this.#announceFailure(request, error);
+      return null;
+    });
   }
 
   /**
@@ -3061,17 +3045,19 @@ export class BuilderPage {
   }
 
   /**
-   * Take over the objects a sync leaves, as one Undo step. Where a sync finds the
-   * objects is the robot's view, not the person's edit: a plan without unsaved changes
-   * keeps none, as after *Scan scene*.
-   * @param {import('./object-sync.js').SyncResult} result The sync.
+   * Take over the objects a scan or a sync found, as one Undo step. Where they are found
+   * is the robot's view, not the person's edit, and a new scan finds it again: a plan
+   * without unsaved changes keeps none, one with some keeps them, so no edit of the
+   * person's is ever replaced unasked.
+   * @param {Array<Object>} objects The `PlannedObject`s found.
+   * @param {string} label What Undo names the change.
    */
-  #applySync(result) {
+  #takeFoundObjects(objects, label) {
     const unchanged = !this.#unsaved();
     this.edit(() => {
-      this.state.replaceObjects(result.objects);
+      this.state.replaceObjects(objects);
       if (unchanged) this.#baseline = JSON.stringify(this.state.document);
-    }, PageChange.SYNC);
+    }, label);
   }
 
   /**
@@ -3125,7 +3111,7 @@ export class BuilderPage {
       this.#announce(Tone.WARNING, SyncText.CHANGED_MEANWHILE);
       return;
     }
-    this.#applySync(pending.result);
+    this.#takeFoundObjects(pending.result.objects, PageChange.SYNC);
     this.#announce(Tone.SUCCESS, SyncText.applied(pending.result));
   }
 
@@ -3176,7 +3162,7 @@ export class BuilderPage {
   placeObject(identifier, pose) {
     this.edit(() => this.state.setObjectPose(identifier, pose));
     const key = this.#quietTwin() ? undefined : this.#world.keys.get(identifier);
-    if (key) this.#live.move(key, pose, true).catch((error) => this.report(error.message, Tone.ERROR));
+    if (key) this.#live.move(key, pose, true).catch((error) => this.#reportError(error));
   }
 
   // %% showing
@@ -3633,13 +3619,9 @@ export class BuilderPage {
   #showGoalScene() {
     const shown = this.#goalMode.shown();
     if (shown === null) return false;
-    const live = { objects: new Map(), robots: new Map() };
-    if (shown.plan) {
-      const preview = new PlanState(this.state.catalog, shown.plan);
-      this.#scene.show(preview, live, new SceneOverlay(this.freePlace().zones(preview.zones())));
-      return true;
-    }
-    this.#scene.show(shown.view, live, shown.overlay ?? new SceneOverlay(this.freePlace().zones(this.state.zones())));
+    const preview = shown.plan ? new PlanState(this.state.catalog, shown.plan) : null;
+    const overlay = (preview === null && shown.overlay) || new SceneOverlay(this.freePlace().zones((preview ?? this.state).zones()));
+    this.#scene.show(preview ?? shown.view, { objects: new Map(), robots: new Map() }, overlay);
     return true;
   }
 

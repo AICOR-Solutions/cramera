@@ -188,15 +188,7 @@ export class FreePlace {
   supports() {
     const table = this.#reach?.[RobotReachKey.TABLE];
     if (!table) return [];
-    const area = table[TableTopKey.AREA];
-    const [minX, maxX, minY, maxY] = [area[RectangleKey.MIN_X], area[RectangleKey.MAX_X], area[RectangleKey.MIN_Y], area[RectangleKey.MAX_Y]];
-    const corners = [
-      [minX, minY],
-      [maxX, minY],
-      [maxX, maxY],
-      [minX, maxY],
-    ].map(([x, y]) => this.#frame.toWorld([x, y, table[TableTopKey.HEIGHT]]));
-    return [{ corners }];
+    return [{ corners: this.#corners(table[TableTopKey.AREA], table[TableTopKey.HEIGHT]) }];
   }
 
   /**
@@ -209,17 +201,18 @@ export class FreePlace {
     const table = this.#reach?.[RobotReachKey.TABLE];
     if (!table) return [];
     const height = table[TableTopKey.HEIGHT] + ZONE_LIFT;
-    return zones.map((zone) => {
-      const area = zone[ZoneKey.AREA];
-      const [minX, maxX, minY, maxY] = [area[RectangleKey.MIN_X], area[RectangleKey.MAX_X], area[RectangleKey.MIN_Y], area[RectangleKey.MAX_Y]];
-      const corners = [
-        [minX, minY],
-        [maxX, minY],
-        [maxX, maxY],
-        [minX, maxY],
-      ].map(([x, y]) => this.#frame.toWorld([x, y, height]));
-      return { identifier: zone[ZoneKey.IDENTIFIER], label: zone[ZoneKey.LABEL], corners };
-    });
+    return zones.map((zone) => ({ identifier: zone[ZoneKey.IDENTIFIER], label: zone[ZoneKey.LABEL], corners: this.#corners(zone[ZoneKey.AREA], height) }));
+  }
+
+  /**
+   * @param {Object} area A `Rectangle` in the robot's frame.
+   * @param {number} height A height in the robot's frame.
+   * @returns {Array<Array<number>>} The rectangle's corners at the height in world
+   *   coordinates, in order around it.
+   */
+  #corners(area, height) {
+    const [minX, maxX, minY, maxY] = [area[RectangleKey.MIN_X], area[RectangleKey.MAX_X], area[RectangleKey.MIN_Y], area[RectangleKey.MAX_Y]];
+    return [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]].map(([x, y]) => this.#frame.toWorld([x, y, height]));
   }
 
   /**

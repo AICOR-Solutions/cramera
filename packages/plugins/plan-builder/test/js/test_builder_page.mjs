@@ -1609,11 +1609,17 @@ test('an object dropped in the 3D view rests where the view says it rests', asyn
 });
 
 /**
+ * Press a key on the page's window.
  * @param {Object} window The page's window.
- * @param {string} key The key pressed.
- * @param {Object=} target What has the keyboard focus.
+ * @param {Object} keys The key and its modifiers, as a `KeyboardEvent` has them.
+ * @param {Object} target What has the keyboard focus.
+ * @returns {boolean} Whether the page kept the browser from acting on the key.
  */
-const pressKey = (window, key, target = null) => window.dispatch(DomEvent.KEY_DOWN, { key, target });
+const press = (window, keys, target = {}) => {
+  let prevented = false;
+  window.dispatch(DomEvent.KEY_DOWN, { target, ...keys, preventDefault: () => (prevented = true) });
+  return prevented;
+};
 
 test('Q and E turn the picked object about the vertical by one step, resting it again, and undo', async () => {
   const { root, page, scene, window } = await openPage();
@@ -1622,12 +1628,12 @@ test('Q and E turn the picked object about the vertical by one step, resting it 
   const pose = () => page.state.objects()[0][PlannedObjectKey.POSE];
   const before = PlanPose.yaw(pose());
   scene().rest = 0.9;
-  pressKey(window, 'q');
+  press(window, { key: 'q' });
   assert.ok(Math.abs(PlanPose.yaw(pose()) - (before + TURN_STEP)) < 1e-9);
   assert.equal(PlanPose.position(pose())[2], 0.9);
   assert.equal(scene().restedFor.identifier, page.state.objects()[0][PlannedObjectKey.IDENTIFIER]);
-  pressKey(window, 'E');
-  pressKey(window, 'e');
+  press(window, { key: 'E' });
+  press(window, { key: 'e' });
   assert.ok(Math.abs(PlanPose.yaw(pose()) - (before - TURN_STEP)) < 1e-9);
   byAction(root, PlanAction.UNDO)[0].click();
   assert.ok(Math.abs(PlanPose.yaw(pose()) - before) < 1e-9);
@@ -1638,11 +1644,11 @@ test('a key typed into a field or with no object picked turns nothing', async ()
   await settled();
   await pickObject(root, 'milk.stl');
   const pose = structuredClone(page.state.objects()[0][PlannedObjectKey.POSE]);
-  pressKey(window, 'q', { tagName: 'INPUT', type: 'text' });
-  pressKey(window, 'q', { tagName: 'INPUT', type: 'number' });
+  press(window, { key: 'q' }, { tagName: 'INPUT', type: 'text' });
+  press(window, { key: 'q' }, { tagName: 'INPUT', type: 'number' });
   assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
   scene().listeners.onPick(null);
-  pressKey(window, 'e');
+  press(window, { key: 'e' });
   assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
 });
 
@@ -2424,7 +2430,7 @@ test('the scene twin staged in simulation is not the plan\'s scene, so its objec
   await timer.tick();
   await timer.tickEvery(PollInterval.STATE);
   assert.equal(robotRun(root).disabled, false);
-  assert.equal(validationLine(root), 'Validated.');
+  assert.equal(validationState(root), 'Validated.');
 });
 
 test('a failed validation keeps saying why it failed once the live scene changes', async () => {
@@ -2439,7 +2445,7 @@ test('a failed validation keeps saying why it failed once the live scene changes
   await timer.tick();
   await timer.tickEvery(PollInterval.STATE);
   assert.equal(headline(root), reason);
-  assert.match(validationLine(root), /^Validation failed/);
+  assert.match(validationState(root), /^Validation failed/);
 });
 
 test('a simulation of a plan that failed its validation says so while it runs and when it ends', async () => {
@@ -3182,7 +3188,6 @@ test('while the run\'s record is saved the page says so, offers only Stop and sh
 
 // %% what the run on the real robot tells
 
-const validationLine = (root) => root.findAll((element) => element.className === 'validation-state')[0].title;
 const runtimeCheckLabel = (root) => root.findAll((element) => element.className === 'runtime-check')[0];
 
 /**
@@ -3204,23 +3209,23 @@ async function runningOnTracy(prepare = () => {}) {
 test('a run of a validated plan on the real robot keeps saying the plan was validated for it', async () => {
   const { root, api, timer } = await runningOnTracy();
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATED_FOR_THIS_RUN);
+  assert.equal(validationState(root), VALIDATED_FOR_THIS_RUN);
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.SAVING };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATED_FOR_THIS_RUN);
+  assert.equal(validationState(root), VALIDATED_FOR_THIS_RUN);
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
 });
 
 test('after a run on the real robot the page says the run used the validation, not that the plan was never validated', async () => {
   const { root, api, timer } = await runningOnTracy();
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
   assert.equal(robotRun(root).title, VALIDATION_USED);
   block(root, 'park_arms').click();
-  assert.equal(validationLine(root), 'Not validated.');
+  assert.equal(validationState(root), 'Not validated.');
 });
 
 test('a finished run with a step that went ahead without the camera confirming its object is a notice naming the step', async () => {
@@ -4428,7 +4433,7 @@ test('a simulated run that moved objects still asks for a new validation before 
   await endRun(opened, RunState.FINISHED);
   // the page's check of the scene stays as strict as before
   assert.equal(robotRun(opened.root).disabled, true);
-  assert.equal(validationLine(opened.root), 'Scene changed since its validation.');
+  assert.equal(validationState(opened.root), 'Scene changed since its validation.');
   validateButton(opened.root).click();
   await settled();
   assert.deepEqual(opened.api.validated.at(-1)[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
@@ -4449,7 +4454,7 @@ test('objects a simulated run moved invalidate the validation once the user cont
   continueButton(opened.root).click();
   await settled();
   assert.equal(robotRun(opened.root).disabled, true);
-  assert.equal(validationLine(opened.root), 'Plan changed since its validation.');
+  assert.equal(validationState(opened.root), 'Plan changed since its validation.');
 });
 
 test('after a run on the real robot the plan\'s objects stand where the run left them, and the page says so', async () => {
@@ -4470,7 +4475,7 @@ test('after a run on the real robot the plan\'s objects stand where the run left
   assert.equal(message(root), RunResultText.REAL);
   assert.equal(undoButton(root).title, `Undo: ${PageChange.KEEP_OBJECTS} (Ctrl+Z)`);
   assert.equal(continueButton(root).hidden, true);
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
   assert.equal(robotRun(root).disabled, true);
 });
 
@@ -4551,19 +4556,6 @@ test('the page starts with a skip link to the flow buttons, landing on Stop whil
 const undoButton = (root) => byAction(root, PlanAction.UNDO)[0];
 const redoButton = (root) => byAction(root, PlanAction.REDO)[0];
 const stepActions = (page) => page.state.activeRobot()[PlannedRobotKey.STEPS].map((planned) => planned[PlanStepKey.ACTION]);
-
-/**
- * Press a key on the page's window.
- * @param {Object} window The page's window.
- * @param {Object} keys The key and its modifiers, as a `KeyboardEvent` has them.
- * @param {Object} target What has the keyboard focus.
- * @returns {boolean} Whether the page kept the browser from acting on the key.
- */
-const press = (window, keys, target = {}) => {
-  let prevented = false;
-  window.dispatch(DomEvent.KEY_DOWN, { target, ...keys, preventDefault: () => (prevented = true) });
-  return prevented;
-};
 
 test('Undo and Redo stand beside Save, take back a change and name it', async () => {
   const { root, page } = await openPage();

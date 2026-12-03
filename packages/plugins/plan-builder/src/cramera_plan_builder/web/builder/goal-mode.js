@@ -357,8 +357,6 @@ export class GoalMode {
       console.error(`The goal editor ${this.editor[GoalEditorKey.IDENTITY]} could not start:`, error);
       this.phase = GoalPhase.FAILED;
       this.#status(GoalModeText.NO_START(error.message), GoalTone.ERROR);
-      this.#show();
-      return;
     }
     this.#show();
   }
