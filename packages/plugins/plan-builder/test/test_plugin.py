@@ -466,6 +466,7 @@ def test_the_run_the_posture_and_the_layouts_are_topics_of_the_update_stream(
         PlanBuilderTopic.POSTURE,
         PlanBuilderTopic.LAYOUTS,
         PlanBuilderTopic.VALIDATION_PREVIEW,
+        PlanBuilderTopic.SHARED_PLAN,
     } | {f"{PlanBuilderTopic.LIVE}{route}" for route in LIVE_TOPICS}
     assert json.loads(json_body(topics[PlanBuilderTopic.RUN].read())) == json.loads(
         get(PlanBuilderRoute.RUN).body
