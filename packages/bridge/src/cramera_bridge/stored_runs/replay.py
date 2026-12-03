@@ -16,11 +16,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from typing_extensions import Callable, List, Optional, Sequence, Tuple
+from typing_extensions import Callable, Dict, List, Optional, Sequence, Tuple
 
 from cramera.locations import DataLocations
 from cramera_bridge.database.runs import StoredRun
 from cramera_bridge.exceptions import (
+    AmbiguousDegreesOfFreedom,
     DegreesOfFreedomNotInTheWorld,
     InvalidFramesPerSecond,
     InvalidTimeSpan,
@@ -34,6 +35,7 @@ from cramera_bridge.live.world_model import WorldModelView
 from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.stored_runs.sources import ReplayableRun, StoredMoment
 from cramera_protocol.live_messages import RecordingSaveRequest
+from semantic_digital_twin.world_description.degree_of_freedom import DegreeOfFreedom
 from semantic_digital_twin.world_description.derivatives import Derivatives
 
 DEFAULT_FRAMES_PER_SECOND = 30.0
@@ -192,17 +194,23 @@ class StoredRunReplay:
         :return: The column of the world's state each degree of freedom the run names
             stands in, in the order the run names them.
         :raises DegreesOfFreedomNotInTheWorld: When the world lacks any of them.
+        :raises AmbiguousDegreesOfFreedom: When the world holds several degrees of
+            freedom under a name the run names.
         """
         world = self.run.world
-        by_name = {
-            str(degree_of_freedom.name): degree_of_freedom
-            for degree_of_freedom in world.degrees_of_freedom
-        }
+        by_name: Dict[str, List[DegreeOfFreedom]] = {}
+        for degree_of_freedom in world.degrees_of_freedom:
+            by_name.setdefault(str(degree_of_freedom.name), []).append(
+                degree_of_freedom
+            )
         names = list(self.run.states.degree_of_freedom_names)
         missing = [name for name in names if name not in by_name]
         if missing:
             raise DegreesOfFreedomNotInTheWorld(missing)
-        return world.state.column_indices([by_name[name] for name in names])
+        ambiguous = [name for name in names if len(by_name[name]) > 1]
+        if ambiguous:
+            raise AmbiguousDegreesOfFreedom(ambiguous)
+        return world.state.column_indices([by_name[name][0] for name in names])
 
     def show(self, moment: StoredMoment, columns: List[int]) -> None:
         """

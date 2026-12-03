@@ -16,6 +16,7 @@ from cramera.locations import DataLocations
 from cramera_bridge.database.runs import PlanDatabase, SavedRun
 from cramera_bridge.documents import DocumentFile
 from cramera_bridge.exceptions import (
+    AmbiguousDegreesOfFreedom,
     DegreesOfFreedomNotInTheWorld,
     InvalidFramesPerSecond,
     InvalidTimeSpan,
@@ -231,6 +232,21 @@ def test_a_run_naming_degrees_of_freedom_the_world_lacks_is_refused():
     with pytest.raises(DegreesOfFreedomNotInTheWorld) as refusal:
         replay(states).frames()
     assert refusal.value.names == ["kitchen/map_T_spoon/x"]
+
+
+def test_a_run_naming_a_degree_of_freedom_the_world_holds_twice_is_refused():
+    states = States.of([DRAWER], [0.0, 0.2])
+    replayed = StoredRunReplay(
+        Replayable(
+            world=cabinet_world(("upper_drawer", "lower_drawer")),
+            robot=None,
+            states=states,
+        )
+    )
+
+    with pytest.raises(AmbiguousDegreesOfFreedom) as refusal:
+        replayed.frames()
+    assert refusal.value.names == [DRAWER]
 
 
 def test_a_moment_listing_too_few_positions_is_refused():

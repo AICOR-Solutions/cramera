@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from typing_extensions import Callable, Dict, List, Optional
+from typing_extensions import Callable, Dict, List, Optional, Sequence
 
 from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
@@ -203,35 +203,38 @@ def kitchen_world() -> World:
     return KitchenWorld.build().world
 
 
-def cabinet_world() -> World:
+def cabinet_world(drawers: Sequence[str] = (DRAWER,)) -> World:
     """
-    :return: A world of a cabinet with one drawer, closed, that opens
-        :data:`DRAWER_TRAVEL` metres.
+    :param drawers: The names of the cabinet's drawers and their joints.
+    :return: A world of a cabinet with those drawers, closed, each opening
+        :data:`DRAWER_TRAVEL` metres along a degree of freedom named :data:`DRAWER`,
+        so two drawers share the name of their degrees of freedom.
     """
     world = World()
     with world.modify_world():
         root = Body(name=PrefixedName("cabinet"))
-        drawer_body = Body(name=PrefixedName(DRAWER))
         world.add_body(root)
-        world.add_body(drawer_body)
-        degree_of_freedom = DegreeOfFreedom(
-            name=PrefixedName(DRAWER),
-            limits=DegreeOfFreedomLimits.from_position_range_and_speed(
-                lower_position=0.0, upper_position=DRAWER_TRAVEL
-            ),
-        )
-        world.add_degree_of_freedom(degree_of_freedom)
-        world.add_connection(
-            ScrewAxisConnection(
+        for drawer in drawers:
+            drawer_body = Body(name=PrefixedName(drawer))
+            world.add_body(drawer_body)
+            degree_of_freedom = DegreeOfFreedom(
                 name=PrefixedName(DRAWER),
-                parent=root,
-                child=drawer_body,
-                screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
-                    axis=Vector3Dimensional.X(reference_frame=root)
+                limits=DegreeOfFreedomLimits.from_position_range_and_speed(
+                    lower_position=0.0, upper_position=DRAWER_TRAVEL
                 ),
-                raw_dof=degree_of_freedom,
             )
-        )
+            world.add_degree_of_freedom(degree_of_freedom)
+            world.add_connection(
+                ScrewAxisConnection(
+                    name=PrefixedName(drawer),
+                    parent=root,
+                    child=drawer_body,
+                    screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                        axis=Vector3Dimensional.X(reference_frame=root)
+                    ),
+                    raw_dof=degree_of_freedom,
+                )
+            )
     return world
 
 

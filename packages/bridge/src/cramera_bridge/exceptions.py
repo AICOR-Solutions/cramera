@@ -1074,6 +1074,28 @@ class DegreesOfFreedomNotInTheWorld(StoredRunError):
 
 
 @dataclass
+class AmbiguousDegreesOfFreedom(StoredRunError):
+    """
+    A stored run naming degrees of freedom of which the world it is replayed in holds
+    several under the same name, so the run does not say which of them it moved.
+    """
+
+    names: List[str]
+    """
+    The names the world holds several degrees of freedom under.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.UNPROCESSABLE_ENTITY
+
+    def message(self) -> str:
+        return (
+            f"The world the run is replayed in holds several degrees of freedom named "
+            f"{', '.join(self.names)}."
+        )
+
+
+@dataclass
 class MomentDoesNotMatchTheNames(StoredRunError):
     """
     A moment of a stored run that lists more or fewer positions than the run names
