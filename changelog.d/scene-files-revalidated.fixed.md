@@ -10,5 +10,6 @@
   relay's answers and the files of the live world and of a recording before it is
   saved stay `no-store`. A tab also remembers the scene it showed with its camera and
   selection in its session storage (`PageStorageKey.VIEW`), so the scene page opened
-  from another page shows that scene again from the same view. With a warehouse
-  bundle of 816 files, the second visit sent 11 MB instead of 316 MB (#124).
+  from another page shows that scene again from the same view; following a live run
+  forgets it. With a warehouse bundle of 816 files, the second visit sent 11 MB
+  instead of 316 MB (#124).

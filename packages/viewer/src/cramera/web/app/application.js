@@ -630,11 +630,14 @@ export class Application {
 
   /**
    * Follow a live publisher: show its world and apply its states as they arrive; a page
-   * reads the publisher at the default address through the viewer.
+   * reads the publisher at the default address through the viewer. The tab forgets the
+   * view it remembered, so the scene page opened again does not go back to the scene
+   * shown before the run.
    * @param {string} address The publisher's address.
    */
   connectLive(address) {
     this.disconnectLive();
+    this.#memory.forget();
     const client = new LiveClient(this.#fetch, readAddressOf(address, this.#api.url(ViewerRoute.LIVE_RELAY)));
     this.#live = new LiveSession(
       client,
@@ -867,7 +870,7 @@ export class Application {
   /**
    * Remember the shown scene with its camera and selection for this tab, as the page is
    * left or popped out, so the scene page opened again continues where it was; a live
-   * run is not remembered.
+   * run is not remembered, and starting one forgets what was.
    */
   rememberView() {
     if (!this.#scene || this.#live) return;

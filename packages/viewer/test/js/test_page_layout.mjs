@@ -171,6 +171,13 @@ test('a tab remembers the scene, the camera and the selection of its scene page'
   assert.equal(memory.recall().selection, null);
 });
 
+test('a tab forgets its view, as when its page starts following a live run', () => {
+  const memory = new ViewMemory(new FakeStorage());
+  memory.keep(new RememberedView('kitchen', [1, 2, 3], [0, 0, 0.5], null));
+  memory.forget();
+  assert.equal(memory.recall(), null);
+});
+
 test('what a tab cannot have remembered is no view', () => {
   for (const kept of ['not json', '{"scene":"kitchen"}', '{"scene":"kitchen","position":[1,2],"target":[0,0,0]}', '{"scene":7,"position":[1,2,3],"target":[0,0,0]}']) {
     const storage = new FakeStorage();
@@ -183,6 +190,7 @@ test('a tab whose session storage is refused remembers nothing and still works',
   const refusing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
   const memory = new ViewMemory(refusing);
   memory.keep(new RememberedView('kitchen', [1, 2, 3], [0, 0, 0], null));
+  memory.forget();
   assert.equal(memory.recall(), null);
   const window = { get sessionStorage() { throw new Error('denied'); } };
   assert.equal(ViewMemory.of(window).recall(), null);

@@ -102,6 +102,17 @@ export class ViewMemory {
   }
 
   /**
+   * Forget the remembered view, as when the page starts following a live run.
+   */
+  forget() {
+    try {
+      this.#storage?.removeItem(PageStorageKey.VIEW);
+    } catch {
+      // Storage refused: nothing was remembered.
+    }
+  }
+
+  /**
    * @param {RememberedView} view The view to remember.
    */
   keep(view) {
