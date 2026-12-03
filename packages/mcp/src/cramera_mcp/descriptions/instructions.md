@@ -15,3 +15,13 @@ Workflow:
 5. simulate_plan runs it (physics=false: kinematic, fast; physics=true: physics
    simulation) and reports progress, the outcome and a failing step's reason.
 6. save_plan keeps it; the answer has the address a person opens it at.
+
+What the tools do not tell yet (place things with care, and let validation check):
+- The environment's own furniture (tables, chairs, workbenches) is not listed; only the
+  scene's free objects are. A collision message names the furniture body hit. Keep the
+  robot's base poses near its start pose unless the task needs it to drive.
+- A destination the sentence names but the scene lacks, such as a packing station or a
+  shelf, is a library model too: add it from list_objects as an object of the plan, on
+  free floor, and put things on it with "on_top_of" (or "into" for a container). Never
+  assume an unnamed surface is the destination.
+- No answer reports where objects ended up after a run.
