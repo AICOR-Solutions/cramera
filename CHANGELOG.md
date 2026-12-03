@@ -417,13 +417,6 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
-- **An unexpected error in a route is answered as a 500 instead of closing the
-  connection.** A route that failed with anything but a viewer or protocol error, such
-  as a `TypeError` from cramera-bridge in a plugin's route, left `socketserver` to
-  print it and close the socket: curl said "Empty reply from server" and the page only
-  "NetworkError". The viewer now answers `500 Internal Server Error` with the error
-  named in the JSON body, `{"error": "TypeError: ..."}`, as its other error answers
-  are shaped, and logs the traceback. This holds for every method it answers (#123).
 - **A perception step's camera view is upright again, and drawn for a real robot's
   camera.** Since CRAM roots a camera at its optical frame, the pose of what it sees
   keeps the image's axes (`world_T_forward_view`: x ahead, y down, z to the left), and
