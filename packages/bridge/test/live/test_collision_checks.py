@@ -204,8 +204,10 @@ def test_a_rule_put_in_force_classifies_the_next_check(boxes, board):
         ]
     )
     boxes.check()
-    near = by_obstacle(board.refresh(names))["near"]
+    document = board.refresh(names)
+    near = by_obstacle(document)["near"]
     assert near.proximity is CollisionProximity.BUFFER_ZONE
+    assert document.pairs[near.pair].violated_distance == 0.0
 
 
 # %% publishing
@@ -223,6 +225,14 @@ def test_a_new_version_is_published_only_after_a_new_check(boxes, board):
     assert board.refresh(names) is first
     boxes.check()
     assert board.refresh(names).version == first.version + 1
+
+
+def test_the_results_of_a_run_share_their_pairs(boxes, board):
+    boxes.check()
+    first = board.refresh(names)
+    boxes.check()
+    second = board.refresh(names)
+    assert {id(pair) for pair in first.pairs} == {id(pair) for pair in second.pairs}
 
 
 def test_a_check_without_contacts_clears_the_published_checks(boxes, board):

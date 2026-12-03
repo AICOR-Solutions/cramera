@@ -252,6 +252,15 @@ class CollisionCheckBoard(CollisionConsumer):
     once, as the collision manager's own cache does.
     """
 
+    pairs: Dict[Tuple[Body, Body, float, float], CollisionPair] = field(
+        default_factory=dict, init=False
+    )
+    """
+    The published pair of each body pair and its rule's distances since the collision
+    matrix or the world's model last changed, so that the results of a run, which every
+    recorded frame keeps, share their pairs.
+    """
+
     newest: Tuple[ClassifiedContact, ...] = field(default=(), init=False)
     """
     The contacts of the newest result kept.
@@ -342,9 +351,11 @@ class CollisionCheckBoard(CollisionConsumer):
 
     def on_world_model_update(self, world: World):
         self.rules = {}
+        self.pairs = {}
 
     def on_collision_matrix_update(self):
         self.rules = {}
+        self.pairs = {}
 
     def rule_of(self, contact: ClosestPoints) -> RuleDistances:
         """
@@ -372,11 +383,32 @@ class CollisionCheckBoard(CollisionConsumer):
                 return self.document
             revision, contacts = self.revision, self.newest
             version = self.document.version
-        document = CollisionCheckDocument.of_contacts(contacts, keys, version + 1)
+        document = CollisionCheckDocument.of_contacts(
+            contacts, lambda contact: self.pair_of(contact, keys), version + 1
+        )
         with self.lock:
             self.published_revision = revision
             self.document = document
             return document
+
+    def pair_of(self, contact: ClassifiedContact, keys: BodyKeys) -> CollisionPair:
+        """
+        :param contact: A contact of a result being published.
+        :param keys: Gives each body its key.
+        :return: The published pair of its bodies and rule, the one published before
+            while the collision matrix and the model stayed the same.
+        """
+        identity = (
+            contact.body_a,
+            contact.body_b,
+            contact.violated_distance,
+            contact.buffer_zone_distance,
+        )
+        pair = self.pairs.get(identity)
+        if pair is None:
+            pair = contact.pair(keys)
+            self.pairs[identity] = pair
+        return pair
 
     def current(self) -> CollisionChecks:
         """
@@ -394,11 +426,13 @@ class CollisionCheckDocument:
 
     @staticmethod
     def of_contacts(
-        contacts: Tuple[ClassifiedContact, ...], keys: BodyKeys, version: int
+        contacts: Tuple[ClassifiedContact, ...],
+        pair_of: Callable[[ClassifiedContact], CollisionPair],
+        version: int,
     ) -> CollisionChecks:
         """
         :param contacts: The contacts of the result.
-        :param keys: Gives each body its key.
+        :param pair_of: Gives each contact its published pair.
         :param version: The document's version.
         :return: The document, with each pair and rule once.
         """
@@ -406,7 +440,7 @@ class CollisionCheckDocument:
         positions: Dict[Tuple, int] = {}
         checks: List[CollisionCheck] = []
         for contact in contacts:
-            pair = contact.pair(keys)
+            pair = pair_of(contact)
             identity = PairIdentity.of(pair)
             if identity not in positions:
                 positions[identity] = len(pairs)
