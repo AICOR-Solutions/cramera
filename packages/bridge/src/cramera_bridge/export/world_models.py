@@ -10,6 +10,8 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy
+from trimesh import Trimesh
+from trimesh.visual.texture import TextureVisuals
 from typing_extensions import Dict, List, Optional, Sequence
 
 from cramera_bridge.exceptions import MissingMeshFile
@@ -254,6 +256,39 @@ class WorldModels:
 # %% free objects
 
 
+@dataclass(frozen=True, kw_only=True)
+class ShapeSnapshot:
+    """
+    A shape's mesh and pose taken from the world, placed once the world's lock is
+    released.
+    """
+
+    mesh: Trimesh
+    """
+    The shape's mesh in its own frame.
+    """
+
+    origin: numpy.ndarray
+    """
+    The shape's pose in its body, as a homogeneous matrix.
+    """
+
+    def placed(self) -> Trimesh:
+        """
+        :return: A copy of the mesh at the pose, sharing its material with the mesh.
+        """
+        placed = self.mesh.copy(include_visual=False)
+        if isinstance(self.mesh.visual, TextureVisuals):
+            # a copied material copies its images, once per shape
+            placed.visual = TextureVisuals(
+                uv=self.mesh.visual.uv, material=self.mesh.visual.material
+            )
+        else:
+            placed.visual = self.mesh.visual.copy()
+        placed.apply_transform(self.origin)
+        return placed
+
+
 @dataclass(frozen=True)
 class ObjectFiles:
     """
@@ -278,8 +313,9 @@ class ObjectFiles:
         :param spawn: The object's pose before the run.
         :return: The object: a combined binary glTF mesh when a shape has a
             :class:`TexturedSurface`, a box for a single untransformed box, a copied
-            mesh for a single untransformed mesh at unit scale, a combined OBJ mesh
-            otherwise, and no geometry or colour for a body without shapes.
+            mesh for a single untransformed mesh at unit scale, a combined binary glTF
+            mesh when a mesh file carries a texture, a combined OBJ mesh otherwise, and
+            no geometry or colour for a body without shapes.
         :raises MissingMeshFile: When a mesh shape names a file that does not exist.
         """
         description = ObjectDescription(identifier=str(body.name), key=key, spawn=spawn)
@@ -302,6 +338,11 @@ class ObjectFiles:
             if isinstance(shapes[0], Mesh) and shapes[0].scale == Scale():
                 self.copy_mesh(shapes[0], key, description)
                 return description
+        if any(isinstance(shape, Mesh) and shape.is_textured for shape in shapes):
+            # an OBJ holds one image, so combining packs the textures into it and
+            # breaks every texture that repeats across a face
+            self.write_textured_surfaces(body, shapes, surfaces, key, description)
+            return description
         self.combine_meshes(body, shapes, key, description)
         return description
 
@@ -417,15 +458,18 @@ class ObjectFiles:
         :param key: The object's key.
         :param description: The description receiving the mesh.
         """
-        placed = []
-        for shape, surface in zip(shapes, surfaces):
-            mesh = shape.mesh.copy() if surface is None else surface.mesh.copy()
-            mesh.apply_transform(shape.origin.to_np())
-            placed.append(mesh)
+        snapshots = [
+            ShapeSnapshot(
+                mesh=shape.mesh if surface is None else surface.mesh,
+                origin=shape.origin.to_np(),
+            )
+            for shape, surface in zip(shapes, surfaces)
+        ]
         assets = BundledAssets(bundle_root=self.output_directory)
         directory, name = self.object_directory(key), body.name.name
 
         def write() -> None:
+            placed = [snapshot.placed() for snapshot in snapshots]
             written = SurfaceFile(assets).write(placed, directory, name)
             description.mesh = assets.relative(written)
 

@@ -5,6 +5,7 @@ The models and free objects of a world written into a bundle.
 from __future__ import annotations
 
 import numpy
+import trimesh
 import pytest
 
 from cramera_bridge.exceptions import MissingMeshFile
@@ -213,6 +214,28 @@ def test_a_mesh_without_a_texture_is_copied(textured, tmp_path):
         spawn_of(textured.world, textured.bare_panel),
     )
     assert (tmp_path / description.mesh).read_bytes() == UV_MAPPED_MESH.read_bytes()
+
+
+def test_textured_parts_keep_their_repeated_textures(textured, tmp_path):
+    """
+    Parts of one body whose mesh files carry their textures keep each texture repeating
+    across them, rather than squeezed into one combined image.
+    """
+    description = ObjectFiles(tmp_path).describe(
+        textured.tiled_floor,
+        "tiled_floor",
+        spawn_of(textured.world, textured.tiled_floor),
+    )
+    surface = WrittenSurface(tmp_path / description.mesh)
+    parts = list(trimesh.load_scene(str(surface.path)).geometry.values())
+    expected_uv = [shape.mesh.visual.uv for shape in textured.tiled_floor.visual.shapes]
+    assert surface.path.suffix == MeshFormat.GLB
+    assert [part.visual.uv.max() for part in parts] == [uv.max() for uv in expected_uv]
+    for part in parts:
+        assert numpy.array_equal(
+            numpy.asarray(part.visual.material.baseColorTexture.convert("RGB")),
+            WrittenSurface.pixels_of(BRICKS_TEXTURE),
+        )
 
 
 def test_a_body_without_shapes_gets_no_geometry_and_no_colour(kitchen, tmp_path):
