@@ -356,8 +356,8 @@ def test_a_camera_that_names_its_usable_range_is_traced_up_to_its_farthest_dista
     assert depth.max() <= front_face + 0.1
 
 
-def test_a_camera_that_names_no_farthest_distance_is_traced_as_far_as_ever():
-    camera = BoxWorld.build().camera
+def test_a_camera_that_names_no_farthest_distance_is_traced_as_far_as_ever(boxes):
+    camera = boxes.camera
     assert camera.camera_range.maximum_distance == math.inf
     assert WorldModelCamera.farthest_surface(camera) == FARTHEST_SURFACE
 
