@@ -34,6 +34,21 @@ INDEX_PAGE = "index.html"
 The page served for the root path.
 """
 
+# %% browser files
+
+
+def browser_file(path: Path, request: Request) -> Response:
+    """
+    :param path: A browser file the caller has checked may be served.
+    :param request: The request for it.
+    :return: The file, revalidated; a page is never kept, so the browser cannot bring
+        back from its back-forward cache a page that disposed itself as it was left.
+    """
+    if MediaType.of_path(path) is MediaType.HTML:
+        return Response.of_file(path)
+    return Response.of_revalidated_file(path, request)
+
+
 # %% application
 
 
@@ -173,7 +188,7 @@ class ViewerApplication:
         """
         :param request: A request for a plugin's browser file.
         :param path: ``<plugin>/<file>``.
-        :return: The file, revalidated.
+        :return: The file, as :func:`browser_file` answers it.
         :raises FileNotInDirectory: When no plugin of that name has browser files.
         """
         name, _, relative = path.partition("/")
@@ -184,7 +199,7 @@ class ViewerApplication:
         }
         if name not in directories:
             raise FileNotInDirectory(Path(ViewerRoute.PLUGIN_FILES), path)
-        return Response.of_revalidated_file(
+        return browser_file(
             ConfinedDirectory(directories[name]).file(relative), request
         )
 
@@ -192,8 +207,8 @@ class ViewerApplication:
         """
         :param request: A request for a browser file.
         :param path: The file, relative to the web directory; empty for the page.
-        :return: The file, revalidated.
+        :return: The file, as :func:`browser_file` answers it.
         """
-        return Response.of_revalidated_file(
+        return browser_file(
             ConfinedDirectory(self.web_directory).file(path or INDEX_PAGE), request
         )

@@ -101,9 +101,10 @@ outside the class: dataclasses with a `from_json` classmethod.
   browser file or the logo, carries its version as an `ETag` (its modification time
   and size) with `Cache-Control: no-cache`: the browser keeps it and asks again with
   the version, and gets `304 Not Modified` while the file is the same, so a page
-  opened again loads its scene from the cache. Documents a route builds, the live
-  relay's answers and the files of the reserved bundles, which the publisher writes
-  while they are shown, are sent with `no-store`.
+  opened again loads its scene from the cache. Pages are sent with `no-store`, so the
+  browser never brings back from its back-forward cache a page that disposed itself
+  as it was left; so are documents a route builds, the live relay's answers and the
+  files of the reserved bundles, which the publisher writes while they are shown.
 - Every request passes an `OriginPolicy`. The server binds to `127.0.0.1` by default
   and answers only requests whose origin is the local machine. With `--lan` it binds
   to every address and also answers requests addressed to the address they arrived

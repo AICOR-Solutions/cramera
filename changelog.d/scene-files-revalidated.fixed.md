@@ -6,7 +6,7 @@
   `Cache-Control: no-cache`: the browser keeps it, asks again with that version, and a
   file that did not change is answered `304 Not Modified` without content. This holds
   for a bundle's files, the browser modules, the plugins' browser files, the logo and
-  the plan builder's robot and object files. Documents a route builds, the live
+  the plan builder's robot and object files. Pages, documents a route builds, the live
   relay's answers and the files of the live world and of a recording before it is
   saved stay `no-store`. A tab also remembers the scene it showed with its camera and
   selection in its session storage (`PageStorageKey.VIEW`), so the scene page opened

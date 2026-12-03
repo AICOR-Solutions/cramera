@@ -150,7 +150,6 @@ def test_the_page_and_its_files_are_served_last(plugged):
         f"{ViewerRoute.SCENE_FILES}converted/{BundleFile.SCENE}",
         f"{ViewerRoute.PLUGIN_FILES}questions/index.js",
         ViewerRoute.LOGO,
-        "/",
         "/app.js",
     ],
 )
@@ -181,10 +180,12 @@ def test_files_are_kept_and_revalidated(plugged, path):
             f"{ViewerRoute.SCENE_FILES}{ReservedSceneName.RECORDING}/meshes/arm base.stl",
             HTTPStatus.OK,
         ),
+        ("/", HTTPStatus.OK),
+        (f"{ViewerRoute.PLUGIN_FILES}questions/builder.html", HTTPStatus.OK),
         (f"{ViewerRoute.SCENE_FILES}cell/missing.stl", HTTPStatus.NOT_FOUND),
     ],
 )
-def test_documents_routes_build_live_bundles_and_errors_are_never_kept(
+def test_pages_documents_routes_build_live_bundles_and_errors_are_never_kept(
     plugged, scenes, path, status
 ):
     for name in ReservedSceneName:
