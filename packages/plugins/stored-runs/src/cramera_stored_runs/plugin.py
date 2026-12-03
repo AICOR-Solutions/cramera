@@ -230,14 +230,19 @@ class StoredRunsPlugin(ViewerPlugin):
         """
         :param context: What the viewer offers the plugin.
         :return: The runs, the replays and the request to replay a run, which pages
-            behind a password-checking proxy may send.
+            behind a password-checking proxy may send; none where no database is
+            configured, so a viewer that offers no stored runs imports nothing of
+            cramera-bridge or the CRAM workspace for them.
         """
+        configuration = self.configuration()
+        if not configuration.databases:
+            return []
         if self.library is None and self.missing():
             return UnavailableStoredRunRoutes(self.missing()).routes()
         catalog = context.catalog
         make = installed_library if self.library is None else self.library
         self.replayer = StoredRunReplayer(
-            library=make(self.configuration(), context.locations),
+            library=make(configuration, context.locations),
             holds=lambda name: holds(catalog, name),
         )
         return [

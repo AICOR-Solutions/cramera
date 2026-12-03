@@ -18,7 +18,8 @@ CRAM workspace and, for worlds built from ROS packages, with ROS sourced.
 - `CRAMERA_STORED_RUNS` names the databases, separated by whitespace, in the order the
   picker offers their runs. The viewer reads its scenes directories from its environment
   (`CRAMERA_SCENES`, `CRAMERA_DATA`) too, and a URI in the environment keeps its
-  password off the command line. Without it, the plugin loads no module.
+  password off the command line. Without it, the plugin loads no module and offers
+  no routes, so the viewer imports nothing of cramera-bridge for it.
 - `CRAMERA_STORED_RUN_SOURCE` names the source that reads them where several are
   installed.
 

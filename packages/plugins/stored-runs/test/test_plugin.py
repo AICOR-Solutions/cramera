@@ -122,6 +122,17 @@ def test_the_databases_are_separated_by_whitespace_and_a_source_may_be_named():
     assert StoredRunsConfiguration.of_environment({}).source is None
 
 
+def test_without_databases_the_plugin_offers_no_routes_and_makes_no_library(
+    library, made, scenes
+):
+    plugin = StoredRunsPlugin(environment={}, library=lambda *given: made.append(given))
+
+    answer = viewer(plugin, scenes).answer(request(HttpMethod.GET, "runs"))
+
+    assert answer.status is HTTPStatus.NOT_FOUND
+    assert made == []
+
+
 def test_the_library_is_made_of_the_configuration_and_the_viewers_locations(
     plugin, made, scenes
 ):
