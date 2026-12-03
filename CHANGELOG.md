@@ -590,6 +590,13 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **Changelog entries are files of their own.** A pull request adds its entry as
+  `changelog.d/<name>.<section>.md` instead of editing `CHANGELOG.md`, where every
+  pull request added at the top of the same section, so after each merge every other
+  open one conflicted. After a merge to main, the changelog workflow folds the entries
+  into their sections of the release in progress with `scripts/fold_changelog.py` and
+  commits the result. The format job checks a pull request's entries with `--check`
+  and fails a pull request that edits `CHANGELOG.md`.
 - **The GARMI demo runs in iai_maps' re-authored apartment.** iai_maps (`ros-jazzy`
   from c56afb3) poses `iai_garmi_apartment` in the occupancy map frame and replaces its
   kitchen with the measured one, so `cramera_bridge.demos.garmi_apartment` starts
