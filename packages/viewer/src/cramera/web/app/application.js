@@ -9,10 +9,12 @@ import { EventBus } from '../core/event-bus.js';
 import { describeRobotTask } from '../core/robot-task.js';
 import { layoutOf, liveAddressOf, panelOf, robotTaskOf, sceneAlone, sceneOf, withLive, withNewest, withScene } from '../core/scene-address.js';
 import { PageStatus } from '../core/page-status.js';
+import { SceneOffers } from '../core/scene-offers.js';
 import {
   Capability,
   CollisionChecksKey,
   ExecutionRequestKey,
+  IndexEntryKey,
   LiveInfoKey,
   LiveRoute,
   LiveStateKey,
@@ -74,6 +76,22 @@ const STAGE_COLOR = '--stage';
  * The backdrop a filmed video gets when the page names none.
  */
 const DEFAULT_BACKDROP = '#050608';
+
+/**
+ * What the page says when no scenes directory holds a bundle and no plugin offers one.
+ */
+export const NO_SCENES_TEXT = 'No scenes found. Record a run or add a scenes directory.';
+
+/**
+ * What the page says when no scenes directory holds a bundle but a plugin offers scenes
+ * to make.
+ */
+export const NOTHING_SAVED_TEXT = 'No scene is saved yet; choose one the picker offers to make it.';
+
+/**
+ * Separates the sentences of a failure from the plugins' notes.
+ */
+const NOTE_SEPARATOR = ' ';
 
 // %% elements
 
@@ -425,6 +443,18 @@ export class Application {
   #choice = null;
 
   /**
+   * The scenes index, once read.
+   * @type {Object}
+   */
+  #index = {};
+
+  /**
+   * The scenes plugins offer to make when first opened.
+   * @type {SceneOffers}
+   */
+  #offers = new SceneOffers();
+
+  /**
    * The scene picker, once the scenes are known.
    * @type {ScenePickerView|null}
    */
@@ -510,6 +540,7 @@ export class Application {
       (inspecting) => this.#resolutions.holdScene(inspecting),
     );
     this.#liveBadge = new LiveBadge(elements.liveBadge, () => this.#panels.show(this.#livePanel.panel.identifier));
+    this.#offers.onChange(() => this.#offerScenes());
     this.bus.subscribe(ViewerEvent.LIVE_CONNECTED, (info) => this.#showLiveConnection(info));
     this.bus.subscribe(ViewerEvent.LIVE_DISCONNECTED, () => this.#showLiveConnection(null));
   }
@@ -532,15 +563,17 @@ export class Application {
     const requested = sceneOf(this.#location.href) ?? (wanted ? null : this.#remembered?.scene);
     const choice = new SceneChoice(index, requested, wanted);
     const liveAddress = liveAddressOf(this.#location.href);
-    if (!choice.scene && !liveAddress) {
-      this.#fail('No scenes found. Record a run or add a scenes directory.');
-      return;
-    }
+    this.#index = index;
     this.#choice = choice;
-    this.#picker = new ScenePickerView(this.#elements.picker, choice, (name) => {
-      this.disconnectLive();
-      this.show(name);
-    });
+    this.#picker = new ScenePickerView(
+      this.#elements.picker,
+      choice,
+      (name) => {
+        this.disconnectLive();
+        this.open(name);
+      },
+      () => this.#offers.notes(),
+    );
     this.#view = new SceneView(this.#elements.stage);
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
@@ -575,12 +608,13 @@ export class Application {
       ),
     );
     this.#view.start((seconds) => this.#tick(seconds));
-    const context = new PluginContext(this.bus, this.#panels, this.#api, this.#view, this.#querySlot, info);
+    const context = new PluginContext(this.bus, this.#panels, this.#api, this.#view, this.#querySlot, info, this.#offers);
     await new PluginModules(importModule).register(info, context, (module) => this.#api.url(module));
     for (const part of [this.#sceneGraph, this.#perception, this.#segmind, this.#resolutions, this.#querySteps, this.#details, this.#livePanel]) this.#panels.add(part.panel);
     const panel = panelOf(this.#location.href);
     if (panel && this.#panels.identifiers().includes(panel)) this.#panels.show(panel);
     if (liveAddress) this.connectLive(liveAddress, wanted);
+    else if (!choice.scene) this.#showNothingSaved();
     else await this.show(choice.scene);
     if (!liveAddress && choice.missed && this.#scene?.name === choice.scene) {
       this.#status.ready(`No scene shows ${describeRobotTask(wanted)}; showing ${choice.scene}`);
@@ -652,7 +686,81 @@ export class Application {
   }
 
   /**
-   * Show a bundle another part asked for, and let the scene picker show it as chosen.
+   * Show a bundle, or make the scene a plugin offers under its name and show it once
+   * made.
+   * @param {string} name The bundle's name.
+   * @returns {Promise<void>} Settles once the scene is shown, has failed or was replaced.
+   */
+  open(name) {
+    const offer = this.#offers.find(name);
+    return offer ? this.#make(offer) : this.show(name);
+  }
+
+  /**
+   * Make a scene a plugin offers, telling how far it is, then read the scenes index
+   * again, which now holds its bundle, and show the bundle unless another scene was
+   * chosen meanwhile; the bundle is then offered as saved.
+   * @param {import('../core/scene-offers.js').SceneOffer} offer The scene.
+   * @returns {Promise<void>} Settles once the scene is shown, has failed or was replaced.
+   */
+  async #make(offer) {
+    this.#loading?.abort();
+    const making = new AbortController();
+    this.#loading = making;
+    const label = offer.entry[IndexEntryKey.TASK] ?? offer.name;
+    this.#status.loading(`Making ${label}…`);
+    this.#picker?.setBusy(true);
+    const report = (text, progress = null) => {
+      if (!making.signal.aborted) this.#status.loading(text, progress);
+    };
+    const made = await offer
+      .make(report)
+      .then((name) => this.#api.scenes().then((index) => ({ name, index })))
+      .catch((error) => {
+        if (!making.signal.aborted) {
+          this.#picker?.setBusy(false);
+          this.#fail(`Could not make ${label}: ${error.message}`);
+        }
+        return null;
+      });
+    if (this.#loading === making) this.#loading = null;
+    if (!made) return;
+    this.#index = made.index;
+    this.#offerScenes();
+    if (making.signal.aborted) return;
+    this.#choice.chooseScene(made.name);
+    this.#picker.render();
+    await this.show(made.name);
+  }
+
+  /**
+   * Have the scene picker offer the scenes the plugins offer to make, with their notes.
+   */
+  #offerScenes() {
+    if (!this.#choice) return;
+    this.#choice.update(this.#index, this.#offers.offers().map((offer) => offer.entry));
+    this.#picker.render();
+    if (!this.#choice.scene && !this.#live) this.#showNothingSaved();
+  }
+
+  /**
+   * Say over the 3D view that no bundle is saved, and whether the picker offers scenes
+   * to make; without any, the page has failed and says the plugins' notes too, as the
+   * picker is hidden.
+   */
+  #showNothingSaved() {
+    if (!this.#choice.robots().length) {
+      this.#fail([NO_SCENES_TEXT, ...this.#offers.notes()].join(NOTE_SEPARATOR));
+      return;
+    }
+    this.#status.ready(NOTHING_SAVED_TEXT);
+    this.#elements.stageMessage.textContent = NOTHING_SAVED_TEXT;
+    this.#elements.stageMessage.hidden = false;
+  }
+
+  /**
+   * Show a bundle another part asked for, or make it where a plugin offers it, and let
+   * the scene picker show it as chosen.
    * @param {string} name The bundle's name.
    * @returns {Promise<void>} Settles once the scene is shown, has failed or was replaced.
    */
@@ -662,7 +770,7 @@ export class Application {
       return Promise.resolve();
     }
     this.#picker.render();
-    return this.show(name);
+    return this.open(name);
   }
 
   /**

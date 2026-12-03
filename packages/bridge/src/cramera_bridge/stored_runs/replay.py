@@ -59,6 +59,15 @@ saved.
 # %% the moments shown
 
 
+def ignore_progress(done: int, total: int) -> None:
+    """
+    What a replay tells how far it is unless it is asked to tell someone: nobody.
+
+    :param done: How many frames are recorded.
+    :param total: How many frames the replay records.
+    """
+
+
 def require_valid_frame_rate(frames_per_second: float) -> None:
     """
     :param frames_per_second: A frame rate a run is to be recorded at.
@@ -205,6 +214,12 @@ class StoredRunReplay:
     later as simulated time passed until it.
     """
 
+    progress: Callable[[int, int], None] = ignore_progress
+    """
+    Told how many of the frames are recorded after each one, with how many there are,
+    such as to show how far a long replay is; once all are, the bundle is written.
+    """
+
     def columns(self) -> List[int]:
         """
         :return: The column of the world's state each degree of freedom the run names
@@ -271,7 +286,8 @@ class StoredRunReplay:
         began = self.clock()
         frames = []
         shown: Optional[StoredMoment] = None
-        for offset, moment in sampling.samples():
+        samples = sampling.samples()
+        for offset, moment in samples:
             if moment is not shown:
                 self.show(moment, columns)
                 snapshots.refresh(model, self.run.robot, markers_version=0)
@@ -281,6 +297,7 @@ class StoredRunReplay:
                     snapshots.state(), began + offset, action=None, statechart=None
                 )
             )
+            self.progress(len(frames), len(samples))
         return frames
 
     def save(

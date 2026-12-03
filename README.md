@@ -37,6 +37,7 @@ the branch [`archive/pre-v1`](https://github.com/AICOR-Solutions/cramera/tree/ar
 | [`cramera-offline`](packages/plugins/offline) | Guided presentations without a robot or network, and `cramera-check-bundle`. | done |
 | [`cramera-laboratory`](packages/plugins/laboratory) | A dedicated Physical lab page with the small workbench, real PR2 preview, local robot demo and replay, plus manual MuJoCo controls and setup help. | done |
 | [`cramera-scene-runs`](packages/plugins/scene-runs) | A Runs tab that starts the robot runs a server offers, one at a time, follows each live and replays its recording; for a viewer behind a password-checking proxy. | done |
+| [`cramera-stored-runs`](packages/plugins/stored-runs) | The runs a project stored in a database, offered in the scene picker and replayed into a bundle when first opened. | done |
 | [`cramera-plan-builder`](packages/plugins/plan-builder) | Compose a plan from the CRAM actions it discovers, objects and plain-language constraints, write it as a CRAM demo, and run it live from the page. | done |
 
 Recordings made with earlier versions open unchanged: a document without a
@@ -372,6 +373,19 @@ simulated time, such as the attempt that succeeded; between two moments the worl
 the state of the earlier one, so a stretch starting between them starts with it. `--shared`, `--task` and
 `--add-run` work as for `cramera-onboard`, and `--source NAME` picks the source where
 several are installed. The plans performed in the run are not replayed yet.
+
+With [`cramera-stored-runs`](packages/plugins/stored-runs) installed, the scene picker
+offers the runs of the databases `CRAMERA_STORED_RUNS` names, separated by whitespace,
+beside the saved bundles:
+
+```bash
+CRAMERA_STORED_RUNS=sqlite:////work/task_runs.sqlite cramera
+```
+
+A run is offered under its task and identifier, marked `(stored run)`. Choosing it
+replays the whole run into the local scenes directory under the name
+`cramera-replay-run` gives it by default, while the status line says how far the replay
+is, and then opens the bundle; from then on the picker offers it as saved.
 
 ## Ask the scene
 

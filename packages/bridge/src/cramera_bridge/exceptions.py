@@ -1267,3 +1267,58 @@ class InvalidFramesPerSecond(StoredRunError):
             f"A frame rate must be a positive finite number, not "
             f"{self.frames_per_second}."
         )
+
+
+@dataclass
+class UnknownStoredRunDatabase(StoredRunError):
+    """
+    A database of stored runs the viewer is not configured to offer.
+    """
+
+    database: str
+    """
+    The database asked for, which the message shows without a password.
+    """
+
+    offered: List[str]
+    """
+    The configured databases, as a listing shows their URIs.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return (
+            f"No configured database of stored runs is "
+            f"{DatabaseUri(self.database).shown()!r}; the configured ones are "
+            f"{', '.join(self.offered) or 'none'}."
+        )
+
+
+@dataclass
+class StoredRunDatabaseNameShared(StoredRunError):
+    """
+    Several configured databases of stored runs of one name, whose runs' bundles would
+    share names, since a bundle is named after its database.
+    """
+
+    name: str
+    """
+    The name the databases share.
+    """
+
+    databases: List[str]
+    """
+    The databases of that name, as a listing shows their URIs.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.CONFLICT
+
+    def message(self) -> str:
+        return (
+            f"The databases {', '.join(self.databases)} are all named "
+            f"{self.name!r}, so the bundles of their runs would share names; offer "
+            f"only one of them."
+        )

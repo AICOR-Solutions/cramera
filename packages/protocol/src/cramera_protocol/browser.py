@@ -213,6 +213,17 @@ from cramera_protocol.scene_runs import (
     SceneRunState,
     SceneRunStatusKey,
 )
+from cramera_protocol.stored_runs import (
+    StoredRunChoiceKey,
+    StoredRunDatabaseKey,
+    StoredRunListingKey,
+    StoredRunReplayRequestKey,
+    StoredRunReplaysKey,
+    StoredRunReplayState,
+    StoredRunReplayStatusKey,
+    StoredRunsName,
+    StoredRunsRoute,
+)
 from cramera_protocol.scene_builder import (
     AppearanceKey,
     BuilderPageParameter,
@@ -554,6 +565,15 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     SceneRunKey,
     SceneRunStatusKey,
     SceneRunsStateKey,
+    StoredRunsName,
+    StoredRunsRoute,
+    StoredRunReplayState,
+    StoredRunChoiceKey,
+    StoredRunDatabaseKey,
+    StoredRunListingKey,
+    StoredRunReplayRequestKey,
+    StoredRunReplayStatusKey,
+    StoredRunReplaysKey,
     OfflineRoute,
     OfflineParameter,
     StoryboardKey,

@@ -5,7 +5,8 @@ import { EventBus } from '../../src/cramera/web/core/event-bus.js';
 import { BUSY_CLASS, Progress, PROGRESS_CLASS, PROGRESS_PROPERTY, showBusy } from '../../src/cramera/web/core/busy.js';
 import { PageStatus } from '../../src/cramera/web/core/page-status.js';
 import { RequestFailed, ViewerApi } from '../../src/cramera/web/core/viewer-api.js';
-import { ErrorKey, PageState, PageStateAttribute, RobotTaskKey, ViewerEvent, ViewerRoute } from '../../src/cramera/web/protocol.js';
+import { SceneOffer, SceneOffers } from '../../src/cramera/web/core/scene-offers.js';
+import { ErrorKey, IndexEntryKey, PageState, PageStateAttribute, RobotTaskKey, ViewerEvent, ViewerRoute } from '../../src/cramera/web/protocol.js';
 import { FakeDocument } from './support/fake-document.mjs';
 
 // %% event bus
@@ -238,4 +239,20 @@ test('a JSON document is posted with its media type and the answer decoded', asy
   assert.equal(requests[0].init.method, 'POST');
   assert.equal(requests[0].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(requests[0].init.body), { code: 'x' });
+});
+
+// %% scene offers
+
+test('a plugin\'s offers replace those it made before, and each change is told', () => {
+  const offers = new SceneOffers();
+  const changes = [];
+  offers.onChange(() => changes.push(offers.offers().map((offer) => offer.name)));
+  const offer = (name) => new SceneOffer({ [IndexEntryKey.NAME]: name }, async () => name);
+  offers.offer('stored-runs', [offer('a'), offer('b')], ['one database could not be read']);
+  offers.offer('other', [offer('c')]);
+  offers.offer('stored-runs', [offer('b')]);
+  assert.deepEqual(changes, [['a', 'b'], ['a', 'b', 'c'], ['b', 'c']]);
+  assert.deepEqual(offers.notes(), []);
+  assert.equal(offers.find('c').name, 'c');
+  assert.equal(offers.find('a'), null);
 });

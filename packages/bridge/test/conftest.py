@@ -38,6 +38,7 @@ TESTS_WITHOUT_CRAM = (
     "recording/test_world_lock.py",
     "scenes/test_presentation.py",
     "stepping/test_held_queries.py",
+    "stored_runs/test_database_uri.py",
 )
 """
 The test modules that import nothing of the CRAM workspace, relative to this directory.
