@@ -153,17 +153,7 @@ class RecordingStorage:
                 if request.destination is SceneDestination.LOCAL
                 else SceneSource.SHARED
             ),
-        ).register(
-            SceneIndexEntry(
-                name=name,
-                robot=scene.robot_name
-                or ("" if scene.robot is None else scene.robot.name),
-                environment=scene.environment_name,
-                task=scene.task,
-                robot_task=scene.robot_task,
-                recorded_at=scene.recorded_at,
-            )
-        )
+        ).register(SceneIndexEntry.of_scene(name, scene))
         self.discard()
         return StoredRun(PlanDatabase(bundle.path), run)
 

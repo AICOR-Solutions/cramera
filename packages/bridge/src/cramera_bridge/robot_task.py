@@ -451,15 +451,7 @@ class RobotTaskDemo(ABC):
         shutil.rmtree(staging)
         scene = scene_file.read(SceneDescription)
         SceneIndexFile(shared, SceneSource.SHARED).register(
-            SceneIndexEntry(
-                name=name,
-                robot=scene.robot_name
-                or ("" if scene.robot is None else scene.robot.name),
-                environment=scene.environment_name,
-                task=scene.task,
-                robot_task=scene.robot_task,
-                recorded_at=scene.recorded_at,
-            )
+            SceneIndexEntry.of_scene(name, scene)
         )
         return SavedScene(scene=name)
 

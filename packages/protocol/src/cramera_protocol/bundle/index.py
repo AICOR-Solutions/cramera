@@ -9,8 +9,9 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from typing_extensions import List, Optional
+from typing_extensions import List, Optional, Self
 
+from cramera_protocol.bundle.scene import SceneDescription
 from cramera_protocol.document import JsonDocument, document_field
 from cramera_protocol.exceptions import ProtocolError
 from cramera_protocol.robot_task import RobotTask
@@ -176,6 +177,23 @@ class SceneIndexEntry(JsonDocument):
     When the run was saved, as an ISO 8601 date and time in UTC; of the bundles of one
     robot task a page address names, the most recent is opened.
     """
+
+    @classmethod
+    def of_scene(cls, name: str, scene: SceneDescription) -> Self:
+        """
+        :param name: The bundle's name.
+        :param scene: The bundle's scene description.
+        :return: How the pickers offer the bundle: the robot's label a person gave, else
+            the robot's name, and the scene's own labels, robot task and save time.
+        """
+        return cls(
+            name=name,
+            robot=scene.robot_name or ("" if scene.robot is None else scene.robot.name),
+            environment=scene.environment_name,
+            task=scene.task,
+            robot_task=scene.robot_task,
+            recorded_at=scene.recorded_at,
+        )
 
 
 class IndexKey(StrEnum):
