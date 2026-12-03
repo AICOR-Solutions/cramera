@@ -132,8 +132,10 @@ test('a robot task opens its newest bundle and the pickers offer only its bundle
   assert.deepEqual(choice.robots(), ['pandaomron']);
   assert.deepEqual(choice.environments(), ['Galley', 'Loft']);
   assert.deepEqual(choice.tasks(), ['Turn on the sink faucet']);
+  assert.equal(choice.isChosenAsNewest('loft_panda_omron_TurnOnSinkFaucet'), true);
   choice.chooseEnvironment('Galley');
   assert.equal(choice.scene, 'galley_panda_omron_TurnOnSinkFaucet');
+  assert.equal(choice.isChosenAsNewest('galley_panda_omron_TurnOnSinkFaucet'), false);
 });
 
 test('the environment narrows a robot task to one bundle, which leaves the pickers whole', () => {
@@ -169,8 +171,14 @@ test('a bundle recording no robot task is matched by the name a robot task demo 
 });
 
 test('the requested bundle is opened when it is of the robot task, the newest otherwise', () => {
-  assert.equal(new SceneChoice(TASKS, 'galley_panda_omron_TurnOnSinkFaucet', FAUCET).scene, 'galley_panda_omron_TurnOnSinkFaucet');
-  assert.equal(new SceneChoice(TASKS, 'pr2_kitchen_pick', FAUCET).scene, 'loft_panda_omron_TurnOnSinkFaucet');
+  const requested = new SceneChoice(TASKS, 'galley_panda_omron_TurnOnSinkFaucet', FAUCET);
+  assert.equal(requested.scene, 'galley_panda_omron_TurnOnSinkFaucet');
+  assert.equal(requested.filtered, false);
+  assert.equal(requested.isChosenAsNewest('galley_panda_omron_TurnOnSinkFaucet'), false);
+  const other = new SceneChoice(TASKS, 'pr2_kitchen_pick', FAUCET);
+  assert.equal(other.scene, 'loft_panda_omron_TurnOnSinkFaucet');
+  assert.equal(other.filtered, true);
+  assert.equal(other.isChosenAsNewest('loft_panda_omron_TurnOnSinkFaucet'), true);
   assert.equal(new SceneChoice(TASKS, 'pr2_kitchen_pour', null).scene, 'pr2_kitchen_pick');
   assert.equal(new SceneChoice(TASKS, 'loft_pr2_TurnOnSinkFaucet', null).scene, 'loft_pr2_TurnOnSinkFaucet');
 });
@@ -180,6 +188,7 @@ test('a robot task no bundle shows is reported and the requested or default bund
   assert.equal(missed.missed, true);
   assert.equal(missed.filtered, false);
   assert.equal(missed.scene, 'pr2_kitchen_pick');
+  assert.equal(missed.isChosenAsNewest('pr2_kitchen_pick'), false);
   assert.equal(new SceneChoice(TASKS, 'loft_pr2_TurnOnSinkFaucet', { [RobotTaskKey.ROBOT]: 'stretch' }).scene, 'loft_pr2_TurnOnSinkFaucet');
 });
 

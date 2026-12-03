@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 import { EventBus } from '../core/event-bus.js';
 import { describeRobotTask } from '../core/robot-task.js';
-import { layoutOf, liveAddressOf, panelOf, robotTaskOf, sceneAlone, sceneOf, withLive, withScene } from '../core/scene-address.js';
+import { layoutOf, liveAddressOf, panelOf, robotTaskOf, sceneAlone, sceneOf, withLive, withNewest, withScene } from '../core/scene-address.js';
 import { PageStatus } from '../core/page-status.js';
 import { Progress } from '../core/busy.js';
 import {
@@ -938,12 +938,15 @@ export class Application {
 
   /**
    * Put the shown scene and its robot task into the page's address, so it can be shared
-   * and reloaded.
+   * and reloaded; a scene shown as the newest of the robot task the address names is
+   * left out, so the address keeps meaning the newest.
    * @param {string} name The bundle's name.
    */
   #rememberScene(name) {
     if (this.#live) return;
-    this.#history.replaceState(null, '', withScene(this.#location.href, name, this.#choice?.robotTaskOf(name) ?? null));
+    const robotTask = this.#choice?.robotTaskOf(name) ?? null;
+    const newest = robotTask && this.#choice.isChosenAsNewest(name);
+    this.#history.replaceState(null, '', newest ? withNewest(this.#location.href, robotTask) : withScene(this.#location.href, name, robotTask));
   }
 
   /**

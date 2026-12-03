@@ -52,6 +52,19 @@ export function withScene(href, name, robotTask = null) {
 
 /**
  * @param {string} href A page address.
+ * @param {Object} robotTask A robot task, by `RobotTaskKey`.
+ * @returns {URL} The address showing the newest bundle of the robot task, naming it as
+ *   {@link withRobotTask} does, instead of a bundle or a live publisher.
+ */
+export function withNewest(href, robotTask) {
+  const url = new URL(href);
+  url.searchParams.delete(LIVE_PARAMETER);
+  url.searchParams.delete(SCENE_PARAMETER);
+  return withRobotTask(url.href, robotTask);
+}
+
+/**
+ * @param {string} href A page address.
  * @returns {Object|null} The robot task it names, by `RobotTaskKey` and without the parts
  *   it leaves out, or null when it names none.
  */

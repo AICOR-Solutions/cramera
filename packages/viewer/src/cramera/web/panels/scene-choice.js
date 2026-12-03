@@ -1,8 +1,8 @@
 /**
  * Choosing a bundle by robot, environment and task, the way the scene picker offers
  * them: only combinations that were recorded can be chosen. A robot task the page
- * address names chooses its newest bundle, and when several match, the picker offers
- * only them.
+ * address names chooses its newest bundle unless the address names one of its bundles,
+ * and when it chooses among several, the picker offers only them.
  */
 
 import { isNamedAfter, isRobotTask } from '../core/robot-task.js';
@@ -59,9 +59,17 @@ export class SceneChoice {
   #first = null;
 
   /**
+   * The entry chosen first as the newest bundle of the robot task the page address
+   * names, or null when the address chose it by name or named no robot task of it.
+   * @type {Object|null}
+   */
+  #newest = null;
+
+  /**
    * The first choice is the requested bundle, unless the page address names a robot task
-   * the bundle is not of: then it is the newest bundle of that robot task. Without
-   * either, it is the index's default bundle, or its first.
+   * the bundle is not of: then it is the newest bundle of that robot task, and when
+   * several bundles are of it, the pickers offer only them. Without either, it is the
+   * index's default bundle, or its first.
    * @param {Object} index The scenes index.
    * @param {string|null} requested The bundle the page address names, or null.
    * @param {Object|null} wanted The robot task the page address names, by
@@ -76,8 +84,11 @@ export class SceneChoice {
     if (wanted) {
       const matches = newestFirst(this.#entries).filter((entry) => isOfRobotTask(wanted, entry));
       this.#missed = matches.length === 0;
-      if (matches.length > 1) this.#offered = matches;
-      this.#chosen = matches.find((entry) => entry[IndexEntryKey.NAME] === requested) ?? matches[0] ?? null;
+      this.#chosen = matches.find((entry) => entry[IndexEntryKey.NAME] === requested) ?? null;
+      if (!this.#chosen && matches.length > 0) {
+        this.#chosen = this.#newest = matches[0];
+        if (matches.length > 1) this.#offered = matches;
+      }
     }
     this.#chosen ??= named(requested) ?? preferred;
     this.#first = this.#chosen;
@@ -103,6 +114,16 @@ export class SceneChoice {
    */
   get missed() {
     return this.#missed;
+  }
+
+  /**
+   * @param {string} name A bundle name.
+   * @returns {boolean} Whether the bundle was chosen as the newest of the robot task the
+   *   page address names; the address then names the robot task without the bundle, so
+   *   that it keeps opening the newest.
+   */
+  isChosenAsNewest(name) {
+    return this.#newest !== null && this.#newest[IndexEntryKey.NAME] === name;
   }
 
   /**

@@ -175,8 +175,9 @@ The page address names the shown bundle, `?scene=<name>`, so a view can be share
 instead, by the parts a robot task demo names its recording with,
 `<environment>_<robot>_<task>`: the page opens the newest bundle of it, `&environment=`
 narrows it to one environment, and when several bundles match, the scene picker offers
-only them until **All scenes** is pressed. Choosing in the picker writes the robot and
-task back into the address. Together with `?live=`, as in
+only them until **All scenes** is pressed. Such an address names no `scene`, so it keeps
+opening the newest; choosing another bundle in the picker writes its `scene` with its
+robot and task into the address. Together with `?live=`, as in
 `?robot=panda_omron&task=TurnOnSinkFaucet&live=http://127.0.0.1:8765`, the page waits
 for a run of that robot task instead of showing whatever runs.
 The server listens on `127.0.0.1` and answers only pages served from the same

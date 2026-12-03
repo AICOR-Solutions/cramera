@@ -146,7 +146,7 @@ test('an error answer that is not JSON falls back to the status text', async () 
 
 // %% scene addresses
 
-import { robotTaskOf, SCENE_PARAMETER, sceneOf, withLive, withRobotTask, withScene } from '../../src/cramera/web/core/scene-address.js';
+import { robotTaskOf, SCENE_PARAMETER, sceneOf, withLive, withNewest, withRobotTask, withScene } from '../../src/cramera/web/core/scene-address.js';
 import { comparable, describeRobotTask, isNamedAfter, isRobotTask } from '../../src/cramera/web/core/robot-task.js';
 
 test('a page address names the bundle to show', () => {
@@ -171,6 +171,13 @@ test('showing a bundle names its robot and task, and its environment only where 
   const plain = withScene(narrowed.href, 'cell', null);
   assert.equal(plain.href, 'http://localhost:8711/?scene=cell');
   assert.equal(withRobotTask('http://localhost:8711/?robot=pr2', { [RobotTaskKey.ROBOT]: 'tiago' }).href, 'http://localhost:8711/?robot=tiago');
+});
+
+test('the newest bundle of a robot task is named by the robot task alone', () => {
+  const faucet = { [RobotTaskKey.ENVIRONMENT]: 'loft', [RobotTaskKey.ROBOT]: 'pr2', [RobotTaskKey.TASK]: 'TurnOnSinkFaucet' };
+  const newest = withNewest('http://localhost:8711/?scene=galley_pr2_TurnOnSinkFaucet&robot=pr2&task=TurnOnSinkFaucet&panel=live', faucet);
+  assert.equal(newest.href, 'http://localhost:8711/?robot=pr2&task=TurnOnSinkFaucet&panel=live');
+  assert.equal(sceneOf(newest.href), null);
 });
 
 test('following a live publisher keeps the robot task it waits for', () => {
