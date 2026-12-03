@@ -62,13 +62,16 @@ import {
   ZoneKey,
   SceneBuilderName,
   LiveRoute,
+  SharedPlanAuthor,
+  SharedPlanKey,
+  SharedValidationKey,
 } from 'cramera-viewer/protocol.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { StreamState, UpdateStream, liveTopic } from 'cramera-viewer/core/updates.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, BuilderTopic, PREVIEW_POLL_INTERVAL, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { AgentText, BuilderEnvironment, BuilderPage, BuilderTopic, PREVIEW_POLL_INTERVAL, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { CONSTRAINT_PLACEHOLDER, NO_SENTENCES, SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
@@ -153,6 +156,15 @@ class FakeApi {
   async validationPreview() {
     this.previewsAsked = (this.previewsAsked ?? 0) + 1;
     return structuredClone(this.preview ?? { [ValidationPreviewKey.VALIDATION]: 0, [ValidationPreviewKey.RUNNING]: false, [ValidationPreviewKey.STEPS]: [] });
+  }
+
+  async sharedPlan() {
+    return structuredClone(this.shared ?? { [SharedPlanKey.VERSION]: 0 });
+  }
+
+  async sharePlan(plan, identifier) {
+    this.shares = [...(this.shares ?? []), { plan: structuredClone(plan), identifier }];
+    return { [SharedPlanKey.VERSION]: 100 + this.shares.length, [SharedPlanKey.PLAN]: plan, [SharedPlanKey.AUTHOR]: SharedPlanAuthor.PERSON };
   }
 
   async cancelValidation() {
@@ -5332,4 +5344,222 @@ test('furniture another page moved is shown where it now stands', async () => {
   // the shown environment's furniture moves in place, nothing is loaded again
   assert.equal(scene().environments.length, shown);
   assert.deepEqual(scene().arranged.at(-1), { name: environment, before: null, after: moved });
+});
+
+// %% the plan an agent works on
+
+const agentNote = (root) => root.findAll((element) => element.className === 'agent-note')[0];
+
+/**
+ * @param {Object} page The page.
+ * @param {string} name The agent's plan's name.
+ * @returns {Object} A plan an agent made: the page's plan under another name.
+ */
+const agentPlanFrom = (page, name = 'agent_kitting') => ({ ...structuredClone(page.state.document), [PlanKey.NAME]: name });
+
+/**
+ * @returns {Object} A `SharedPlan` an agent shared.
+ */
+const sharedByAgent = (version, plan, validation = undefined) => ({
+  [SharedPlanKey.VERSION]: version,
+  [SharedPlanKey.PLAN]: plan,
+  [SharedPlanKey.AUTHOR]: SharedPlanAuthor.AGENT,
+  ...(validation ? { [SharedPlanKey.VALIDATION]: validation } : {}),
+});
+
+/**
+ * Open a streamed page whose saved plan parks the arms, picks an object up and places
+ * it, and push the agent's copy of it under another name.
+ * @returns {Promise<Object>} The opened page, with the agent's `plan`.
+ */
+async function showingAgentPlan() {
+  const opened = await openStreamedPage();
+  const { root, page, stream } = opened;
+  await pickObject(root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  const plan = agentPlanFrom(page);
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan));
+  await settled();
+  return { ...opened, plan };
+}
+
+test('a plan an agent shares shows at once, with a note, and starts nothing', async () => {
+  const { root, page, api, plan } = await showingAgentPlan();
+
+  assert.equal(page.state.field(PlanKey.NAME), plan[PlanKey.NAME]);
+  assert.equal(page.state.steps().length, 3);
+  assert.equal(agentNote(root).hidden, false);
+  assert.equal(agentNote(root).textContent, AgentText.EDITING);
+  assert.equal(confirmation(root).hidden, true);
+  assert.deepEqual([api.runs, api.validated, api.shares ?? []], [[], [], []]);
+});
+
+test('each change the agent shares next replaces the plan shown', async () => {
+  const { page, stream, plan } = await showingAgentPlan();
+  const changed = { ...plan, [PlanKey.TASK]: 'Carry it further.' };
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, changed));
+  await settled();
+
+  assert.equal(page.state.field(PlanKey.TASK), 'Carry it further.');
+});
+
+test('a plan an agent shared before the page opened is not shown', async () => {
+  const sources = [];
+  const updates = new UpdateStream({ open: (url) => { const source = new FakeSource(url); sources.push(source); return source; }, timers: { setTimeout: () => 0, clearTimeout: () => {} }, base: 'http://viewer/' });
+  const earlier = sharedByAgent(4, { [PlanKey.NAME]: 'earlier', [PlanKey.ROBOTS]: [] });
+  const { root, page } = await openPage('', ({ api }) => { api.shared = earlier; }, { updates });
+  sources.at(-1).opened();
+  sources.at(-1).send(BuilderTopic.SHARED_PLAN, earlier);
+  await settled();
+
+  assert.notEqual(page.state.field(PlanKey.NAME), 'earlier');
+  assert.equal(agentNote(root).hidden, true);
+});
+
+test('with unsaved changes of the person, the page asks before it takes the agent\'s plan', async () => {
+  const { root, page, stream, api, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+  const mine = structuredClone(page.state.document);
+  const changed = { ...plan, [PlanKey.TASK]: 'Carry it further.' };
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, changed));
+  await settled();
+
+  assert.deepEqual(page.state.document, mine);
+  assert.equal(confirmation(root).hidden, false);
+  assert.match(confirmation(root).innerText, /An agent changed this plan, and your changes are not saved\./);
+  assert.equal(byAction(root, PlanAction.KEEP_PLAN)[0].textContent, AgentText.KEEP);
+  assert.equal(byAction(root, PlanAction.REPLACE_PLAN)[0].textContent, AgentText.TAKE);
+  byAction(root, PlanAction.REPLACE_PLAN)[0].click();
+  await settled();
+  assert.equal(page.state.field(PlanKey.TASK), 'Carry it further.');
+  assert.equal(confirmation(root).hidden, true);
+  // the person's own questions keep their own words
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.NEW)[0].click();
+  assert.equal(byAction(root, PlanAction.KEEP_PLAN)[0].textContent, 'Keep editing');
+  // the person's edit before and the one after taking the agent's plan
+  assert.equal(api.shares.length, 2);
+});
+
+test('keeping the person\'s plan shares it back, so the agent works on it next', async () => {
+  const { root, page, stream, api, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+  const sharedBefore = api.shares.length;
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, { ...plan, [PlanKey.TASK]: 'Carry it further.' }));
+  await settled();
+  assert.equal(api.shares.length, sharedBefore);
+
+  byAction(root, PlanAction.KEEP_PLAN)[0].click();
+  await settled();
+
+  assert.equal(page.state.steps().length, 4);
+  assert.equal(api.shares.length, sharedBefore + 1);
+  assert.deepEqual(api.shares.at(-1).plan, page.state.document);
+});
+
+test('the person\'s edits of the agent\'s plan are shared back, each once', async () => {
+  const { root, page, api } = await showingAgentPlan();
+
+  block(root, 'park_arms').click();
+  await settled();
+  page.render();
+
+  assert.equal(api.shares.length, 1);
+  assert.deepEqual(api.shares[0].plan, page.state.document);
+  assert.equal(api.shares[0].identifier, null);
+});
+
+test('a page that never showed an agent\'s plan shares nothing', async () => {
+  const { root, api } = await openStreamedPage();
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  await settled();
+
+  assert.equal(api.shares, undefined);
+});
+
+/**
+ * @returns {Object} The latest validation of a shared plan.
+ */
+const sharedValidation = (since, ended = {}) => ({ [SharedValidationKey.RUNNING]: Object.keys(ended).length === 0, [SharedValidationKey.SINCE]: since, ...ended });
+
+test('an agent\'s validation of the plan shown plays as if the person pressed Validate', async () => {
+  const { root, page, stream, scene, plan, api } = await showingAgentPlan();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6)));
+  await settled();
+  assert.equal(page.busy(), true);
+  assert.equal(validateButton(root).dataset.busy, 'true');
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(7, true, [1, 2]));
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2]);
+
+  const report = await api.validate(page.state.document);
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6, { [SharedValidationKey.REPORT]: report })));
+  await settled();
+  await settled();
+
+  assert.equal(page.busy(), false);
+  assert.deepEqual(page.validatedReport(), report);
+  assert.equal(flow(root).dataset.tone, 'success');
+  assert.equal(scene().previewEnded, true);
+});
+
+test('an agent\'s refused validation shows why, as the person\'s would', async () => {
+  const { root, page, stream, plan } = await showingAgentPlan();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6, { [SharedValidationKey.REFUSAL]: 'A plan runs.' })));
+  await settled();
+  await settled();
+
+  assert.equal(page.busy(), false);
+  assert.equal(page.validatedReport(), null);
+  assert.equal(flow(root).dataset.tone, 'error');
+  assert.match(flow(root).innerText, /A plan runs\./);
+});
+
+test('an agent\'s validation of another plan than the one shown is not followed', async () => {
+  const { root, page, stream, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6)));
+  await settled();
+
+  assert.equal(page.busy(), false);
+});
+
+test('an agent\'s simulation shows as a run, and the page\'s Stop stops it', async () => {
+  const { root, stream, api } = await showingAgentPlan();
+
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.PERFORM, [RunStatusKey.LOG]: 'building the world' };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.match(headline(root), /^Simulation: /);
+  const stop = byAction(root, PlanAction.STOP)[0];
+  assert.equal(stop.disabled, false);
+  stop.click();
+  await settled();
+
+  assert.equal(api.stopped, 1);
+  assert.deepEqual(api.runs, []);
+});
+
+test('without the update stream, the page asks for the shared plan with the run', async () => {
+  const opened = await pickAndPlace();
+  const { root, page, api, timer } = opened;
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  api.shared = sharedByAgent(1, agentPlanFrom(page));
+
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
+  await settled();
+
+  assert.equal(page.state.field(PlanKey.NAME), 'agent_kitting');
 });

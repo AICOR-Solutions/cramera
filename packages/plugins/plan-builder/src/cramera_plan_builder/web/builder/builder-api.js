@@ -2,7 +2,7 @@
  * The plan builder's routes as the builder page calls them.
  */
 
-import { DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutProposalKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanBuilderTopic, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
+import { SharedPlanAuthor, SharedPlanKey, DetectionRegionKey, EnvironmentAnnotationsParameter, ErrorKey, GoalEditorKey, GoalEditorPath, GoalEditorRoute, GoalGenerationKey, LayoutProposalKey, LayoutResetKey, PlanBuilderName, PlanBuilderRoute, PlanBuilderTopic, PlanRecordKey, ReachRequestKey, RegionKind, RunRequestKey, ScanRequestKey, UrdfEnvironmentKey, UrdfFolderParameter, ValidationRequestKey, ViewerRoute } from '../../../protocol.js';
 
 /**
  * The media type of JSON bodies, which also explain errors.
@@ -38,6 +38,7 @@ export const BuilderTopic = Object.freeze({
   POSTURE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.POSTURE}`,
   LAYOUTS: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LAYOUTS}`,
   VALIDATION_PREVIEW: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.VALIDATION_PREVIEW}`,
+  SHARED_PLAN: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.SHARED_PLAN}`,
   LIVE: `${PlanBuilderName.PLUGIN}/${PlanBuilderTopic.LIVE}`,
 });
 
@@ -293,6 +294,25 @@ export class PlanBuilderApi {
    */
   validationPreview() {
     return this.#client.get(this.url(PlanBuilderRoute.VALIDATE_PREVIEW));
+  }
+
+  /**
+   * @returns {Promise<Object>} The `SharedPlan`: the plan an agent works on, or the
+   *   person's edits of it, with its latest validation.
+   */
+  sharedPlan() {
+    return this.#client.get(this.url(PlanBuilderRoute.SHARED_PLAN));
+  }
+
+  /**
+   * Share the person's edits of the plan an agent works on, which the agent's next
+   * tool works on.
+   * @param {Object} plan A plan document.
+   * @param {string|null} identifier The identity it is saved under, or null.
+   * @returns {Promise<Object>} The `SharedPlan` under its new version.
+   */
+  sharePlan(plan, identifier) {
+    return this.#client.post(this.url(PlanBuilderRoute.SHARED_PLAN), { [SharedPlanKey.PLAN]: plan, [SharedPlanKey.IDENTIFIER]: identifier, [SharedPlanKey.AUTHOR]: SharedPlanAuthor.PERSON });
   }
 
   /**

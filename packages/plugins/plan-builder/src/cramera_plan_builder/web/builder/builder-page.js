@@ -57,6 +57,9 @@ import {
   GoalEditorKey,
   GoalEditorListKey,
   LiveRoute,
+  SharedPlanAuthor,
+  SharedPlanKey,
+  SharedValidationKey,
 } from '../../../protocol.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { liveTopic } from '../../../core/updates.js';
@@ -281,6 +284,24 @@ export const PageChange = Object.freeze({
  * What the page says once it cancelled a validation as the plan changed while it ran.
  */
 export const VALIDATION_CANCELLED = 'Validation cancelled: the plan changed.';
+
+/**
+ * What the page says while it shows the plan an agent works on, and when it asks.
+ */
+export const AgentText = Object.freeze({
+  EDITING: 'An agent is editing this plan. Its changes show here as it makes them, and it sees your edits.',
+  CHANGED_UNSAVED: 'An agent changed this plan, and your changes are not saved.',
+  CHANGED: 'An agent changed this plan.',
+  KEEP: 'Keep my plan',
+  TAKE: 'Take the agent\'s plan',
+  NOT_SHARED: 'The agent could not be shown your changes',
+  VALIDATION_ENDED: 'The agent\'s validation ended without a report.',
+});
+
+/**
+ * The buttons of the question before a plan with unsaved changes is replaced.
+ */
+const REPLACE_LABELS = Object.freeze({ keep: 'Keep editing', replace: 'Replace and lose the changes' });
 
 /**
  * What the page says once the plan builder no longer holds the validation the page
@@ -680,6 +701,52 @@ export class BuilderPage {
    * @type {function(): void|null}
    */
   #pendingReplace = null;
+
+  /**
+   * Called when the person keeps their plan instead of the replacement asked about, or
+   * null.
+   * @type {function(): void|null}
+   */
+  #pendingKept = null;
+
+  /**
+   * The version of the shared plan the page knows, which it shows when it is an
+   * agent's that came after the page opened.
+   * @type {number}
+   */
+  #sharedVersion = 0;
+
+  /**
+   * Whether the page shows the plan an agent works on, so the person's edits are
+   * shared back; from the first plan the agent shared after the page opened.
+   * @type {boolean}
+   */
+  #sharing = false;
+
+  /**
+   * The agent's plan the page took last, as JSON text: edits beyond it are the
+   * person's, which a new plan of the agent never replaces without asking.
+   * @type {string|null}
+   */
+  #agentPlan = null;
+
+  /**
+   * The plan and identity the page shared or took last, as `#sharedKey` gives them.
+   * @type {string|null}
+   */
+  #sharedSent = null;
+
+  /**
+   * The agent's validation the page followed last, by its `SharedValidationKey.SINCE`.
+   * @type {number|null}
+   */
+  #followedValidation = null;
+
+  /**
+   * Settles the agent's validation the page follows now, or null.
+   * @type {{since: number, resolve: function(Object): void, reject: function(Error): void}|null}
+   */
+  #agentAnswer = null;
 
   /**
    * The plan's changes Undo and Redo travel, cleared for another plan.
@@ -1113,6 +1180,8 @@ export class BuilderPage {
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#turnKey(event));
     }
+    // a plan an agent shared before the page opened is not shown: only its next change
+    this.#sharedVersion = (await this.#environment.api.sharedPlan?.().catch(() => null))?.[SharedPlanKey.VERSION] ?? 0;
     this.#listenToUpdates();
     this.#schedulePolls();
     // the run and the posture are known at once, not only after the first interval
@@ -1133,6 +1202,7 @@ export class BuilderPage {
     updates.on(BuilderTopic.POSTURE, () => this.#follow());
     updates.on(BuilderTopic.LAYOUTS, (layouts) => this.#takeLayouts(layouts));
     updates.on(BuilderTopic.VALIDATION_PREVIEW, (preview) => this.#takePreview(preview));
+    updates.on(BuilderTopic.SHARED_PLAN, (shared) => this.#takeShared(shared));
     updates.onState(() => this.#schedulePolls());
     updates.follow(this.#followedTopics());
     updates.start();
@@ -1145,7 +1215,7 @@ export class BuilderPage {
    */
   #followedTopics() {
     const world = this.#publishes(this.#run) && !this.#quietTwin() ? [...WORLD_PARTS, ...MOVING_PARTS].map((route) => liveTopic(BuilderTopic.LIVE, route)) : [];
-    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, BuilderTopic.VALIDATION_PREVIEW, ...world];
+    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, BuilderTopic.VALIDATION_PREVIEW, BuilderTopic.SHARED_PLAN, ...world];
   }
 
   /**
@@ -1245,6 +1315,8 @@ export class BuilderPage {
     const robot = state.activeRobot();
     if (robot) this.#environment.storage.setItem(ROBOT_MODEL_KEY, robot[PlannedRobotKey.MODEL]);
     this.#keepDraft();
+    this.#shareEdits();
+    parts.agentNote.hidden = !this.#sharing;
     parts.replaceConfirm.hidden = this.#pendingReplace === null;
     parts.describeGoal.hidden = this.#goalEditors.length === 0;
     parts.describeGoal.disabled = this.lockedByRun() !== null;
@@ -1729,12 +1801,27 @@ export class BuilderPage {
       replace();
       return;
     }
-    this.#parts.replaceText.textContent = `“${this.state.field(PlanKey.NAME)}” has unsaved changes.`;
+    this.#askReplace(`“${this.state.field(PlanKey.NAME)}” has unsaved changes.`, REPLACE_LABELS, replace);
+  }
+
+  /**
+   * Ask the person whether to replace the plan.
+   * @param {string} text The question.
+   * @param {{keep: string, replace: string}} labels The buttons' texts.
+   * @param {function(): void} replace Replaces the plan once the person confirms.
+   * @param {function(): void|null} kept Called once the person keeps the plan.
+   */
+  #askReplace(text, labels, replace, kept = null) {
+    const parts = this.#parts;
+    parts.replaceText.textContent = text;
+    parts.keepPlan.textContent = labels.keep;
+    parts.replacePlan.textContent = labels.replace;
+    if (this.#pendingReplace === null) this.#focusBeforeConfirm = this.#environment.document.activeElement ?? null;
     this.#pendingReplace = replace;
-    this.#focusBeforeConfirm = this.#environment.document.activeElement ?? null;
+    this.#pendingKept = kept;
     this.render();
     // the keyboard answers the question first, with the choice that loses nothing
-    this.#parts.keepPlan.focus();
+    parts.keepPlan.focus();
   }
 
   /**
@@ -1763,12 +1850,138 @@ export class BuilderPage {
    */
   #settleReplace(confirmed) {
     const replace = this.#pendingReplace;
+    const kept = this.#pendingKept;
     const focused = this.#focusBeforeConfirm;
     this.#pendingReplace = null;
+    this.#pendingKept = null;
     this.#focusBeforeConfirm = null;
     if (confirmed && replace) replace();
-    else this.render();
+    else {
+      if (replace) kept?.();
+      this.render();
+    }
     focused?.focus();
+  }
+
+  // %% the plan an agent works on
+
+  /**
+   * Show the plan an agent shared, and follow its validation, as the plan builder
+   * pushes or, while the update stream is not open, answers them. Only shown: nothing
+   * is validated, staged or run by the page.
+   * @param {Object|null} shared The `SharedPlan`, or null.
+   */
+  #takeShared(shared) {
+    if (!shared || !this.state) return;
+    const version = shared[SharedPlanKey.VERSION] ?? 0;
+    if (version !== this.#sharedVersion) {
+      this.#sharedVersion = version;
+      if (shared[SharedPlanKey.AUTHOR] === SharedPlanAuthor.AGENT && shared[SharedPlanKey.PLAN]) this.#offerAgentPlan(shared);
+    }
+    this.#followSharedValidation(shared);
+  }
+
+  /**
+   * Show an agent's plan at once, unless the person has unsaved edits of their own or
+   * a run holds the plan: then the person is asked first.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #offerAgentPlan(shared) {
+    const take = () => this.#takeAgentPlan(shared);
+    const edited = this.#unsaved() && JSON.stringify(this.state.document) !== this.#agentPlan;
+    if (!edited && this.#planLocked() === null) {
+      take();
+      return;
+    }
+    // the agent sees the plan the person keeps
+    const kept = () => {
+      this.#sharing = true;
+      this.#sharedSent = null;
+    };
+    this.#askReplace(edited ? AgentText.CHANGED_UNSAVED : AgentText.CHANGED, { keep: AgentText.KEEP, replace: AgentText.TAKE }, take, kept);
+  }
+
+  /**
+   * Show an agent's plan, as the person opening it would.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #takeAgentPlan(shared) {
+    this.#forgetRun();
+    this.#planIdentifier = shared[SharedPlanKey.IDENTIFIER] ?? null;
+    this.#adopt(new PlanState(this.state.catalog, structuredClone(shared[SharedPlanKey.PLAN])));
+    // a plan the agent has not saved is not saved here either
+    if (this.#planIdentifier === null) this.#baseline = null;
+    this.#agentPlan = JSON.stringify(this.state.document);
+    this.#sharedSent = this.#sharedKey();
+    this.#sharing = true;
+    this.render();
+  }
+
+  /**
+   * @returns {string} The plan and the identity it is saved under, as the page shares
+   *   them.
+   */
+  #sharedKey() {
+    return JSON.stringify([this.#planIdentifier, this.state.document]);
+  }
+
+  /**
+   * Share the person's edits of the agent's plan, so the agent's next tool works on
+   * them; nothing while the person is asked about a plan of the agent's.
+   */
+  #shareEdits() {
+    if (!this.#sharing || this.#pendingKept !== null) return;
+    const key = this.#sharedKey();
+    if (key === this.#sharedSent) return;
+    this.#sharedSent = key;
+    // User-facing (approved exception): a share that fails leaves the person's plan as
+    // it is and says the agent does not see it.
+    this.#environment.api.sharePlan(this.state.document, this.#planIdentifier).then(
+      (shared) => {
+        this.#sharedVersion = Math.max(this.#sharedVersion, shared[SharedPlanKey.VERSION] ?? 0);
+      },
+      (error) => this.report(`${AgentText.NOT_SHARED}: ${error.message}`, Tone.WARNING),
+    );
+  }
+
+  /**
+   * @param {Object} shared The `SharedPlan`.
+   * @returns {boolean} Whether the page shows that very plan, unasked.
+   */
+  #showsShared(shared) {
+    return this.#sharing && this.#pendingReplace === null && shared[SharedPlanKey.VERSION] === this.#sharedVersion && this.#sharedSent === this.#sharedKey();
+  }
+
+  /**
+   * Follow an agent's validation of the plan the page shows as if the person had
+   * pressed *Validate*: the 3D view plays it, the status area says it runs, and its
+   * findings are shown once it ended.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #followSharedValidation(shared) {
+    const validation = shared[SharedPlanKey.VALIDATION] ?? null;
+    const following = this.#agentAnswer;
+    if (following !== null && validation?.[SharedValidationKey.SINCE] !== following.since) {
+      // the plan changed under the validation: it is cancelled and noted nowhere
+      this.#agentAnswer = null;
+      following.reject(new Error(AgentText.VALIDATION_ENDED));
+    }
+    if (validation === null || !this.#showsShared(shared)) return;
+    const since = validation[SharedValidationKey.SINCE];
+    if (this.#agentAnswer === null) {
+      if (this.#followedValidation === since || this.busy()) return;
+      this.#followedValidation = since;
+      const answer = new Promise((resolve, reject) => {
+        this.#agentAnswer = { since, resolve, reject };
+      });
+      this.#validateWith(structuredClone(this.state.document), () => answer, since);
+    }
+    if (validation[SharedValidationKey.RUNNING]) return;
+    const { resolve, reject } = this.#agentAnswer;
+    this.#agentAnswer = null;
+    const report = validation[SharedValidationKey.REPORT];
+    if (report) resolve(report);
+    else reject(new Error(validation[SharedValidationKey.REFUSAL] ?? AgentText.VALIDATION_ENDED));
   }
 
   /**
@@ -2076,11 +2289,25 @@ export class BuilderPage {
   async validate() {
     if (this.busy()) return;
     const plan = structuredClone(this.state.document);
+    await this.#validateWith(plan, () => this.#environment.api.validate(plan));
+  }
+
+  /**
+   * Validate a plan, or follow its validation by an agent, showing it as it runs and
+   * its report once it ended.
+   * @param {Object} plan The plan validated.
+   * @param {function(): Promise<Object>} ask Asks for the validation, or waits for the
+   *   agent's; settles with its `ValidationReport`.
+   * @param {number|undefined} since The number of the validation before the agent's;
+   *   undefined for the page's own.
+   * @returns {Promise<void>} Settles once the report is shown or the validation refused.
+   */
+  async #validateWith(plan, ask, since = undefined) {
     const validating = { plan: JSON.stringify(plan), cancelled: false };
     this.#validating = validating;
     const send = async () => {
-      await this.#beginPreview(validating.plan);
-      return this.#environment.api.validate(plan).finally(() => {
+      await this.#beginPreview(validating.plan, since);
+      return ask().finally(() => {
         this.#validating = null;
       });
     };
@@ -2103,14 +2330,16 @@ export class BuilderPage {
    * goes, and each step comes as it is grounded, by the update stream or, while that is
    * not open, by asking every `PREVIEW_POLL_INTERVAL`.
    * @param {string} plan The plan validated, as JSON text.
+   * @param {number|undefined} since The number of the validation before an agent's
+   *   the page follows; undefined for the page's own.
    * @returns {Promise<void>} Settles once the page knows which validations came before.
    */
-  async #beginPreview(plan) {
+  async #beginPreview(plan, since = undefined) {
     if (!this.#scene) return;
     const stream = this.#environment.updates?.open;
     // a page that never heard of a validation learns the latest, so it plays no old one
     if (!stream && this.#previewFeed.known === null) await this.#pollPreview();
-    this.#previewFeed.begin();
+    this.#previewFeed.begin(since);
     this.#scene.startValidationPreview?.();
     this.#scene.showValidationTrail?.(this.#trailShown);
     this.#trail = { plan, steps: 0 };
@@ -2404,6 +2633,9 @@ export class BuilderPage {
       return;
     }
     this.#polled = true;
+    // the open stream pushes the shared plan; else it is asked with the run, and a
+    // failed read of it is only a missed look, asked again with the next poll
+    if (!this.#environment.updates?.open) this.#takeShared(await this.#environment.api.sharedPlan?.().catch(() => null));
     const validation = this.#validation;
     let answered = false;
     const run = await this.#read(BuilderTopic.RUN, () => this.#environment.api.runStatus()).then(
@@ -3452,14 +3684,17 @@ export class BuilderPage {
       plansRow.append(elements.label('developer mode', parts.developer));
     }
     parts.replaceText = elements.create('span');
-    parts.replacePlan = elements.button('Replace and lose the changes', PlanAction.REPLACE_PLAN, () => this.#settleReplace(true));
-    parts.keepPlan = elements.button('Keep editing', PlanAction.KEEP_PLAN, () => this.#settleReplace(false));
+    parts.replacePlan = elements.button(REPLACE_LABELS.replace, PlanAction.REPLACE_PLAN, () => this.#settleReplace(true));
+    parts.keepPlan = elements.button(REPLACE_LABELS.keep, PlanAction.KEEP_PLAN, () => this.#settleReplace(false));
     parts.replaceConfirm = elements.create('div', 'replace-confirm');
     parts.replaceConfirm.setAttribute('role', 'alert');
     parts.replaceConfirm.hidden = true;
     parts.replaceConfirm.append(parts.replaceText, parts.keepPlan, parts.replacePlan);
     elements.listen(parts.replaceConfirm, DomEvent.KEY_DOWN, (event) => this.#confirmKey(event));
-    bar.append(elements.create('strong', 'builder-title', 'Plan builder'), elements.label('name', parts.name), elements.label('task', parts.task), plansRow, parts.replaceConfirm);
+    parts.agentNote = elements.create('p', 'agent-note', AgentText.EDITING);
+    parts.agentNote.setAttribute('role', 'status');
+    parts.agentNote.hidden = true;
+    bar.append(elements.create('strong', 'builder-title', 'Plan builder'), elements.label('name', parts.name), elements.label('task', parts.task), plansRow, parts.agentNote, parts.replaceConfirm);
 
     parts.robots = new RobotsView(document, this);
     parts.steps = new StepsView(document, this);

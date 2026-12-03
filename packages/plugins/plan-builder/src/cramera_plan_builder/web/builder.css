@@ -392,6 +392,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .skip-link:focus { transform: none; outline: 2px solid var(--accent); }
 .replace-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; padding: 6px 8px; border: 1px solid var(--warning); border-radius: 8px; color: var(--text); background: var(--surface-sunken); font-size: 12px; }
 .replace-confirm[hidden] { display: none; }
+.agent-note { flex-basis: 100%; margin: 0; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 8px; color: var(--text); background: var(--surface-sunken); font-size: 12px; }
+.agent-note[hidden] { display: none; }
 
 /* What the robot's perception saw, under a step's validation and after a scan. */
 .seen-image { margin: 6px 0 0; }
