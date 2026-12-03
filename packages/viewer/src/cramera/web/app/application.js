@@ -455,7 +455,11 @@ export class Application {
     new PaneSplit(elements.split, elements.divider, COLUMNS, storage);
     new PaneSplit(elements.column, elements.rowDivider, ROWS, storage);
     this.#panels.onShow((panel) => this.#header.markCurrent(panel && !this.#panels.tabbed(panel) ? panel : SCENE_PAGE));
-    elements.popOut.addEventListener('click', () => window.open(sceneAlone(this.#location.href).href, '_blank', 'popup'));
+    elements.popOut.addEventListener('click', () => {
+      // the popped-out window starts with a copy of this tab's memory
+      this.rememberView();
+      window.open(sceneAlone(this.#location.href).href, '_blank', 'popup');
+    });
     this.#details = new DetailsPanel(elements.document);
     this.#sceneGraph = new SceneGraphPanel(elements.document, this.bus, (path) => ontologyAddress(api.url(ONTOLOGY_ROUTE), path));
     this.#perception = new PerceptionPanel(elements.document, this.bus);
@@ -862,8 +866,8 @@ export class Application {
 
   /**
    * Remember the shown scene with its camera and selection for this tab, as the page is
-   * left, so the scene page opened again continues where it was; a live run is not
-   * remembered.
+   * left or popped out, so the scene page opened again continues where it was; a live
+   * run is not remembered.
    */
   rememberView() {
     if (!this.#scene || this.#live) return;
