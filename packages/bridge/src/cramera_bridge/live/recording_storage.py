@@ -57,12 +57,23 @@ class RecordingStorage:
     Where cramera keeps its scenes.
     """
 
+    recording_scenes: Optional[Path] = None
+    """
+    The scenes directory the ``__recording__`` bundle is written into, or None for the
+    local one.
+    """
+
     @property
     def bundle(self) -> Path:
         """
         The ``__recording__`` bundle directory.
         """
-        return self.locations.local_scenes / ReservedSceneName.RECORDING
+        scenes = (
+            self.locations.local_scenes
+            if self.recording_scenes is None
+            else self.recording_scenes
+        )
+        return scenes / ReservedSceneName.RECORDING
 
     def discard(self) -> None:
         """
@@ -92,6 +103,26 @@ class RecordingStorage:
         shared = self.locations.shared_scenes
         return [self.locations.local_scenes] + ([] if shared is None else [shared])
 
+    def require_name_free(
+        self, name: str, destination: SceneDestination, adds_a_run: bool
+    ) -> None:
+        """
+        :param name: A valid bundle name.
+        :param destination: Where the bundle is to be saved.
+        :param adds_a_run: Whether the run joins the runs of a bundle the destination
+            holds under the name.
+        :raises SharedScenesUnavailable: For an unconfigured shared directory.
+        :raises SceneNameTaken: When a scenes directory holds the name already, other
+            than the destination for a run that adds a run.
+        """
+        target_directory = self.destination(destination)
+        if any(
+            (directory / name).exists()
+            and not (adds_a_run and directory == target_directory)
+            for directory in self.directories()
+        ):
+            raise SceneNameTaken(name)
+
     def save(self, request: RecordingSaveRequest) -> StoredRun:
         """
         Save the bundle under a name, trimmed to the requested frames, and keep the run
@@ -118,12 +149,7 @@ class RecordingStorage:
         )
         if trajectory is None:
             raise NoRecording(RecordingState.FINALIZED)
-        if any(
-            (directory / name).exists()
-            and not (request.adds_a_run and directory == target_directory)
-            for directory in self.directories()
-        ):
-            raise SceneNameTaken(name)
+        self.require_name_free(name, request.destination, request.adds_a_run)
         frame_range = FrameRange(
             first=0 if request.first_frame is None else request.first_frame,
             last=(

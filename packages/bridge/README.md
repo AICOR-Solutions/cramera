@@ -3,7 +3,8 @@
 Publishes a running CRAM world to the cramera viewer, records runs into scene bundles
 with the class of each entity and the world's semantic annotations
 (`cramera-record-classes` names them in bundles recorded before) and the events segmind
-detected (`cramera_bridge.detections`), onboards demos, turns bundles back into CRAM worlds, answers questions in the entity
+detected (`cramera_bridge.detections`), onboards demos, replays runs a project stored in a
+database of its own (`cramera-replay-run`), turns bundles back into CRAM worlds, answers questions in the entity
 query language about live worlds and recorded scenes (`cramera_bridge.questions`, with
 `cramera-record-answers`) and performs the plans composed in the plan builder
 (`cramera_bridge.plans`). It is the only package that imports the CRAM
@@ -22,6 +23,78 @@ unchanged inside a `CoraplexBackendRegistration`, which adds the visualization t
 plan executor the demo creates for its world. `cramera_bridge.performing` holds the
 `TaskContext` a robot task's plans are built with and `PlanPerformance`, which performs
 each in a statechart of its own.
+
+## Replaying runs a project stored
+
+`cramera-replay-run` (`cramera_bridge.stored_runs`) replays a run that a project stored
+in a database of its own into a scene bundle. The project keeps the world's description
+and the run's states apart: a run names degrees of freedom and their positions over
+time, and the project's own code builds the world again, for example by composing the
+same RoboCasa kitchen from its layout, style and seed.
+
+cramera reads the runs through a source the project registers under the entry-point
+group `cramera.stored_runs`. The entry point names a callable that takes no argument and
+returns the source, such as its class. The source imports nothing of cramera; it only
+has the shape the protocols of `cramera_bridge.stored_runs.sources` describe:
+
+- `stored_runs(uri)` returns every run the database holds, each with an `identifier`
+  and optionally a `task`, `robot` and `environment` for the scene picker.
+- `replayable_run(uri, identifier)` returns the run with the `world` it is replayed in,
+  the `robot` that performed it (or `None`) and its `states`: the
+  `degree_of_freedom_names` and the `moments`, each with a `simulation_time` in seconds
+  and the `positions` in the order the run names the degrees of freedom.
+
+CRAM's `StoredTaskRun` already has the shape of `states`, so a source for the RoboCasa
+experiments, replacing `replay_run.py`, could read:
+
+```python
+@dataclass(frozen=True)
+class TaskRunEntry:
+    identifier: str
+    task: str
+    robot: str
+    environment: str
+
+
+@dataclass(frozen=True)
+class ReplayableTaskRun:
+    world: World
+    robot: AbstractRobot
+    states: StoredTaskRun
+
+
+class StoredTaskRuns:
+    def stored_runs(self, uri):
+        with TaskRunDatabase.connect(uri).session as session:
+            return [
+                TaskRunEntry(
+                    str(run.database_id), run.task, str(run.robot), str(run.layout)
+                )
+                for run in session.scalars(select(StoredTaskRunDAO))
+            ]
+
+    def replayable_run(self, uri, identifier):
+        with TaskRunDatabase.connect(uri).session as session:
+            run = session.get(StoredTaskRunDAO, int(identifier)).from_dao()
+        episode = TaskModule.tasks_by_name[run.task](
+            layout=run.layout, style=run.style, seed=run.seed, robot=run.robot
+        ).compose()
+        return ReplayableTaskRun(episode.world, episode.robot, run)
+```
+
+```toml
+[project.entry-points."cramera.stored_runs"]
+robocasa = "experiments.robocasa_atomic_tasks.cramera_runs:StoredTaskRuns"
+```
+
+The replay (`StoredRunReplay`) matches the degrees of freedom by name and refuses a run
+naming one the world lacks or holds several of. It samples the moments at an even frame
+rate, each frame showing the latest moment at or before its time (so a `TimeSpan` that
+starts between two moments starts with the earlier one), takes the snapshot a live
+recording takes and stamps it with the simulated time that passed. The frames are
+written as a recording into a temporary scenes directory, so a live publisher's unsaved
+recording stays as it is, and saved under the run's name with the run kept in the
+bundle's plan database.
 
 ## Publishing how plans are resolved and the queries a process asks
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing_extensions import List
 
 from cramera.exceptions import ViewerError
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH
 
 # %% base
 
@@ -76,7 +77,8 @@ class InvalidRootName(SceneBuilderError):
     def message(self) -> str:
         return (
             f"{str(self.directory)!r} cannot be a resource root: its name must be 1 to "
-            f"64 letters, digits, '_' or '-', and differ from every other root."
+            f"{MAXIMUM_SCENE_NAME_LENGTH} letters, digits, '_' or '-', and differ from "
+            f"every other root."
         )
 
 
