@@ -348,6 +348,11 @@ class ValidationRequestKey(StrEnum):
     The plan to validate.
     """
 
+    SHARED = "shared"
+    """
+    Whether the pages showing the shared plan follow the validation.
+    """
+
 
 @dataclass(kw_only=True)
 class ValidationRequest(JsonDocument):
@@ -358,6 +363,13 @@ class ValidationRequest(JsonDocument):
     plan: PlanDocument = document_field(ValidationRequestKey.PLAN)
     """
     The plan, whose selected robot's steps are validated.
+    """
+
+    shared: bool = document_field(ValidationRequestKey.SHARED, default=False)
+    """
+    Whether every page showing the shared plan follows the validation as if it had
+    asked, as for an agent's validation of the plan it shared; a page's own validation
+    is followed by that page alone.
     """
 
 

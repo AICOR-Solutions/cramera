@@ -231,7 +231,8 @@ class PlanBuilderSession:
         self.simulation_only().require_simulation()
         plan = self.plan()
         answer = self.post(
-            PlanBuilderRoute.VALIDATE, ValidationRequest(plan=plan).to_json()
+            PlanBuilderRoute.VALIDATE,
+            ValidationRequest(plan=plan, shared=True).to_json(),
         )
         if answer.refused:
             return ValidationOutcome.from_refusal(answer.refusal().reason)

@@ -972,7 +972,9 @@ class PlanBuilderRoutes:
         """
         Validate a plan the plan builder checked: a step naming a skill the robot
         profile does not offer fails it, else every step is tried in a copy of the twin.
-        The plan may run where a run needs a validated plan once it passed.
+        The plan may run where a run needs a validated plan once it passed. A
+        validation the request shares, as an agent's, is noted on the shared plan for
+        the pages following it.
 
         :param request: A request whose body is a :class:`ValidationRequest`.
         :return: The :class:`ValidationReport`, without the grounding it passes on,
@@ -986,10 +988,11 @@ class PlanBuilderRoutes:
             the gate stays as it was.
         """
         self.warm_ups.release()
-        plan = ValidationRequest.from_json(self.body(request)).plan
-        # a validation of the shared plan is followed by every page showing it
+        asked = ValidationRequest.from_json(self.body(request))
+        plan = asked.plan
         since = self.validations.previews.validation
-        self.shared_plans.validation_started(plan, since)
+        if asked.shared:
+            self.shared_plans.validation_started(plan, since)
         ended = SharedValidation(since=since, refusal="The validation stopped.")
         # User-facing (approved exception): the pages following a validation of the
         # shared plan say why it ended without a report; the refusal is raised on.

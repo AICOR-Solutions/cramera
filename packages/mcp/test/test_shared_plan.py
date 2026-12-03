@@ -100,6 +100,7 @@ def test_the_person_s_edits_are_validated_when_the_agent_validates_next(
     assert validated["changedInPage"] == PAGE_CHANGE_NOTE
     [request] = stand_in.posted(PlanBuilderRoute.VALIDATE)
     assert request["plan"]["task"] == "Fill the tote twice."
+    assert request["shared"] is True
 
 
 def test_a_plan_the_agent_shared_itself_is_not_taken_as_the_person_s(

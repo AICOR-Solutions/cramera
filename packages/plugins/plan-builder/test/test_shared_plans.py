@@ -19,6 +19,7 @@ from cramera_protocol.validation import (
     SharedPlanAuthor,
     SharedValidation,
     ValidationReport,
+    ValidationRequest,
 )
 
 from .conftest import send
@@ -50,6 +51,19 @@ def share(answer, plan, author=SharedPlanAuthor.AGENT, identifier=None) -> Share
     )
     assert answered.status == HTTPStatus.OK, answered.body
     return SharedPlan.from_json(json.loads(answered.body))
+
+
+def validate_shared(answer, plan):
+    """
+    :return: The answer to a validation of the plan the pages follow, as an agent's.
+    """
+    request = ValidationRequest(plan=plan, shared=True)
+    return send(
+        answer,
+        HttpMethod.POST,
+        PlanBuilderRoute.VALIDATE,
+        json.dumps(request.to_json()).encode(),
+    )
 
 
 def shared(answer) -> SharedPlan:
@@ -96,18 +110,28 @@ def test_a_validation_of_the_shared_plan_is_noted_with_its_report(sharing, plan)
     plugin, answer = sharing
     share(answer, plan)
 
-    report = validate(answer, plan)
+    answered = validate_shared(answer, plan)
 
+    report = ValidationReport.from_json(json.loads(answered.body))
     validation = shared(answer).validation
     assert validation == SharedValidation(running=False, since=0, report=report)
     assert validation.report.grounding is None
+
+
+def test_a_page_s_own_validation_of_the_shared_plan_is_not_noted(sharing, plan):
+    plugin, answer = sharing
+    share(answer, plan)
+
+    validate(answer, plan)
+
+    assert shared(answer).validation is None
 
 
 def test_a_validation_of_another_plan_is_not_noted(sharing, plan):
     plugin, answer = sharing
     share(answer, plan)
 
-    validate(answer, replace(plan, task="another task"))
+    validate_shared(answer, replace(plan, task="another task"))
 
     assert shared(answer).validation is None
 
@@ -117,12 +141,7 @@ def test_a_refused_validation_of_the_shared_plan_is_noted_with_why(sharing, plan
     robotless = replace(plan, robots=[])
     share(answer, robotless)
 
-    refused = send(
-        answer,
-        HttpMethod.POST,
-        PlanBuilderRoute.VALIDATE,
-        json.dumps({"plan": robotless.to_json()}).encode(),
-    )
+    refused = validate_shared(answer, robotless)
 
     validation = shared(answer).validation
     assert refused.status >= HTTPStatus.BAD_REQUEST
@@ -133,7 +152,7 @@ def test_a_refused_validation_of_the_shared_plan_is_noted_with_why(sharing, plan
 def test_a_new_share_drops_the_validation_of_the_plan_before(sharing, plan):
     plugin, answer = sharing
     share(answer, plan)
-    validate(answer, plan)
+    validate_shared(answer, plan)
 
     assert share(answer, plan).validation is None
 
