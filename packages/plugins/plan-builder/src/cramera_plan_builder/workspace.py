@@ -195,6 +195,7 @@ class CramWorkspace(ABC):
         """
         :return: The directory holding the object meshes.
         :raises CramUnavailable: Without the workspace.
+        :raises ViewerError: When the workspace's object meshes are not installed.
         """
 
     @abstractmethod
@@ -237,6 +238,8 @@ class CramWorkspace(ABC):
             description, mesh or texture.
         :return: The file.
         :raises CramUnavailable: Without the workspace.
+        :raises ViewerError: For a mesh of the object directory, when the workspace's
+            object meshes are not installed.
         :raises PathOutsideDirectory: For a path leaving the directory or the library.
         :raises FileNotInDirectory: For a missing file or one that is no mesh, material
             library, texture or description.

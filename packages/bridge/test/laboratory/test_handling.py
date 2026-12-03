@@ -4,74 +4,34 @@ What the laboratory's robot demos share in observing a run.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
-from typing_extensions import List
+import pytest
 
 from cramera_bridge.laboratory.handling import smallest_collision_distance
 
+from ..dataset.worlds import BOX_SIZE, OBSTACLE_PLACES, CollidingBoxes
 
-@dataclass
-class Contact:
+NEAREST_GAP = OBSTACLE_PLACES["near"][0] - BOX_SIZE
+"""
+The gap between the arm and the nearest obstacle of :class:`CollidingBoxes`, in metres.
+"""
+
+
+@pytest.fixture
+def boxes() -> CollidingBoxes:
     """
-    A checked collision pair's distance, as CRAM's collision manager reports it.
+    :return: An arm among obstacles whose collisions are not avoided yet.
     """
-
-    distance: float
-
-
-@dataclass
-class Collisions:
-    """
-    The checked collision pairs, as CRAM's collision manager reports them.
-    """
-
-    contacts: List[Contact]
+    return CollidingBoxes.build()
 
 
-@dataclass
-class CollisionManager:
-    """
-    A stand-in for a world's collision manager that has built its collision matrix.
-    """
-
-    distances: List[float]
-    collision_matrix: object = field(default_factory=object)
-
-    def compute_collisions(self) -> Collisions:
-        return Collisions([Contact(distance) for distance in self.distances])
+def test_no_collision_matrix_leaves_the_smallest_collision_distance_as_it_was(boxes):
+    assert not hasattr(boxes.world.collision_manager, "collision_matrix")
+    assert smallest_collision_distance(boxes.world, None) is None
+    assert smallest_collision_distance(boxes.world, 0.5) == 0.5
 
 
-@dataclass
-class CollisionManagerWithoutMatrix:
-    """
-    A stand-in for a world's collision manager before it built its collision matrix.
-    """
-
-    def compute_collisions(self) -> Collisions:
-        raise AssertionError("no collision matrix to check")
-
-
-@dataclass
-class World:
-    """
-    A stand-in for a world, holding its collision manager.
-    """
-
-    collision_manager: object
-
-
-def test_the_smallest_collision_distance_keeps_the_smallest_of_every_check():
-    assert (
-        smallest_collision_distance(World(CollisionManager([0.2, 0.05])), None) == 0.05
-    )
-    assert smallest_collision_distance(World(CollisionManager([0.2])), 0.1) == 0.1
-    assert smallest_collision_distance(World(CollisionManager([-0.01])), 0.1) == -0.01
-
-
-def test_no_checked_pair_leaves_the_smallest_collision_distance_as_it_was():
-    assert smallest_collision_distance(World(CollisionManager([])), None) is None
-    assert smallest_collision_distance(World(CollisionManager([])), 0.1) == 0.1
-    assert (
-        smallest_collision_distance(World(CollisionManagerWithoutMatrix()), 0.1) == 0.1
-    )
+def test_the_smallest_collision_distance_keeps_the_smallest_of_every_check(boxes):
+    boxes.avoid_collisions()
+    assert smallest_collision_distance(boxes.world, None) == pytest.approx(NEAREST_GAP)
+    assert smallest_collision_distance(boxes.world, 0.5) == pytest.approx(NEAREST_GAP)
+    assert smallest_collision_distance(boxes.world, -0.01) == -0.01
