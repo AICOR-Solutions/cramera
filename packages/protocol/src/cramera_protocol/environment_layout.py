@@ -183,8 +183,7 @@ class Support(JsonDocument):
         :return: Whether the object stands on the top.
         """
         return (
-            self.area.min_x <= pose.x <= self.area.max_x
-            and self.area.min_y <= pose.y <= self.area.max_y
+            self.area.contains(x=pose.x, y=pose.y)
             and self.top - below_top <= pose.z <= self.top + above_top
         )
 

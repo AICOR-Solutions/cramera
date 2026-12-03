@@ -741,20 +741,18 @@ class RobotProfile(JsonDocument):
         :param identifier: A skill's identifier.
         :return: The profile's skill of that identifier, or None when it has none.
         """
-        for skill in self.skills:
-            if skill.identifier == identifier:
-                return skill
-        return None
+        return next(
+            (skill for skill in self.skills if skill.identifier == identifier), None
+        )
 
     def zone_named(self, identifier: str) -> Optional[Zone]:
         """
         :param identifier: A zone's identifier.
         :return: The profile's zone of that identifier, or None when it has none.
         """
-        for zone in self.zones:
-            if zone.identifier == identifier:
-                return zone
-        return None
+        return next(
+            (zone for zone in self.zones if zone.identifier == identifier), None
+        )
 
     def executor_for(
         self, mode: str, default: Optional[ExecutorKind]

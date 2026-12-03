@@ -19,6 +19,7 @@ from pathlib import Path
 
 from typing_extensions import Any, Dict, List, Mapping, Optional, Self
 
+from cramera_protocol.document import JsonDocument, document_field, extension_field
 from cramera_protocol.version import UNVERSIONED, ProtocolVersion
 
 # %% names
@@ -199,48 +200,31 @@ The collection format version this package reads and writes.
 # %% collections
 
 
-@dataclass(frozen=True)
-class CollectionFrame:
+@dataclass(kw_only=True)
+class CollectionFrame(JsonDocument):
     """
     A frame a model's description names for a purpose.
     """
 
-    name: str
+    name: str = document_field(FrameKey.NAME)
     """
     The frame's link in the model's description.
     """
 
-    purpose: str
-    """
-    What the frame is for, one of :class:`FramePurpose` or another word kept as written.
-    """
-
-    link: Optional[str] = None
+    link: Optional[str] = document_field(FrameKey.LINK, default=None)
     """
     The link the frame is fixed to, or None where the entry does not say.
     """
 
-    @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> Self:
-        """
-        :param data: A frame of a collection entry.
-        :return: The frame.
-        """
-        return cls(
-            name=data[FrameKey.NAME],
-            purpose=data[FrameKey.PURPOSE],
-            link=data.get(FrameKey.LINK),
-        )
+    purpose: str = document_field(FrameKey.PURPOSE)
+    """
+    What the frame is for, one of :class:`FramePurpose` or another word kept as written.
+    """
 
-    def to_json(self) -> Dict[str, Any]:
-        """
-        :return: The frame as a collection entry holds it.
-        """
-        data = {FrameKey.NAME.value: self.name}
-        if self.link is not None:
-            data[FrameKey.LINK.value] = self.link
-        data[FrameKey.PURPOSE.value] = self.purpose
-        return data
+    unknown: Dict[str, Any] = extension_field()
+    """
+    The keys this reader does not know, kept as written.
+    """
 
 
 @dataclass(frozen=True)
@@ -363,49 +347,26 @@ class CollectionEntry:
         return {**data, **self.unknown}
 
 
-@dataclass(frozen=True)
-class CollectionCategory:
+@dataclass(kw_only=True)
+class CollectionCategory(JsonDocument):
     """
     One category of a collection.
     """
 
-    key: str
+    key: str = document_field(CategoryKey.KEY)
     """
     The key its models name.
     """
 
-    title: str
+    title: str = document_field(CategoryKey.TITLE)
     """
     Its name for people.
     """
 
-    unknown: Dict[str, Any] = field(default_factory=dict)
+    unknown: Dict[str, Any] = extension_field()
     """
     The keys this reader does not know, kept as written.
     """
-
-    @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> Self:
-        """
-        :param data: A category of a collection file.
-        :return: The category.
-        """
-        known = {key.value for key in CategoryKey}
-        return cls(
-            key=data[CategoryKey.KEY],
-            title=data[CategoryKey.TITLE],
-            unknown={key: value for key, value in data.items() if key not in known},
-        )
-
-    def to_json(self) -> Dict[str, Any]:
-        """
-        :return: The category as a collection file holds it.
-        """
-        return {
-            CategoryKey.KEY.value: self.key,
-            CategoryKey.TITLE.value: self.title,
-            **self.unknown,
-        }
 
 
 @dataclass(frozen=True)
