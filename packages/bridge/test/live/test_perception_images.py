@@ -207,6 +207,17 @@ class RobotBeforeABox:
         """
         return self.robot.world.get_body_by_name("head_mount_link")
 
+    @property
+    def front_face_ahead(self) -> float:
+        """
+        How far ahead of the kinect, along the world's x axis, the face of the box
+        turned towards it lies.
+        """
+        (shape,) = self.box.collision.shapes
+        box_x = self.box.global_transform.to_np()[0, 3]
+        kinect_x = self.kinect.root.global_transform.to_np()[0, 3]
+        return box_x - shape.scale.x / 2 - kinect_x
+
 
 @dataclass
 class FixedCamera(PerceptionCamera):
@@ -298,8 +309,9 @@ def test_a_robot_sees_past_its_own_camera_housing(robot_before_a_box):
     assert robot_before_a_box.head_mount.index not in bodies
     rows, columns = np.nonzero(bodies == robot_before_a_box.box.index)
     assert columns.min() < CAMERA_RESOLUTION.width / 2 < columns.max()
-    front_face = 1.8 - kinect.root.global_transform.to_np()[0, 3]
-    assert depth[rows, columns].min() == pytest.approx(front_face, abs=0.05)
+    assert depth[rows, columns].min() == pytest.approx(
+        robot_before_a_box.front_face_ahead, abs=0.05
+    )
 
 
 def test_a_camera_that_names_its_usable_range_is_traced_from_its_nearest_distance(
