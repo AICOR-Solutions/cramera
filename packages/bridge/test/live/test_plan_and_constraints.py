@@ -18,7 +18,15 @@ from cramera_bridge.exceptions import (
 from coraplex.robot_plans.actions.composite.transporting import MoveAndPickUpAction
 from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
-from cramera_bridge.live.plan import DesignatorSummary, PLAN_NODE_PREFIX, PlanNodeStatus
+from coraplex.robot_plans.actions.core.placing import PlaceAction
+from cramera_bridge.live.plan import (
+    DesignatorSummary,
+    PLAN_NODE_PREFIX,
+    POSE_SET_ON_START,
+    PlanNodeStatus,
+)
+from cramera_bridge.performing import TaskContext
+from cramera_bridge.plans.world import PlannedGraspable
 from cramera_protocol.live import LiveRoute
 from cramera_protocol.live_messages import (
     ConstraintActivation,
@@ -33,13 +41,17 @@ from coraplex.robot_plans.actions.core.robot_body import ParkArmsAction
 from cramph.data_types import LifeCycleValue, ObservationStateValue
 from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPose
 from krrood.entity_query_language.factories import a, variable
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
+from semantic_digital_twin.world_description.world_entity import Body
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from krrood_spatial_math.spatial_types import Pose3Dimensional
 from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from cramera.http.messages import HttpMethod
 
-from ..dataset.live_worlds import HeightChart
+from ..dataset.live_worlds import HeightChart, SmallPlan
+from ..dataset.worlds import RobotWorld
 from .conftest import dataset_body, live_request
 
 # %% plan
@@ -131,6 +143,29 @@ def test_a_motion_renders_the_fields_its_class_adds(publisher, kitchen):
         f"root {kitchen.root.name}, tip {kitchen.milk.id}"
     )
     assert parameters["goal_pose"] == "1.000, 0.000, 0.900"
+
+
+def test_a_goal_set_only_when_its_node_starts_is_named_so():
+    robot_world = RobotWorld.build()
+    world = robot_world.world
+    cup = Body(name=PrefixedName("cup"))
+    with world.modify_world():
+        world.add_connection(
+            Connection6DoF.create_with_dofs(world=world, parent=world.root, child=cup)
+        )
+        world.add_semantic_annotation(PlannedGraspable(root=cup))
+    place = PlaceAction(
+        graspable=PlannedGraspable.of(cup),
+        arm=robot_world.robot.left_arm,
+        goal_pose=Pose3Dimensional.from_xyz_rpy(
+            0.6, 0.2, 0.8, reference_frame=world.root
+        ),
+    )
+    # the place measures how the cup is held when it starts, and only then sets the
+    # pose it carries the cup to
+    carry = SmallPlan.prepare(place, TaskContext(world, robot_world.robot)).motion
+    assert isinstance(carry, CartesianPose)
+    assert DesignatorSummary(carry).parameters(set())["goal_pose"] == POSE_SET_ON_START
 
 
 def test_a_node_is_found_by_its_identity(publisher, small_plan):
