@@ -470,6 +470,12 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A body of textured mesh parts keeps each part's texture.** Mesh files that carry
+  their own texture were combined into one OBJ, which holds a single image, so every
+  part's texture was packed into it and its texture coordinates rescaled: a texture
+  repeating across a face came out squeezed, as on the photo-textured CICICA floor.
+  Such a body is now written as a binary glTF with one part per shape, each keeping
+  its texture and coordinates. (#136)
 - **The GARMI demo sets the bowl and the spoon down on the table.** Its targets were
   relative to the apartment and 0.8 high, so GARMI let go of the bowl 1.4 cm and of the
   spoon 4 cm above the table top. They had been moved 4 cm from CRAM's to follow the
