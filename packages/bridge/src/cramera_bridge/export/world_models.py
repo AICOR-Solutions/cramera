@@ -13,7 +13,12 @@ import numpy
 from typing_extensions import Dict, List, Optional, Sequence
 
 from cramera_bridge.exceptions import MissingMeshFile
-from cramera_bridge.export.assets import BundledAssets, MaterialLibrary, MeshFormat
+from cramera_bridge.export.assets import (
+    BundledAssets,
+    FileWork,
+    MaterialLibrary,
+    MeshFormat,
+)
 from cramera_bridge.export.textures import SurfaceFile, TexturedSurface
 from cramera_bridge.export.urdf import ModelReport, UrdfDocument
 from cramera_bridge.export.world_annotations import WorldAnnotations
@@ -71,7 +76,8 @@ class WorldModelsBundle:
 
     missing_assets: List[str] = field(default_factory=list)
     """
-    The mesh files no model could copy, sorted.
+    The mesh files no model could copy, sorted; complete once the bundle's file work is
+    done.
     """
 
     classes: SceneClasses = field(default_factory=SceneClasses)
@@ -85,6 +91,14 @@ class WorldModelsBundle:
     The world's semantic annotations other than its robots and their parts, each naming
     the written bodies and free objects it gives a meaning to.
     """
+
+    def collect_missing(self, reports: Sequence[ModelReport]) -> None:
+        """
+        :param reports: What each model's document wrote, once its files are copied.
+        """
+        self.missing_assets = sorted(
+            {missing for report in reports for missing in report.missing}
+        )
 
 
 @dataclass(frozen=True)
@@ -111,6 +125,11 @@ class WorldModels:
     The folder below ``meshes`` the models' meshes go to.
     """
 
+    work: FileWork = field(default_factory=FileWork)
+    """
+    Writes the models' files, at once unless the writer sets its file work aside.
+    """
+
     def write(
         self, objects: Sequence[Body], selected_robot: Optional[AbstractRobot]
     ) -> WorldModelsBundle:
@@ -123,7 +142,7 @@ class WorldModels:
         :return: The models, the selected robot, and the classes and annotations of what
             they show.
         """
-        self.output_directory.mkdir(parents=True, exist_ok=True)
+        self.work.do(lambda: self.output_directory.mkdir(parents=True, exist_ok=True))
         roster = RobotRoster(self.world)
         excluded = {body.id for body in objects}
         robot_bodies: Dict[str, List[Body]] = {}
@@ -145,10 +164,11 @@ class WorldModels:
             for body in self.world.bodies_topologically_sorted
             if body.id not in claimed
         ]
+        reports: List[ModelReport] = []
         if environment:
             report = self.document().write(environment, ENVIRONMENT_MODEL_NAME)
             bundle.models.append(self.description(report, robot=False))
-            bundle.missing_assets.extend(report.missing)
+            reports.append(report)
             self.add_classes(bundle.classes, report)
             body_names.update(report.body_links)
         for robot in roster.robots():
@@ -162,11 +182,11 @@ class WorldModels:
             model.identifier = roster.identifier(robot)
             model.pose = NumericPose.of_entity(self.world, robot.root).published()
             bundle.models.append(model)
-            bundle.missing_assets.extend(report.missing)
+            reports.append(report)
             self.add_classes(bundle.classes, report)
             body_names.update(report.body_links)
             bundle.classes.models[model.name] = class_path(type(robot))
-        bundle.missing_assets = sorted(set(bundle.missing_assets))
+        self.work.do(lambda: bundle.collect_missing(reports))
         for body in objects:
             bundle.classes.bodies[str(body.name)] = class_path(type(body))
         bundle.annotations = WorldAnnotations(self.world).descriptions(body_names)
@@ -193,7 +213,7 @@ class WorldModels:
         """
         return UrdfDocument(
             world=self.world,
-            assets=BundledAssets(bundle_root=self.output_directory),
+            assets=BundledAssets(bundle_root=self.output_directory, work=self.work),
             mesh_directory=self.mesh_directory,
         )
 
@@ -243,6 +263,12 @@ class ObjectFiles:
     output_directory: Path
     """
     The bundle directory.
+    """
+
+    work: FileWork = field(default_factory=FileWork)
+    """
+    Writes the objects' files, at once unless the writer sets its file work aside; a
+    description names its mesh and material library once they are written.
     """
 
     def describe(self, body: Body, key: str, spawn: Pose) -> ObjectDescription:
@@ -323,11 +349,25 @@ class ObjectFiles:
         :param description: The description receiving the mesh and material library.
         """
         source = Path(mesh.filename)
-        assets = BundledAssets(bundle_root=self.output_directory)
+        assets = BundledAssets(bundle_root=self.output_directory, work=self.work)
         destination = self.object_directory(key) / source.name
         assets.copy_mesh(source, destination)
         description.mesh = assets.relative(destination)
-        library = MaterialLibrary.companion_of(destination)
+        self.work.do(
+            lambda: self.name_material_library(assets, destination, description)
+        )
+
+    @staticmethod
+    def name_material_library(
+        assets: BundledAssets, mesh_file: Path, description: ObjectDescription
+    ) -> None:
+        """
+        :param assets: The bundle's files.
+        :param mesh_file: A mesh copied into the bundle with the files it references.
+        :param description: The description receiving the mesh's material library, if
+            it has one.
+        """
+        library = MaterialLibrary.companion_of(mesh_file)
         if library is not None:
             description.material_library = assets.relative(library)
 
@@ -349,9 +389,14 @@ class ObjectFiles:
         destination = self.object_directory(key) / f"{body.name.name}{MeshFormat.OBJ}"
         assets = BundledAssets(bundle_root=self.output_directory)
         assets.require_inside(destination)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        ShapeCollection(shapes=shapes).combined_mesh.export(str(destination))
+        combined = ShapeCollection(shapes=shapes).combined_mesh
         description.mesh = assets.relative(destination)
+
+        def export() -> None:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            combined.export(str(destination))
+
+        self.work.do(export)
 
     def write_textured_surfaces(
         self,
@@ -378,7 +423,10 @@ class ObjectFiles:
             mesh.apply_transform(shape.origin.to_np())
             placed.append(mesh)
         assets = BundledAssets(bundle_root=self.output_directory)
-        written = SurfaceFile(assets).write(
-            placed, self.object_directory(key), body.name.name
-        )
-        description.mesh = assets.relative(written)
+        directory, name = self.object_directory(key), body.name.name
+
+        def write() -> None:
+            written = SurfaceFile(assets).write(placed, directory, name)
+            description.mesh = assets.relative(written)
+
+        self.work.do(write)

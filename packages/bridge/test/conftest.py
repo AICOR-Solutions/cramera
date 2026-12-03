@@ -34,6 +34,7 @@ TESTS_WITHOUT_CRAM = (
     "recording/test_marker_topics.py",
     "recording/test_recording.py",
     "recording/test_segments.py",
+    "recording/test_world_lock.py",
     "scenes/test_presentation.py",
     "stepping/test_held_queries.py",
 )

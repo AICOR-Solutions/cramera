@@ -424,7 +424,8 @@ class ModelReport:
 
     missing: List[str]
     """
-    The mesh files that could not be copied.
+    The mesh files that could not be copied; the files a mesh references join once the
+    bundle's file work is done.
     """
 
     body_classes: Dict[str, str] = field(default_factory=dict)
@@ -536,17 +537,23 @@ class UrdfDocument:
                 )
         urdf = self.assets.bundle_root / f"{name}{URDF_SUFFIX}"
         self.assets.require_inside(urdf)
-        ElementTree.indent(self.root)
-        ElementTree.ElementTree(self.root).write(
-            urdf, encoding="utf-8", xml_declaration=True
-        )
+        root = self.root
+
+        def write_document() -> None:
+            # after the visual geometry and the surfaces, whose file names it takes
+            ElementTree.indent(root)
+            ElementTree.ElementTree(root).write(
+                urdf, encoding="utf-8", xml_declaration=True
+            )
+
+        self.assets.work.do(write_document)
         return ModelReport(
             name=name,
             urdf=self.assets.relative(urdf),
             links=list(self.links),
             movable_joints=list(self.movable_joints),
             posed_joints=list(self.posed_joints),
-            missing=list(self.assets.missing),
+            missing=self.assets.missing,
             body_classes=dict(self.body_classes),
             connection_classes=dict(self.connection_classes),
             body_links=dict(self.link_names.names),
@@ -600,7 +607,26 @@ class UrdfDocument:
         element = ElementTree.SubElement(link, kind)
         UrdfNumbers.origin(element, shape.origin.to_np())
         geometry = ElementTree.SubElement(element, UrdfElement.GEOMETRY)
-        surface = TexturedSurface.of(shape) if kind is UrdfElement.VISUAL else None
+        if kind is UrdfElement.VISUAL and TexturedSurface.may_carry(shape):
+            # telling a textured surface reads the mesh's file, so it is file work
+            self.assets.work.do(
+                lambda: self.add_geometry(geometry, shape, TexturedSurface.of(shape))
+            )
+        else:
+            self.add_geometry(geometry, shape, None)
+        return element
+
+    def add_geometry(
+        self,
+        geometry: ElementTree.Element,
+        shape: Shape,
+        surface: Optional[TexturedSurface],
+    ) -> None:
+        """
+        :param geometry: The geometry element.
+        :param shape: The shape.
+        :param surface: Its textured surface, or None for a shape drawn in its colour.
+        """
         if surface is not None:
             self.add_textured_surface(geometry, surface)
         elif isinstance(shape, Box):
@@ -626,7 +652,6 @@ class UrdfDocument:
             )
         else:
             self.add_mesh(geometry, shape)
-        return element
 
     def add_mesh(self, geometry: ElementTree.Element, mesh: Mesh) -> None:
         """
@@ -651,21 +676,22 @@ class UrdfDocument:
         self, geometry: ElementTree.Element, surface: TexturedSurface
     ) -> None:
         """
-        Write a textured surface into the bundle and reference it.
+        Write a textured surface into the bundle and reference it; the reference names
+        the file once it is written, as its name holds a digest of its content.
 
         :param geometry: The geometry element.
         :param surface: The surface, already at its shape's scale.
         """
-        written = SurfaceFile(self.assets).write(
-            [surface.mesh],
-            self.assets.folder_for(surface.source, self.mesh_directory),
-            surface.source.stem,
-        )
-        ElementTree.SubElement(
-            geometry,
-            UrdfElement.MESH,
-            {UrdfAttribute.FILENAME: self.assets.relative(written)},
-        )
+        mesh = ElementTree.SubElement(geometry, UrdfElement.MESH)
+        directory = self.assets.folder_for(surface.source, self.mesh_directory)
+
+        def write_surface() -> None:
+            written = SurfaceFile(self.assets).write(
+                [surface.mesh], directory, surface.source.stem
+            )
+            mesh.set(UrdfAttribute.FILENAME, self.assets.relative(written))
+
+        self.assets.work.do(write_surface)
 
     # %% joints
 

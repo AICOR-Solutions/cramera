@@ -6,12 +6,16 @@ and every motion tick; each component takes its snapshot then, the world's state
 once it is settled (see :mod:`cramera_bridge.live.snapshot_pacing`). HTTP threads only
 read those snapshots, and queue the changes a person makes, which are written on the
 thread that owns the world.
+
+The publisher's lock is taken inside the world's own (see
+:mod:`cramera_bridge.live.world_lock`), and what the publisher says about itself never
+waits for either, so a world that is busy for long never makes the publisher look
+absent.
 """
 
 from __future__ import annotations
 
 import functools
-import threading
 import time
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
@@ -55,6 +59,7 @@ from cramera_bridge.live.snapshot_pacing import FRAME_INTERVAL, SnapshotPacing
 from cramera_bridge.live.statechart import StatechartPublisher
 from cramera_bridge.live.teleoperation import TeleoperationDriver
 from cramera_bridge.live.transforms import TransformTracker
+from cramera_bridge.live.world_lock import WorldFirstLock
 from cramera_bridge.live.world_model import WorldModelView
 from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.questions.live import (
@@ -89,6 +94,7 @@ from cramera_protocol.live_messages import (
     TeleoperationRequest,
     TransformGraph,
 )
+from cramera_protocol.bundle.index import ReservedSceneName
 from cramera_protocol.resolutions import SceneHighlight
 from cramera_protocol.questions import (
     Members,
@@ -131,6 +137,30 @@ and its statuses change far less often.
 """
 
 # %% publisher
+
+
+@dataclass(frozen=True)
+class ModelSummary:
+    """
+    What the publisher's information says about the attached world's model, read again
+    whenever the model or the selected robot changes and whenever the information is
+    asked for while the world is free, so it is answered without waiting for the world.
+    """
+
+    signature: Optional[str] = None
+    """
+    The signature of the model with the selected robot, or None without a world.
+    """
+
+    several_robots: bool = False
+    """
+    Whether the world holds more than one robot to choose from.
+    """
+
+    teleoperable: bool = False
+    """
+    Whether the selected robot has arms a person can move.
+    """
 
 
 @dataclass
@@ -184,10 +214,15 @@ class LivePublisher:
     The robot the live controls act on.
     """
 
-    world_lock: threading.RLock = field(default_factory=threading.RLock, init=False)
+    world_lock: WorldFirstLock = field(default_factory=WorldFirstLock, init=False)
     """
-    Held while the world is read or written by the publisher; taken before any lock of a
-    component.
+    Held while the world is read or written by the publisher; takes the world's own lock
+    first, and is taken before any lock of a component.
+    """
+
+    summary: ModelSummary = field(default_factory=ModelSummary, init=False)
+    """
+    What the information says about the current model.
     """
 
     activity: SimulationActivity = field(default_factory=SimulationActivity, init=False)
@@ -303,7 +338,7 @@ class LivePublisher:
 
         :param world: The world.
         """
-        with self.world_lock:
+        with self.world_lock.attaching(world):
             RecordingStorage(self.locations).discard()
             self.world = world
             self.model = None
@@ -337,7 +372,24 @@ class LivePublisher:
                 )
             self.objects.refresh(self.model)
             self.desk.presets = WorldKnowledge(world, self.current_objects).presets()
+            self.summarize()
             self.take_snapshot()
+
+    def summarize(self) -> None:
+        """
+        Read again what the information says about the model; the caller holds the world
+        lock.
+        """
+        model, robot = self.model, self.selected_robot
+        if model is None:
+            self.summary = ModelSummary()
+            return
+        self.summary = ModelSummary(
+            signature=WorldSignature(model, robot).digest(),
+            several_robots=len(model.robots) > 1,
+            teleoperable=robot is not None
+            and bool(RobotParts(model.world, robot).arms()),
+        )
 
     def observe_state_change(self) -> None:
         """
@@ -483,13 +535,10 @@ class LivePublisher:
         ]
         if self.marker_source is not None:
             offered.append(Capability.MARKERS)
-        model = self.model
-        if model is not None and len(model.robots) > 1:
+        summary = self.summary
+        if summary.several_robots:
             offered.append(Capability.ROBOT_SELECTION)
-        if (
-            self.selected_robot is not None
-            and RobotParts(model.world, self.selected_robot).arms()
-        ):
+        if summary.teleoperable:
             offered.append(Capability.TELEOPERATION)
         if self.resolutions.is_published():
             offered.append(Capability.RESOLUTIONS)
@@ -505,19 +554,29 @@ class LivePublisher:
 
     def info(self) -> LiveInfo:
         """
-        :return: What the publisher says about itself.
+        :return: What the publisher says about itself, without waiting for the world, so
+            it answers while the world is busy or its bundle is written.
         """
-        with self.world_lock:
-            return LiveInfo(
-                publisher=f"{DISTRIBUTION} {PublisherVersion().text()}",
-                capabilities=self.capabilities(),
-                running=self.world is not None,
-                bundle_signature=(
-                    None
-                    if self.model is None
-                    else WorldSignature(self.model, self.selected_robot).digest()
-                ),
-            )
+        summary = self.current_summary()
+        return LiveInfo(
+            publisher=f"{DISTRIBUTION} {PublisherVersion().text()}",
+            capabilities=self.capabilities(),
+            running=self.world is not None,
+            bundle_signature=summary.signature,
+        )
+
+    def current_summary(self) -> ModelSummary:
+        """
+        :return: What the information says about the model: read anew while the world
+            is free, as a body drawn anew in place announces no model change, and as
+            read last while another thread holds the world.
+        """
+        if self.world_lock.acquire(blocking=False):
+            try:
+                self.summarize()
+            finally:
+                self.world_lock.release()
+        return self.summary
 
     # %% snapshots
 
@@ -525,15 +584,19 @@ class LivePublisher:
         """
         :return: The newest state snapshot, after taking the one a change between plans
             is owed: the interval held it back, and while the world rests nothing else
-            takes it.
+            takes it. A world busy on another thread is not waited for; a later request
+            takes the owed snapshot then.
         """
-        with self.world_lock:
-            if (
-                self.model is not None
-                and not self.pacing.is_performing()
-                and self.pacing.is_due()
-            ):
-                self.take_snapshot()
+        if self.world_lock.acquire(blocking=False):
+            try:
+                if (
+                    self.model is not None
+                    and not self.pacing.is_performing()
+                    and self.pacing.is_due()
+                ):
+                    self.take_snapshot()
+            finally:
+                self.world_lock.release()
         return self.state.state()
 
     def current_plan(self) -> LivePlan:
@@ -623,14 +686,20 @@ class LivePublisher:
     def live_scene(self) -> LiveScene:
         """
         :return: The bundle showing the world's current model, written when the model
-            changed; no bundle before a world is attached.
+            changed; no bundle before a world is attached. The bundle is drafted from
+            the world under the world lock and written after it is released, so the
+            world goes on while the meshes are copied.
         """
-        with self.world_lock:
-            if self.model is None:
-                return LiveScene()
-            return LiveScene(
-                scene=self.bundle_writer.live_scene(self.model, self.selected_robot)
-            )
+        signature = self.current_summary().signature
+        if signature is None:
+            return LiveScene()
+        if not self.bundle_writer.shows(signature):
+            with self.world_lock:
+                draft = self.bundle_writer.live_draft(
+                    self.require_model(), self.selected_robot
+                )
+            self.bundle_writer.write(draft)
+        return LiveScene(scene=ReservedSceneName.LIVE)
 
     # %% robots
 
@@ -675,6 +744,7 @@ class LivePublisher:
         self.stop_teleoperation()
         self.teleoperation = None
         self.selected_robot = robot
+        self.summarize()
         self.take_snapshot()
 
     # %% questions
@@ -862,7 +932,7 @@ class LivePublisher:
             raise EmptyRecording()
         with self.world_lock:
             events = [] if self.detections is None else self.detections.events()
-            scene = self.bundle_writer.recording(
+            draft = self.bundle_writer.recording_draft(
                 self.require_model(),
                 self.selected_robot,
                 frames,
@@ -870,6 +940,7 @@ class LivePublisher:
                 self.query_steps.recorded(),
                 EventPlacement([frame.time for frame in frames]).within(events),
             )
+        scene = self.bundle_writer.write(draft)
         self.recording.written(scene)
         return self.recording.status()
 

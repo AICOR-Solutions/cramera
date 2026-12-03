@@ -8,7 +8,8 @@ import numpy
 import pytest
 
 from cramera_bridge.exceptions import MissingMeshFile
-from cramera_bridge.export.assets import MeshFormat
+from cramera_bridge.export.assets import FileWork, MeshFormat
+from cramera_bridge.export.textures import TexturedSurface
 from cramera_bridge.export.world_models import (
     ENVIRONMENT_MODEL_NAME,
     ObjectFiles,
@@ -220,3 +221,62 @@ def test_a_body_without_shapes_gets_no_geometry_and_no_colour(kitchen, tmp_path)
     assert description.spawn == spawn
     assert (description.mesh, description.box, description.color) == (None,) * 3
     assert not tmp_path.joinpath(BundleFile.OBJECT_MESHES).exists()
+
+
+# %% file work set aside
+
+
+def bundle_files(directory):
+    """
+    :return: Every file below the directory by its relative path, with its content.
+    """
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("world_fixture", ["kitchen", "textured"])
+def test_file_work_set_aside_writes_the_same_bundle_once_done(
+    world_fixture, request, tmp_path
+):
+    world = request.getfixturevalue(world_fixture).world
+    objects = WorldObjects(world).objects()
+    drawn = [body for body in world.bodies if ObjectFiles.shapes_of(body)]
+
+    def write(directory, work):
+        models = WorldModels(world, directory, MESH_DIRECTORY, work).write(
+            objects, None
+        )
+        files = ObjectFiles(directory, work)
+        return models, [
+            files.describe(body, body.name.name, spawn_of(world, body))
+            for body in drawn
+        ]
+
+    at_once = write(tmp_path / "at_once", FileWork())
+    work = FileWork(deferred=True)
+    set_aside = write(tmp_path / "set_aside", work)
+    assert not (tmp_path / "set_aside").exists()
+    work.finish()
+    assert set_aside == at_once
+    assert bundle_files(tmp_path / "set_aside") == bundle_files(tmp_path / "at_once")
+
+
+def test_set_aside_file_work_reads_no_mesh_file_for_its_textures_until_done(
+    textured, tmp_path, monkeypatch
+):
+    told = []
+    of = TexturedSurface.of
+    monkeypatch.setattr(
+        TexturedSurface, "of", lambda shape: told.append(shape) or of(shape)
+    )
+    work = FileWork(deferred=True)
+    WorldModels(textured.world, tmp_path, MESH_DIRECTORY, work).write([], None)
+    drafted = len(told)
+    work.finish()
+    assert drafted == 0
+    assert len(told) == len(
+        [shape for body in textured.world.bodies for shape in body.visual.shapes]
+    )
