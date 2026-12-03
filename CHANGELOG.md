@@ -26,6 +26,15 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **Agents on the plan builder (MCP).** `cramera-mcp` (`packages/mcp`) serves the plan
+  builder's tools to MCP clients such as Claude Code over Streamable HTTP: read the
+  site, templates and object models, compose a working plan, check it, validate it,
+  simulate it with or without physics and follow it to its end, save it. Simulation
+  only: no tool reaches the real robot, and while the plan builder is attached to it,
+  validation, simulation and stop are refused. Every tool calls the plan builder's own
+  routes, so its checks and Stop apply unchanged. It listens on a loopback address
+  only, behind an access token; further tools come from the entry point group
+  `cramera.mcp_tools`.
 - **Putting an object into a container.** A place step can put its object into a
   container object of the plan (placement `into`, "into a container" on the plan
   builder page): let go above a free spot of the container's floor, clear of its rim,
