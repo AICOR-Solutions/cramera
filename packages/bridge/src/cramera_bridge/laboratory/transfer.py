@@ -34,7 +34,10 @@ from semantic_digital_twin.world_description.world_entity import Body
 from cramera_bridge.exceptions import TaskFailed
 from cramera_bridge.scenes.presentation import ScenePresentation
 from cramera_bridge.laboratory.grasping import PadContact
-from cramera_bridge.laboratory.handling import VesselTaskDemo
+from cramera_bridge.laboratory.handling import (
+    VesselTaskDemo,
+    smallest_collision_distance,
+)
 from cramera_bridge.performing import TaskContext
 from cramera_protocol.laboratory.runs import TaskRecording
 from cramera_bridge.laboratory.world import LaboratoryEnvironment
@@ -256,16 +259,9 @@ class TransferObservation(StateChangeCallback):
                 else min(self.smallest_pad_clearance, clearance)
             )
         self.others_still = self.others_still and self.untouched()
-        if not hasattr(self.context.world.collision_manager, "collision_matrix"):
-            return
-        contacts = self.context.world.collision_manager.compute_collisions().contacts
-        if contacts:
-            distance = min(float(contact.distance) for contact in contacts)
-            self.smallest_collision_distance = (
-                distance
-                if self.smallest_collision_distance is None
-                else min(self.smallest_collision_distance, distance)
-            )
+        self.smallest_collision_distance = smallest_collision_distance(
+            self.context.world, self.smallest_collision_distance
+        )
 
     def untouched(self) -> bool:
         """
