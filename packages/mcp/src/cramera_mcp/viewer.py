@@ -13,7 +13,7 @@ from http.client import HTTPResponse
 
 from typing_extensions import Any, Optional
 
-from cramera_protocol.viewer import ErrorKey, ViewerRoute
+from cramera_protocol.viewer import ErrorKey
 from cramera_mcp.exceptions import PlanBuilderRefusal
 
 # %% answers
@@ -105,21 +105,6 @@ class ViewerClient:
     """
     Opens the requests without raising on an error status.
     """
-
-    def plugin_route(self, plugin: str, route: str) -> str:
-        """
-        :param plugin: The plugin's name, such as ``plan-builder``.
-        :param route: The route below the plugin.
-        :return: The route's path below the viewer's address.
-        """
-        return f"{ViewerRoute.PLUGIN_API}{plugin}/{route}"
-
-    def page_address(self, path: str) -> str:
-        """
-        :param path: A page's path below the viewer's address.
-        :return: The page's full address, for a person to open.
-        """
-        return f"{self.url}{path}"
 
     def request(self, path: str, body: Optional[Any] = None) -> ViewerAnswer:
         """

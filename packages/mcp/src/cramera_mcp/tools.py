@@ -20,8 +20,6 @@ from cramera_protocol.exceptions import ProtocolError
 from cramera_protocol.plan_builder import (
     ActionSchema,
     PlanBuilderCatalog,
-    PlanBuilderFile,
-    PlanBuilderName,
     PlanDocument,
 )
 from cramera_mcp.exceptions import MalformedDocument, ViewerUnreachable
@@ -297,9 +295,7 @@ class PlanBuilderTools:
     def get_site(self) -> Dict[str, Any]:
         return SiteDescription(
             catalog=self.session.catalog(),
-            page_address=self.session.viewer.page_address(
-                f"/plugins/{PlanBuilderName.PLUGIN}/{PlanBuilderFile.PAGE}"
-            ),
+            page_address=self.session.builder_page_address(),
         ).to_json()
 
     def list_templates(self) -> Dict[str, Any]:

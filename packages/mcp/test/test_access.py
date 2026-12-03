@@ -25,6 +25,7 @@ from cramera_mcp.access import AccessToken, ListeningAddress, LoopbackHost
 from cramera_mcp.exceptions import NotALoopbackHost
 from cramera_mcp.server import McpApplication, McpServerName, main
 from cramera_mcp.tools import ToolName
+from cramera_mcp.viewer import ErrorAnswersAsResponses
 
 # %% the address
 
@@ -108,14 +109,9 @@ def post_status(application: McpApplication, headers: Dict[str, str]) -> int:
             **headers,
         },
     )
-    opener = urllib.request.build_opener(_NoRaise)
+    opener = urllib.request.build_opener(ErrorAnswersAsResponses)
     with opener.open(request, timeout=10) as answer:
         return answer.status
-
-
-class _NoRaise(urllib.request.HTTPErrorProcessor):
-    def http_response(self, request, response):
-        return response
 
 
 def test_a_request_without_the_token_is_unauthorized(served: McpApplication):

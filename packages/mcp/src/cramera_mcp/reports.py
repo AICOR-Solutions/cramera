@@ -82,12 +82,14 @@ class ValidationOutcome:
         """
         if self.passed:
             return f"Validated in {self.seconds:.1f} s."
-        errors = [
-            d
-            for d in self.diagnostics.diagnostics
-            if d.severity is DiagnosticSeverity.ERROR
-        ]
-        first = errors[0] if errors else None
+        first = next(
+            (
+                d
+                for d in self.diagnostics.diagnostics
+                if d.severity is DiagnosticSeverity.ERROR
+            ),
+            None,
+        )
         if first is None:
             return "Validation failed."
         detail = " ".join(

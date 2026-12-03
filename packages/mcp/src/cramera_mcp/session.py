@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from typing_extensions import Any, Dict, List, Optional
+from typing_extensions import Any, Dict, Optional
 
 from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
@@ -27,6 +27,7 @@ from cramera_protocol.validation import (
     ValidationReport,
     ValidationRequest,
 )
+from cramera_protocol.viewer import ViewerRoute
 from cramera_mcp.exceptions import NoWorkingPlan, UnknownTemplate
 from cramera_mcp.reports import RunProgress, ValidationOutcome
 from cramera_mcp.simulation import SimulationMode, SimulationOnly
@@ -82,7 +83,7 @@ class PlanBuilderSession:
         :param route: A route of the plan builder.
         :return: Its path below the viewer's address.
         """
-        return self.viewer.plugin_route(PlanBuilderName.PLUGIN, route)
+        return f"{ViewerRoute.PLUGIN_API}{PlanBuilderName.PLUGIN}/{route}"
 
     def get(self, route: str) -> Any:
         """
@@ -308,6 +309,14 @@ class PlanBuilderSession:
         record = PlanRecord.from_json(self.get(f"{PlanBuilderRoute.PLAN}{identifier}"))
         return self.start_plan(record.document, record.identifier)
 
+    def builder_page_address(self) -> str:
+        """
+        :return: The plan builder page's address, for a person to open.
+        """
+        return (
+            f"{self.viewer.url}/plugins/{PlanBuilderName.PLUGIN}/{PlanBuilderFile.PAGE}"
+        )
+
     def page_address(self) -> Optional[str]:
         """
         :return: Where a person opens the saved working plan in the plan builder page;
@@ -315,7 +324,4 @@ class PlanBuilderSession:
         """
         if self.saved_identifier is None:
             return None
-        return self.viewer.page_address(
-            f"/plugins/{PlanBuilderName.PLUGIN}/{PlanBuilderFile.PAGE}"
-            f"?{PlanBuilderPageParameter.PLAN}={self.saved_identifier}"
-        )
+        return f"{self.builder_page_address()}?{PlanBuilderPageParameter.PLAN}={self.saved_identifier}"
