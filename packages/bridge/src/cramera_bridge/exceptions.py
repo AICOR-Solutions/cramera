@@ -876,6 +876,9 @@ class PlanError(ViewerError):
     action it does not define.
     """
 
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.UNPROCESSABLE_ENTITY
+
 
 @dataclass
 class SurfaceNotInWorld(PlanError):
@@ -893,9 +896,6 @@ class SurfaceNotInWorld(PlanError):
     """
     The name of the surface, or None for any surface of the class.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         surface = self.surface_type + (
@@ -920,9 +920,6 @@ class AnnotationNotInWorld(PlanError):
     The name the step gives.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         return f"The scene has no {self.annotation} named {self.name!r}."
 
@@ -943,9 +940,6 @@ class ArmNotOnRobot(PlanError):
     The class name of the robot.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         return f"A {self.robot} has no single arm named {self.arms}."
 
@@ -960,9 +954,6 @@ class ObjectNotGraspable(PlanError):
     """
     The object's identity.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         return f"{self.identifier!r} cannot be grasped."
@@ -989,9 +980,6 @@ class UnknownWorkspaceClass(PlanError):
     The registry namespace the name belongs to when no installed package declares it,
     else None.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         if self.missing_namespace is not None:
@@ -1048,9 +1036,6 @@ class UnknownAction(PlanError):
     else None.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         if self.missing_namespace is not None:
             return (
@@ -1075,9 +1060,6 @@ class RobotHasNoTable(PlanError):
     The robot's class name.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         return f"{self.robot} has no table to look at."
 
@@ -1093,9 +1075,6 @@ class DetectedObjectNotInTwin(PlanError):
     """
     The identity of the detection step.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         return (
@@ -1121,9 +1100,6 @@ class AmbiguousDetectedObject(PlanError):
     How many objects it would find.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         return (
             f"The detection in {self.step} matches {self.count} objects: give it a "
@@ -1147,9 +1123,6 @@ class StepNotGrounded(PlanError):
     """
     What failed it, in the planner's words.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         return f"Grounding failed at {self.step.replace('_', ' ')}: {self.failure}"
@@ -1182,9 +1155,6 @@ class ArmOutsideItsWorkspace(PlanError):
     The edge of the box along :attr:`axis` the tool stands beyond, in metres in the
     plan's frame.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         side = "lower" if self.position < self.bound else "upper"
@@ -1264,9 +1234,6 @@ class NoArmCarriesObject(PlanError):
     object lying in one arm's and the destination in the other's; None otherwise.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         cause = f": {self.cause}" if self.cause else ""
         return (
@@ -1284,9 +1251,6 @@ class PlacementNotFound(PlanError):
     A step putting an object down at a place that is only found when the plan is
     grounded, where no such place is found.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
 
 @dataclass
@@ -1378,9 +1342,6 @@ class PlaceBeforePick(PlanError):
     The identity of the object to put down.
     """
 
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
-
     def message(self) -> str:
         shown = self.object_identifier.replace("_", " ")
         return (
@@ -1406,9 +1367,6 @@ class PickOfHeldObject(PlanError):
     The number of the step that picked the object up, counted from one as the page
     numbers it; None when that step was not grounded together with this one.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         shown = self.object_identifier.replace("_", " ")
@@ -1527,9 +1485,6 @@ class ObjectOfAnotherKind(PlanError):
     """
     The name of the annotation class the field takes.
     """
-
-    def status(self) -> HTTPStatus:
-        return HTTPStatus.UNPROCESSABLE_ENTITY
 
     def message(self) -> str:
         return f"{self.identifier!r} is no {self.expected}."

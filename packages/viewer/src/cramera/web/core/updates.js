@@ -249,18 +249,16 @@ export class UpdateStream {
   start() {
     if (this.#started) return;
     this.#started = true;
+    const visibility = () => {
+      if (this.#document?.hidden) this.#hide();
+      else if (this.#loading()) this.#connectOnceLoaded();
+      else this.#connect();
+    };
     if (this.#document) {
-      const visibility = () => {
-        if (this.#document.hidden) this.#hide();
-        else if (this.#loading()) this.#connectOnceLoaded();
-        else this.#connect();
-      };
       this.#document.addEventListener('visibilitychange', visibility);
       this.#unlisten = () => this.#document.removeEventListener('visibilitychange', visibility);
     }
-    if (this.#document?.hidden) this.#hide();
-    else if (this.#loading()) this.#connectOnceLoaded();
-    else this.#connect();
+    visibility();
   }
 
   /**

@@ -422,14 +422,9 @@ class PhysicalExecution(PlanExecution):
 
     def prepare(self, world: World) -> None:
         """
-        Put every arm of every robot in :attr:`starting_posture`, where it has one,
-        unless the robot's plan gives it a posture, let go of every object hanging from
-        a gripper, which the fingers then hold by friction, and of every object hanging
-        from a container, which then rests in it, let every gripper touch what it holds
-        by friction, see :class:`AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction`,
-        and give every body of every free
-        graspable object, see :class:`ObjectBodies`, such as a tote's rail on a link
-        of its own, the contact a gripper holds by friction, unless its geometry
+        Park the arms (see :class:`StartingPosture`), let friction hold what grippers
+        hold and contact carry what containers hold, and give every body of every free
+        graspable object the contact a gripper holds by friction, unless its geometry
         declares its own.
 
         :param world: The world before the physics starts.
@@ -738,13 +733,6 @@ class RealExecution(PlanExecution):
 
     def perception_answers(self) -> Optional[RoboKudoAnswers]:
         return self.answers
-
-    def performs_validated_grounding(self) -> bool:
-        """
-        Never: the real world may have moved since the validation, so a run on the real
-        robot always grounds its plan afresh, where the robot and its objects stand.
-        """
-        return False
 
     def executor(
         self,

@@ -13,7 +13,6 @@ left behind by a page that went away.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import threading
@@ -84,13 +83,6 @@ class JsonText:
     The JSON text.
     """
 
-
-def encoded(value: Any) -> bytes:
-    """
-    :param value: A topic's value.
-    :return: The value as the stream sends it.
-    """
-    return value.text if isinstance(value, JsonText) else json_body(value)
 
 # %% topics
 
@@ -403,7 +395,8 @@ class UpdateHub:
                         feed.reader = None
                         feed.data = None
                         break
-                data = encoded(topic.read())
+                value = topic.read()
+                data = value.text if isinstance(value, JsonText) else json_body(value)
                 now = monotonic()
                 with self.condition:
                     changed = data != feed.data
@@ -528,7 +521,7 @@ class UpdateStream(StreamedBody):
             if failed:
                 names = [feed.topic.name for feed in failed]
                 logger.warning("The update topics %s stopped being read.", names)
-                channel.send(event_text(UpdateEvent.UNAVAILABLE, json.dumps(names).encode("utf-8")))
+                channel.send(event_text(UpdateEvent.UNAVAILABLE, json_body(names)))
                 return
             if channel.closed():
                 return
