@@ -57,6 +57,11 @@ ENTRY_START = "- "
 How an entry starts, as a bullet of the section.
 """
 
+HEADING_START = "#"
+"""
+How a heading starts, which no line of an entry may: it would split its release.
+"""
+
 ENTRY_NAME = re.compile(r"(?P<name>[a-z0-9][a-z0-9-]*)\.(?P<section>[a-z]+)\.md")
 """
 The name of an entry's file: a kebab-case name and the section it belongs to.
@@ -84,6 +89,19 @@ class Section(StrEnum):
 class InvalidEntry(ValueError):
     """
     A file in the entry directory that is no valid entry.
+    """
+
+    def __init__(self, path: Path, reason: str):
+        """
+        :param path: The file.
+        :param reason: What makes it no valid entry.
+        """
+        super().__init__(f"{ENTRY_DIRECTORY}/{path.name}: {reason}")
+
+
+class InvalidChangelog(ValueError):
+    """
+    A changelog the entries cannot be folded into.
     """
 
 
@@ -117,19 +135,21 @@ class Entry:
         """
         match = ENTRY_NAME.fullmatch(path.name)
         if match is None:
-            raise InvalidEntry(
-                f"{path.name}: name an entry <name>.<section>.md, in kebab case"
-            )
+            raise InvalidEntry(path, "name an entry <name>.<section>.md, in kebab case")
         try:
             section = Section(match["section"])
         except ValueError:
             sections = ", ".join(section.value for section in Section)
-            raise InvalidEntry(
-                f"{path.name}: the section is one of {sections}"
-            ) from None
+            raise InvalidEntry(path, f"the section is one of {sections}") from None
         text = path.read_text(encoding="utf-8").strip("\n")
         if not text.startswith(ENTRY_START):
-            raise InvalidEntry(f"{path.name}: an entry starts with {ENTRY_START!r}")
+            raise InvalidEntry(path, f"an entry starts with {ENTRY_START!r}")
+        if any(line.startswith(HEADING_START) for line in text.splitlines()):
+            raise InvalidEntry(
+                path,
+                "an entry holds no heading; put an entry of another section into a "
+                "file of its own",
+            )
         return cls(path=path, section=section, text=f"{text}\n")
 
 
@@ -183,12 +203,12 @@ class Changelog:
     def release_in_progress(self) -> int:
         """
         :return: The line of the first release's heading.
-        :raises InvalidEntry: When the changelog has no release.
+        :raises InvalidChangelog: When the changelog has no release.
         """
         for index, line in enumerate(self.lines):
             if line.startswith(RELEASE_HEADING):
                 return index
-        raise InvalidEntry(f"{CHANGELOG} has no {RELEASE_HEADING!r} heading")
+        raise InvalidChangelog(f"{CHANGELOG} has no {RELEASE_HEADING!r} heading")
 
     def section_heading(self, section: Section) -> Optional[int]:
         """
@@ -232,6 +252,8 @@ def fold(repository: Path) -> List[Entry]:
     :return: The entries folded.
     :raises InvalidEntry: When a file in the entry directory is no valid entry; then
         nothing is folded.
+    :raises InvalidChangelog: When the changelog has no release to fold into; then
+        nothing is folded either.
     """
     entries = EntryDirectory(repository / ENTRY_DIRECTORY).entries()
     if not entries:
@@ -249,7 +271,7 @@ def fold(repository: Path) -> List[Entry]:
 def main(arguments: Optional[Sequence[str]] = None) -> int:
     """
     :param arguments: The command line arguments, None for the process's own.
-    :return: The exit status: 1 when an entry is invalid.
+    :return: The exit status: 1 when an entry or the changelog is invalid.
     """
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument(
@@ -269,8 +291,8 @@ def main(arguments: Optional[Sequence[str]] = None) -> int:
         else:
             entries = fold(options.repository)
             print(f"folded {len(entries)} changelog entries into {CHANGELOG}")
-    except InvalidEntry as error:
-        print(f"{ENTRY_DIRECTORY}/{error}", file=sys.stderr)
+    except (InvalidEntry, InvalidChangelog) as error:
+        print(error, file=sys.stderr)
         return 1
     return 0
 

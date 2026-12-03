@@ -14,7 +14,9 @@ on:
 permissions:
   contents: write
 
-# Folds queue instead of cancelling each other, so no entry is left waiting.
+# A fold in progress is never cancelled. Only the newest run waits behind it, since a
+# newer run cancels a waiting one; that leaves no entry behind because every run checks
+# out main as it is then and folds everything waiting there.
 concurrency:
   group: changelog
   cancel-in-progress: false

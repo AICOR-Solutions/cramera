@@ -20,4 +20,6 @@ After a merge to main, the workflow `.github/workflows/changelog.yml` runs
 `scripts/fold_changelog.py`: it puts each entry at the top of its section of the release
 in progress, the first `## ` heading of `CHANGELOG.md`, removes its file and commits
 both to main. The format job checks the entries of every pull request with
-`python scripts/fold_changelog.py --check`; run the same to check yours.
+`python scripts/fold_changelog.py --check`, which refuses an entry holding a heading
+(put an entry of another section into a file of its own), and fails a pull request that
+edits `CHANGELOG.md`. Run the same check for yours.

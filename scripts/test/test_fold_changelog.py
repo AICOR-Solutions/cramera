@@ -126,6 +126,8 @@ def test_without_entries_the_changelog_is_left_as_it_is(tmp_path):
         ("entry.improved.md", "- **Entry.**\n"),
         ("entry.added.txt", "- **Entry.**\n"),
         ("entry.added.md", "An entry without a bullet.\n"),
+        ("both.added.md", "- **New.**\n\n### Fixed\n- **Its fix.**\n"),
+        ("release.added.md", "- **New.**\n## 2.0.0\n"),
     ],
 )
 def test_an_invalid_entry_folds_nothing(tmp_path, name, text):
@@ -142,8 +144,16 @@ def test_check_reports_an_invalid_entry_and_changes_nothing(tmp_path, capsys):
     assert fold_changelog.main(["--check", "--repository", str(root)]) == 0
     (root / "changelog.d" / "bad.later.md").write_text("- **Bad.**\n", encoding="utf-8")
     assert fold_changelog.main(["--check", "--repository", str(root)]) == 1
-    assert "bad.later.md" in capsys.readouterr().err
+    assert capsys.readouterr().err.startswith("changelog.d/bad.later.md: ")
     assert (root / "CHANGELOG.md").read_text(encoding="utf-8") == CHANGELOG
+
+
+def test_a_changelog_without_a_release_folds_nothing(tmp_path, capsys):
+    root = repository(tmp_path, good_added_md="- **Good.**\n")
+    (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    assert fold_changelog.main(["--repository", str(root)]) == 1
+    assert capsys.readouterr().err == "CHANGELOG.md has no '## ' heading\n"
+    assert (root / "changelog.d" / "good.added.md").exists()
 
 
 def test_the_repositorys_own_entries_are_valid():

@@ -101,7 +101,11 @@ jobs:
   format:
     runs-on: ubuntu-24.04
     steps:
+      # A pull request is checked out as its merge into the base, whose first parent is
+      # the base: the CHANGELOG.md check below compares the two.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-python@v5
         with:
@@ -117,6 +121,14 @@ jobs:
 
       - name: Check the changelog entries
         run: python scripts/fold_changelog.py --check
+
+      - name: Check that a pull request leaves CHANGELOG.md to the changelog workflow
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qx CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::Add the entry as changelog.d/<name>.<section>.md instead of editing CHANGELOG.md, see changelog.d/README.md."
+            exit 1
+          fi
 
       - name: Test the repository's scripts
         run: python -m pytest -q scripts/test
