@@ -111,6 +111,16 @@ class ReplayRunArgument(StrEnum):
 # %% scene names
 
 
+def bundle_name(text: str) -> str:
+    """
+    :param text: Labels joined by ``-``.
+    :return: The text with every run of characters a bundle name may not hold
+        replaced by ``_``, cut to the longest bundle name; the end is kept, since it
+        names the run.
+    """
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", text)[-MAXIMUM_SCENE_NAME_LENGTH:]
+
+
 @dataclass(frozen=True)
 class EntrySceneName:
     """
@@ -135,8 +145,7 @@ class EntrySceneName:
             cut to the longest bundle name.
         """
         label = self.entry.task or DatabaseUri(self.uri).database_name() or UNNAMED_RUN
-        name = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{label}-{self.entry.identifier}")
-        return name[-MAXIMUM_SCENE_NAME_LENGTH:]
+        return bundle_name(f"{label}-{self.entry.identifier}")
 
 
 # %% the command

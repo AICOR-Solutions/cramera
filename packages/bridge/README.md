@@ -96,6 +96,15 @@ written as a recording into a temporary scenes directory, so a live publisher's 
 recording stays as it is, and saved under the run's name with the run kept in the
 bundle's plan database.
 
+`StoredRunLibrary` (`cramera_bridge.stored_runs.library`) is what the
+`cramera-stored-runs` plugin reads the databases through, in the protocol's documents
+(`cramera_protocol.stored_runs`): the runs of each configured database as the scene
+picker offers them (`StoredRunChoice`, with the bundle each is replayed into), or why
+they could not be listed, and the replay of one, which tells how far it is
+(`StoredRunReplayStatus`: building the world, recording frame after frame, writing the
+bundle) and answers a failure instead of raising it. Every URI it shows, and every
+problem it reports, holds no password (`DatabaseUri.hidden_in`).
+
 ## Collision checks
 
 The live publisher watches the collision checks of the world it serves: its

@@ -339,3 +339,13 @@ def test_a_replay_leaves_a_live_recording_alone(locations):
     replay(sliding_milk()).save(locations, RecordingSaveRequest(name="slide"))
 
     assert (recording / BundleFile.SCENE).read_text(encoding="utf-8") == "{}"
+
+
+def test_a_replay_tells_how_many_of_its_frames_are_recorded():
+    told = []
+    replayed = replay(sliding_milk())
+    replayed.progress = lambda done, total: told.append((done, total))
+
+    replayed.frames()
+
+    assert told == [(1, 3), (2, 3), (3, 3)]
