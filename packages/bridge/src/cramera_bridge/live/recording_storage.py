@@ -25,12 +25,14 @@ from cramera_bridge.exceptions import (
 )
 from cramera_bridge.export.scene_index import SceneIndexFile
 from cramera_bridge.live.bundles import BundleDirectory
+from cramera_bridge.live.recorded_collision_checks import CollisionCheckClipping
 from cramera_bridge.live.recording import FrameRange
 from cramera_bridge.live.segments import (
     DetectedEventClipping,
     PlanNodeClipping,
     SegmentClipping,
 )
+from cramera_protocol.bundle.collision_checks import RecordedCollisionChecks
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.index import ReservedSceneName, SceneIndexEntry, SceneName
 from cramera_protocol.bundle.scene import SceneDescription
@@ -204,8 +206,8 @@ class SavedBundle:
         self, name: str, request: RecordingSaveRequest, recorded_at: datetime
     ) -> SceneDescription:
         """
-        Trim the copy's trajectory, statecharts, segments, plan steps and detected
-        events to the kept frames, and name it.
+        Trim the copy's trajectory, statecharts, collision checks, segments, plan steps
+        and detected events to the kept frames, and name it.
 
         :param name: The saved name.
         :param request: The save request with the labels a person gave.
@@ -229,6 +231,17 @@ class SavedBundle:
         if statecharts is not None:
             statecharts.frames = statecharts.frames[kept]
             statecharts_file.write(statecharts)
+        collision_checks_file = DocumentFile(
+            self.directory / BundleFile.COLLISION_CHECKS
+        )
+        collision_checks = collision_checks_file.read_if_present(
+            RecordedCollisionChecks
+        )
+        if collision_checks is not None:
+            collision_checks_file.write(
+                CollisionCheckClipping(self.frame_range).clip(collision_checks),
+                indent=None,
+            )
         scene_file = DocumentFile(self.directory / BundleFile.SCENE)
         scene = scene_file.read(SceneDescription)
         first_poses = trajectory.objects[0] if trajectory.objects else {}

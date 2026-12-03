@@ -1,13 +1,13 @@
 /**
  * A connection to a live publisher: polls its information, state, plan, statechart,
- * recording, the events its detectors saw and its debug markers, keeps only the newest
- * answers, and reports them to the application. A session waiting for a robot task
- * follows only a run of it.
+ * recording, the events its detectors saw, its debug markers and its collision checks,
+ * keeps only the newest answers, and reports them to the application. A session waiting
+ * for a robot task follows only a run of it.
  */
 
 import { isRobotTask } from '../core/robot-task.js';
 import { RequestFailed } from '../core/viewer-api.js';
-import { Capability, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerOverlayKey, ViewerEvent } from '../protocol.js';
+import { Capability, CollisionChecksKey, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerOverlayKey, ViewerEvent } from '../protocol.js';
 
 /**
  * How often each part of the publisher is polled, in milliseconds.
@@ -67,8 +67,9 @@ export class LiveListener {
    *   request for its information but did not answer it in time.
    * @param {function(Object): void} showOtherRun Shows that the publisher runs another
    *   robot task than the one the session waits for, given the publisher's information.
+   * @param {function(Object): void} showCollisionChecks Draws new collision checks.
    */
-  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}, showOtherRun = () => {}) {
+  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}, showOtherRun = () => {}, showCollisionChecks = () => {}) {
     /**
      * Shows the bundle of the publisher's world.
      * @type {function(string): void}
@@ -134,6 +135,11 @@ export class LiveListener {
      * @type {function(Object): void}
      */
     this.showOtherRun = showOtherRun;
+    /**
+     * Draws new collision checks.
+     * @type {function(Object): void}
+     */
+    this.showCollisionChecks = showCollisionChecks;
   }
 }
 
@@ -208,6 +214,12 @@ export class LiveSession {
   #markersVersion = null;
 
   /**
+   * The version of the collision checks drawn, or null before any are.
+   * @type {number|null}
+   */
+  #collisionChecksVersion = null;
+
+  /**
    * The requests in flight, by route, so a slow answer is not overtaken.
    * @type {Set<string>}
    */
@@ -264,6 +276,7 @@ export class LiveSession {
     this.#shownSignature = null;
     this.#sceneShown = false;
     this.#markersVersion = null;
+    this.#collisionChecksVersion = null;
   }
 
   /**
@@ -288,6 +301,7 @@ export class LiveSession {
     this.#sceneShown = true;
     this.#sequenceNumber = -1;
     this.#markersVersion = null;
+    this.#collisionChecksVersion = null;
   }
 
   /**
@@ -326,7 +340,7 @@ export class LiveSession {
 
   /**
    * Read the world state and apply it when it is newer than the last one, and the marker
-   * overlay when the state names a version not drawn yet.
+   * overlay and the collision checks when the state names a version not drawn yet.
    * @returns {Promise<void>} Settles once read or failed.
    */
   async pollState() {
@@ -337,7 +351,10 @@ export class LiveSession {
       this.#sequenceNumber = state[LiveStateKey.SEQUENCE_NUMBER];
       this.#listener.showState(state);
     }
-    await this.#readMarkers(state[LiveStateKey.MARKERS_VERSION]);
+    await Promise.all([
+      this.#readMarkers(state[LiveStateKey.MARKERS_VERSION]),
+      this.#readCollisionChecks(state[LiveStateKey.COLLISION_CHECKS_VERSION]),
+    ]);
   }
 
   /**
@@ -362,6 +379,20 @@ export class LiveSession {
     if (!overlay || !this.#sceneShown) return;
     this.#markersVersion = overlay[MarkerOverlayKey.VERSION];
     this.#listener.showMarkers(overlay);
+  }
+
+  /**
+   * Read the collision checks unless their version is drawn; a version that could not
+   * be read is read again with the next poll.
+   * @param {number|undefined} version The version a state names.
+   * @returns {Promise<void>} Settles once read or failed.
+   */
+  async #readCollisionChecks(version) {
+    if (version === undefined || version === this.#collisionChecksVersion || !this.offers(Capability.COLLISION_CHECKS)) return;
+    const checks = await this.#once(LiveRoute.COLLISION_CHECKS);
+    if (!checks || !this.#sceneShown) return;
+    this.#collisionChecksVersion = checks[CollisionChecksKey.VERSION];
+    this.#listener.showCollisionChecks(checks);
   }
 
   /**

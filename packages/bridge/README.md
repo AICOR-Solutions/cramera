@@ -96,6 +96,19 @@ written as a recording into a temporary scenes directory, so a live publisher's 
 recording stays as it is, and saved under the run's name with the run kept in the
 bundle's plan database.
 
+## Collision checks
+
+The live publisher watches the collision checks of the world it serves: its
+`CollisionCheckBoard` (`cramera_bridge.live.collision_checks`) is a consumer of the
+world's collision manager, so every `compute_collisions`, such as a motion avoiding
+collisions calls each tick, reports to it. Each pair is classified against its collision
+rule (`get_violated_distance`, `get_buffer_zone_distance`) as violated, inside the
+buffer zone or clear, as CRAM's `CollisionVisualizationMarkerPublisher` does for RViz,
+but without ROS. The newest result is published with the next state snapshot
+(`/collision_checks`) and recorded with every frame (`collision_checks.json`);
+`publisher.collision_checks.throttle = n` keeps only every nth result of a world
+checked very often.
+
 ## Publishing how plans are resolved and the queries a process asks
 
 A process that resolves the open parts of its plans, or steps through the queries it

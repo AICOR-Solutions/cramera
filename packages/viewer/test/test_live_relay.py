@@ -175,6 +175,7 @@ def test_the_relay_reads_what_the_page_reads_and_nothing_else():
         LiveRoute.PERCEPTION_IMAGE,
         LiveRoute.MARKERS,
         LiveRoute.MARKER_TOPICS,
+        LiveRoute.COLLISION_CHECKS,
     }
 
 

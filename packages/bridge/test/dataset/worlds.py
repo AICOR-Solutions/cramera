@@ -10,20 +10,28 @@ from pathlib import Path
 import numpy
 import PIL.Image
 import trimesh
-from typing_extensions import List
+from typing_extensions import Dict, List, Tuple
 
 from cramera_bridge.performing import TaskContext
 from semantic_digital_twin.adapters.urdf import URDFParser
+from semantic_digital_twin.collision_checking.collision_rules import (
+    AvoidExternalCollisions,
+)
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
 from semantic_digital_twin.robots.pr2 import PR2
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix3Dimensional,
+    Vector3Dimensional,
 )
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
     FixedConnection,
+    ScrewAxisConnection,
+)
+from semantic_digital_twin.world_description.degree_of_freedom import (
+    DegreeOfFreedomLimits,
 )
 from semantic_digital_twin.world_description.geometry import (
     Box,
@@ -363,3 +371,145 @@ class TwoRobots:
         :return: The context of a plan the robot performs.
         """
         return TaskContext(world=self.world, robot=robot)
+
+
+# %% collision checks
+
+OBSTACLE_PLACES: Dict[str, Tuple[float, float]] = {
+    "near": (0.21, 0.0),
+    "close": (0.0, 0.25),
+    "clear": (-0.32, 0.0),
+    "far": (0.0, -0.7),
+}
+"""
+Where each obstacle of :class:`CollidingBoxes` stands: a centimetre from the arm, five
+centimetres, twelve, and so far that no check reports it.
+"""
+
+LIFT_HEIGHT = 1.0
+"""
+How high the arm can be lifted, in metres: well clear of every obstacle.
+"""
+
+BOX_SIZE = 0.2
+"""
+The edge of the arm and of each obstacle, in metres.
+"""
+
+VIOLATED_DISTANCE = 0.02
+"""
+The distance below which :class:`CollidingBoxes`' rule is violated.
+"""
+
+BUFFER_ZONE_DISTANCE = 0.1
+"""
+The distance below which a pair is within the buffer zone of that rule.
+"""
+
+
+@dataclass
+class CollidingBoxes:
+    """
+    A robot whose box arm moves on a controlled prismatic joint, among four fixed boxes
+    placed by :data:`OBSTACLE_PLACES`, so collision checks report each kind of contact.
+    """
+
+    world: World
+    """
+    The world.
+    """
+
+    robot: MinimalRobot
+    """
+    The robot.
+    """
+
+    arm: Body
+    """
+    The robot's only body with a shape.
+    """
+
+    lift: ScrewAxisConnection
+    """
+    The prismatic joint raising the arm.
+    """
+
+    obstacles: Dict[str, Body]
+    """
+    The obstacles by their names.
+    """
+
+    @classmethod
+    def build(cls) -> CollidingBoxes:
+        """
+        :return: A new world of boxes whose collisions are not avoided yet.
+        """
+        world = World()
+        root = Body(name=PrefixedName("map"))
+        base = Body(name=PrefixedName("base", "robot"))
+        arm = Body(
+            name=PrefixedName("arm", "robot"), collision=cls.box(), visual=cls.box()
+        )
+        obstacles = {
+            name: Body(
+                name=PrefixedName(name, "room"), collision=cls.box(), visual=cls.box()
+            )
+            for name in OBSTACLE_PLACES
+        }
+        with world.modify_world():
+            world.add_kinematic_structure_entity(root)
+            world.add_connection(FixedConnection(parent=root, child=base))
+            lift = ScrewAxisConnection.create_with_dofs(
+                world=world,
+                parent=base,
+                child=arm,
+                screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                    axis=Vector3Dimensional.Z()
+                ),
+                dof_limits=DegreeOfFreedomLimits.from_position_range_and_speed(
+                    lower_position=0.0, upper_position=LIFT_HEIGHT, maximum_speed=1.0
+                ),
+            )
+            world.add_connection(lift)
+            for name, (x, y) in OBSTACLE_PLACES.items():
+                world.add_connection(
+                    FixedConnection(
+                        parent=root,
+                        child=obstacles[name],
+                        parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                            x, y, 0.0
+                        ),
+                    )
+                )
+        robot = MinimalRobot(name=PrefixedName("robot"), root=base)
+        with world.modify_world():
+            world.set_dofs_has_hardware_interface(list(world.degrees_of_freedom), True)
+            world.add_semantic_annotation(robot)
+        return cls(world=world, robot=robot, arm=arm, lift=lift, obstacles=obstacles)
+
+    @staticmethod
+    def box() -> ShapeCollection:
+        """
+        :return: A cube of :data:`BOX_SIZE`.
+        """
+        return ShapeCollection(shapes=[Box(scale=Scale(BOX_SIZE, BOX_SIZE, BOX_SIZE))])
+
+    def avoid_collisions(self) -> None:
+        """
+        Keep the arm away from every obstacle under one rule.
+        """
+        with self.world.modify_world():
+            self.world.collision_manager.add_default_rule(
+                AvoidExternalCollisions(
+                    robot=self.robot,
+                    buffer_zone_distance=BUFFER_ZONE_DISTANCE,
+                    violated_distance=VIOLATED_DISTANCE,
+                )
+            )
+        self.world.collision_manager.update_collision_matrix()
+
+    def check(self) -> None:
+        """
+        Check collisions, as a motion avoiding them does every tick.
+        """
+        self.world.collision_manager.compute_collisions()

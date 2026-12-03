@@ -16,7 +16,9 @@ import pytest
 
 from cramera_bridge.command_line import DEMO_ARGUMENTS_SEPARATOR, LiveCommand, live
 from cramera_bridge.documents import DocumentFile
+from cramera_bridge.live.collision_checks import CollisionCheckBoard
 from cramera_bridge.live.plan import PlanNodeStatus
+from cramera_bridge.live.publisher import LivePublisher
 from cramera_bridge.visualization import (
     LiveVisualization,
     PublishedModelChange,
@@ -63,6 +65,17 @@ def visualization(kitchen, locations, port: int = 0) -> LiveVisualization:
     )
 
 
+def collision_boards(kitchen):
+    """
+    :return: The publishers' collision check boards the kitchen world reports to.
+    """
+    return [
+        consumer
+        for consumer in kitchen.world.collision_manager.collision_consumers
+        if isinstance(consumer, CollisionCheckBoard)
+    ]
+
+
 def state_callbacks(kitchen):
     """
     :return: The publisher callbacks registered on the kitchen world.
@@ -98,6 +111,7 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
     assert plan.nodes[0].status == PlanNodeStatus.RUNNING
     assert scene.name == ReservedSceneName.RECORDING
     assert state_callbacks(kitchen) == []
+    assert collision_boards(kitchen) == []
     assert started.publisher is None
 
 
@@ -123,6 +137,18 @@ def test_a_failed_start_releases_what_it_acquired(kitchen, locations):
         for callback in kitchen.world.get_world_model_manager().model_change_callbacks
         if isinstance(callback, PublishedModelChange)
     ]
+
+
+def test_an_attach_that_fails_leaves_no_collision_board(
+    kitchen, locations, monkeypatch
+):
+    def fail(publisher):
+        raise RuntimeError("the model cannot be read")
+
+    monkeypatch.setattr(LivePublisher, "observe_model_change", fail)
+    with pytest.raises(RuntimeError):
+        visualization(kitchen, locations).start()
+    assert collision_boards(kitchen) == []
 
 
 # %% command

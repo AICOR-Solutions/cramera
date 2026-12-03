@@ -41,6 +41,7 @@ jobs:
               --cov=cramera_bridge.live.activity
               --cov=cramera_bridge.live.marker_topics
               --cov=cramera_bridge.live.query_steps
+              --cov=cramera_bridge.live.recorded_collision_checks
               --cov=cramera_bridge.live.recording
               --cov=cramera_bridge.live.segments
               --cov=cramera_bridge.live.world_lock
