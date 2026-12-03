@@ -32,7 +32,7 @@ import {
   SurfaceKey,
   SurfacesKey,
 } from '../../../protocol.js';
-import { Progress, showBusy } from '../../../core/busy.js';
+import { showBusy } from '../../../core/busy.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { Elements, PlanAction } from './elements.js';
@@ -258,6 +258,12 @@ export class BuilderPage {
   #root;
 
   /**
+   * The line showing the page's state, alone in the page until the catalog arrived.
+   * @type {HTMLElement}
+   */
+  #statusLine;
+
+  /**
    * @param {HTMLElement} root The page's root element.
    * @param {BuilderEnvironment} environment What the page needs of the browser.
    */
@@ -265,6 +271,8 @@ export class BuilderPage {
     this.#root = root;
     this.#environment = environment;
     this.#elements = new Elements(environment.document);
+    this.#statusLine = this.#elements.create('p', 'status-line');
+    this.#pageStatus = new PageStatus(environment.document.documentElement, this.#statusLine);
   }
 
   /**
@@ -272,11 +280,8 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the page shows the plan.
    */
   async start() {
-    const elements = this.#elements;
-    const statusLine = elements.create('p', 'status-line');
-    this.#pageStatus = new PageStatus(this.#environment.document.documentElement, statusLine);
     this.#pageStatus.loading('Loading the catalog…');
-    this.#root.replaceChildren(statusLine);
+    this.#root.replaceChildren(this.#statusLine);
     const catalog = await this.#environment.api.catalog().catch((error) => {
       this.#pageStatus.failed(`Could not load the catalog: ${error.message}`);
       return null;
@@ -288,7 +293,7 @@ export class BuilderPage {
     const asked = query.get(PlanBuilderPageParameter.ENVIRONMENT);
     const environment = environments.includes(asked) ? asked : (environments[0] ?? null);
     this.state = PlanState.empty(catalog, environment);
-    this.#layout(statusLine);
+    this.#layout();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     if (saved) await this.#open(saved);
     const missing = catalog[PlanBuilderCatalogKey.MISSING];
@@ -296,6 +301,14 @@ export class BuilderPage {
     this.#pageStatus.ready(this.#readyText);
     this.render();
     this.#polling = this.#environment.timer.repeat(() => this.#poll(), POLL_INTERVAL);
+  }
+
+  /**
+   * Say in the status line that the page could not start, ending the waiting sign.
+   * @param {string} message Why.
+   */
+  fail(message) {
+    this.#pageStatus.failed(`The plan builder could not start: ${message}`);
   }
 
   /**
@@ -742,9 +755,8 @@ export class BuilderPage {
    * @param {string|null} environment The environment's bundle, or null for the floor.
    */
   #showEnvironment(environment) {
-    if (environment) this.#pageStatus.loading(`Loading ${environment}…`);
-    const progress = (done, total) => this.#pageStatus.loading(`Loading ${environment}: ${done} of ${total} files`, new Progress(done, total));
-    this.#scene.showEnvironment(environment, progress).then(() => {
+    if (environment) this.#pageStatus.loadingFiles(environment);
+    this.#scene.showEnvironment(environment, (done, total) => this.#pageStatus.loadingFiles(environment, done, total)).then(() => {
       if (environment !== this.#shownEnvironment) return;
       this.#pageStatus.ready(this.#readyText);
       this.#scene?.frame();
@@ -755,9 +767,8 @@ export class BuilderPage {
 
   /**
    * Build the page's frame.
-   * @param {HTMLElement} statusLine The line showing the page's state.
    */
-  #layout(statusLine) {
+  #layout() {
     const elements = this.#elements;
     const parts = this.#parts;
     const document = this.#environment.document;
@@ -820,7 +831,7 @@ export class BuilderPage {
     const controls = elements.create('div', 'builder-controls');
     const lines = elements.create('div', 'status-row');
     lines.append(parts.runState, parts.message);
-    controls.append(runRow, lines, statusLine);
+    controls.append(runRow, lines, this.#statusLine);
     const output = elements.create('div', 'builder-output');
     output.append(this.#details('Demo output', parts.log), this.#details('Generated demo', parts.output));
     const view = elements.create('section', 'builder-view');

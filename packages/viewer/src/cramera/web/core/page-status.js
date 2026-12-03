@@ -5,7 +5,7 @@
  */
 
 import { PageState, PageStateAttribute } from '../protocol.js';
-import { showBusy } from './busy.js';
+import { Progress, showBusy } from './busy.js';
 
 // %% status
 
@@ -38,6 +38,17 @@ export class PageStatus {
   loading(text, progress = null) {
     this.#show(PageState.LOADING, text);
     showBusy(this.#line, true, progress);
+  }
+
+  /**
+   * Say how many of a scene's files have arrived, with the bar once their number is known.
+   * @param {string} name What loads, such as a bundle's name.
+   * @param {number=} done How many of its files arrived.
+   * @param {number=} total How many files it has; 0 while that is not known.
+   */
+  loadingFiles(name, done = 0, total = 0) {
+    const progress = new Progress(done, total);
+    this.loading(progress.known ? `Loading ${name}: ${done} of ${total} files` : `Loading ${name}…`, progress);
   }
 
   /**

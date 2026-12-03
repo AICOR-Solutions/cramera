@@ -1,7 +1,8 @@
 """
 Object libraries: directories of ready-made object models, each a folder with a URDF and
 its meshes, that the plan builder offers besides the meshes beside coraplex, such as the
-``private_meshes`` repository checked out under this repository's ``resources``.
+``semantic_digital_twin_meshes`` repository checked out as ``private_meshes`` under this
+repository's ``resources``.
 
 A library model is named ``<library>/<path of its URDF in the library>``, so the plan,
 the builder's file route and the generated demo all resolve it the same way; a mesh

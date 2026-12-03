@@ -3,7 +3,6 @@
  * Scene changes stay on this page, including a freshly installed simulation or run.
  */
 
-import { Progress } from '../../core/busy.js';
 import { EventBus } from '../../core/event-bus.js';
 import { PageStatus } from '../../core/page-status.js';
 import { sceneOf, withScene } from '../../core/scene-address.js';
@@ -150,12 +149,12 @@ export class LaboratoryPage {
     this.#loading?.abort();
     const loading = new AbortController();
     this.#loading = loading;
-    this.#status.loading(`Loading ${name}…`);
+    this.#status.loadingFiles(name);
     this.bus.publish(ViewerEvent.SCENE_LOADING, name);
     try {
       const loaded = await this.#environment.createLoader(this.#environment.api).load(
         name, this.#view, this.#lighting, loading.signal,
-        (count, total) => this.#status.loading(`Loading ${name}: ${count} of ${total} files`, new Progress(count, total)),
+        (count, total) => this.#status.loadingFiles(name, count, total),
       );
       if (loading.signal.aborted || this.#disposed) { loaded.dispose(); return false; }
       this.#scene?.dispose();

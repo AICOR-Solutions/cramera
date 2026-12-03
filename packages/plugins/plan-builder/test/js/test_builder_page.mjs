@@ -381,6 +381,18 @@ test('a catalog that cannot be loaded is said in the status line, without the wa
   assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.FAILED);
 });
 
+test('a page that fails after the catalog arrived says so in its status line, without the waiting sign', async () => {
+  const { root, page, document } = newPage('', ({ api }) => {
+    delete api.catalogAnswer[PlanBuilderCatalogKey.ENVIRONMENTS];
+  });
+  await page.start().catch((error) => page.fail(error.message));
+  const line = statusLine(root);
+  assert.equal(root.findAll((element) => element.className === 'status-line').length, 1);
+  assert.match(line.textContent, /^The plan builder could not start: /);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.FAILED);
+});
+
 test('an environment loads into the 3D view with the waiting sign and how many files arrived', async () => {
   const { root, page, scene, document } = await openPage();
   const ready = statusLine(root).textContent;
@@ -395,6 +407,26 @@ test('an environment loads into the 3D view with the waiting sign and how many f
   release();
   await settled();
   assert.equal(line.textContent, ready);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
+});
+
+test('an environment replaced while it still loads leaves the status line to the newer one', async () => {
+  const { root, page, scene, document } = await openPage();
+  let releaseKitchen;
+  scene().holding = new Promise((resolve) => { releaseKitchen = resolve; });
+  await page.loadEnvironment('/home/vee/worlds/kitchen.urdf');
+  let releaseApartment;
+  scene().holding = new Promise((resolve) => { releaseApartment = resolve; });
+  await page.loadEnvironment('/home/vee/worlds/apartment.urdf');
+  releaseKitchen();
+  await settled();
+  const line = statusLine(root);
+  assert.equal(line.textContent, 'Loading apartment: 1 of 2 files');
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
+  releaseApartment();
+  await settled();
   assert.equal(line.classList.contains(BUSY_CLASS), false);
   assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
 });

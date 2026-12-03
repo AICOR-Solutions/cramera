@@ -34,9 +34,9 @@ cramera
   after the body it is rooted in (`handle_cab1_top_door`).
 - **Object libraries** are directories with an `objects` folder of models, each a
   `model.urdf` with its meshes beside it, named by the library's `collection.json`
-  where it has one. The repository's `resources/` holds `private_meshes`
-  ([sunava/private_meshes](https://github.com/sunava/private_meshes)) as a git
-  submodule (`git submodule update --init`); further libraries are named in
+  where it has one. The repository's `resources/` holds `private_meshes`, a checkout of
+  [sunava/semantic_digital_twin_meshes](https://github.com/sunava/semantic_digital_twin_meshes),
+  as a git submodule (`git submodule update --init`); further libraries are named in
   `CRAMERA_OBJECT_LIBRARIES`, separated like `PATH`. A library model is identified as
   `<library>/<path of its URDF>`, drawn with its links in the 3D view, and merged into
   the demo's world free to move and graspable, its links named below the object's

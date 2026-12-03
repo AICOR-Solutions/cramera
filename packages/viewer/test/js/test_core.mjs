@@ -72,6 +72,19 @@ test('the page status shows the waiting sign while the page loads, with the prog
   assert.equal(line.getAttribute('aria-busy'), 'false');
 });
 
+test('the page status counts a scene\'s files once their number is known', () => {
+  const document = new FakeDocument();
+  const line = document.createElement('p');
+  const status = new PageStatus(document.documentElement, line);
+  status.loadingFiles('cell');
+  assert.equal(line.textContent, 'Loading cell…');
+  assert.equal(line.classList.contains(PROGRESS_CLASS), false);
+  status.loadingFiles('cell', 3, 12);
+  assert.equal(line.textContent, 'Loading cell: 3 of 12 files');
+  assert.equal(line.style.getPropertyValue(PROGRESS_PROPERTY), '0.250');
+  assert.equal(status.state, PageState.LOADING);
+});
+
 // %% waiting sign
 
 test('the waiting sign marks an element, with a bar only where the amount is known', () => {
