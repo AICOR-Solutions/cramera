@@ -40,6 +40,7 @@ class FakeApi {
     this.catalogAnswer = read('catalog.json');
     this.saved = [];
     this.uploads = [];
+    this.modelUploads = [];
     this.templates = [];
   }
 
@@ -69,6 +70,11 @@ class FakeApi {
   async upload(file, format) {
     this.uploads.push([file.name, format]);
     return this.catalogAnswer[CatalogKey.RESOURCES].find((resource) => resource[ResourceKey.KIND] === ResourceKind.POINT_CLOUD);
+  }
+
+  async uploadModel(file, format, name) {
+    this.modelUploads.push([file.name, format, name]);
+    return this.catalogAnswer[CatalogKey.RESOURCES].find((resource) => resource[ResourceKey.KIND] === ResourceKind.URDF);
   }
 
   assetUrl(identifier) {
@@ -399,6 +405,42 @@ test('a file of another format is not uploaded', async () => {
   file.dispatch(DomEvent.CHANGE);
   await settled();
   assert.deepEqual(api.uploads, []);
+  assert.equal(status(root).dataset.state, PageState.FAILED);
+});
+
+test('an uploaded model is placed as the library lists it', async () => {
+  const { root, page, api } = await started();
+  const [, file] = byAction(root, BuilderAction.UPLOAD_MODEL);
+  file.files = [{ name: 'My kitchen.USDA' }];
+  file.dispatch(DomEvent.CHANGE);
+  await settled();
+  const model = api.catalogAnswer[CatalogKey.RESOURCES].find((resource) => resource[ResourceKey.KIND] === ResourceKind.URDF);
+  const [instance] = page.state.draft[DraftKey.INSTANCES];
+  assert.deepEqual(api.modelUploads, [['My kitchen.USDA', 'usda', 'My kitchen']]);
+  assert.equal(instance[InstanceKey.ASSET], model[ResourceKey.IDENTIFIER]);
+  assert.equal(instance[InstanceKey.NAME], model[ResourceKey.NAME]);
+  assert.match(status(root).textContent, /^Placed /);
+});
+
+test('a model the server cannot read ends the waiting sign with why', async () => {
+  const { root, api } = await started();
+  api.uploadModel = async () => { throw new Error('The model cannot be read.'); };
+  const [, file] = byAction(root, BuilderAction.UPLOAD_MODEL);
+  file.files = [{ name: 'drawer.urdf' }];
+  file.dispatch(DomEvent.CHANGE);
+  await settled();
+  assert.equal(status(root).textContent, 'The model cannot be read.');
+  assert.equal(status(root).classList.contains(BUSY_CLASS), false);
+  assert.equal(status(root).dataset.state, PageState.FAILED);
+});
+
+test('a file of another format is not uploaded as a model', async () => {
+  const { root, api } = await started();
+  const [, file] = byAction(root, BuilderAction.UPLOAD_MODEL);
+  file.files = [{ name: 'drawer.obj' }];
+  file.dispatch(DomEvent.CHANGE);
+  await settled();
+  assert.deepEqual(api.modelUploads, []);
   assert.equal(status(root).dataset.state, PageState.FAILED);
 });
 

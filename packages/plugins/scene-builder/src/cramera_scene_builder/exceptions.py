@@ -622,6 +622,41 @@ class ScanConversionUnavailable(SceneBuilderError):
         )
 
 
+@dataclass
+class UnsupportedModelFormat(SceneBuilderError):
+    """
+    A model upload to a format the builder does not read.
+    """
+
+    given: str
+    """
+    The format the upload named.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_FOUND
+
+    def message(self) -> str:
+        return f"{self.given!r} is not a model format: upload URDF or USD."
+
+
+@dataclass
+class ModelConversionUnavailable(SceneBuilderError):
+    """
+    An uploaded model while cramera-bridge, which reads it with the world's parsers, is
+    not installed.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.NOT_IMPLEMENTED
+
+    def message(self) -> str:
+        return (
+            "Reading URDF and USD models needs cramera-bridge with the CRAM workspace: "
+            "install them with scripts/install_stack.py."
+        )
+
+
 class ScanProblem(StrEnum):
     """
     Why a scan file is refused.
