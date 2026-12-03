@@ -21,6 +21,7 @@ from cramera.locations import DataLocations
 from cramera.plugins import PluginContext, ViewerPlugin
 from cramera.scenes import SceneCatalog
 from cramera_protocol.browser import BrowserModule
+from cramera_protocol.bundle.index import SceneName
 from cramera_protocol.viewer import ViewerInfo, ViewerRoute
 
 WEB_DIRECTORY = Path(__file__).parent / "web"
@@ -164,7 +165,7 @@ class ViewerApplication:
         """
         name, _, relative = path.partition("/")
         file = self.catalog.bundle_file(name, relative)
-        if self.catalog.is_reserved(name):
+        if SceneName.is_reserved(name):
             return Response.of_file(file)
         return Response.of_revalidated_file(file, request)
 
