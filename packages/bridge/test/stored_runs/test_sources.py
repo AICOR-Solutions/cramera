@@ -5,6 +5,7 @@ one that reads a database.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -36,35 +37,13 @@ MODULE = "cramera_test_listed_runs"
 The module of the source it registers.
 """
 
-SOURCE = """
-from dataclasses import dataclass
-from typing import Optional
-
-
-@dataclass(frozen=True)
-class Entry:
-    identifier: str
-    task: Optional[str]
-    robot: Optional[str]
-    environment: Optional[str]
-
-
-class ListedRuns:
-    def stored_runs(self, uri):
-        return [Entry("1", "open the drawer", "PR2", "kitchen"), Entry("2", None, None, None)]
-
-    def replayable_run(self, uri, identifier):
-        raise LookupError(identifier)
+LISTED_RUNS = Path(__file__).parent.parent / "dataset" / "listed_runs" / f"{MODULE}.py"
 """
-"""
-
-A source of two runs that imports nothing but the standard library, as a project's own
-source imports nothing of cramera.
+The source the package registers, which imports nothing but the standard library.
 """
 
 URI = "sqlite:///runs.sqlite"
 """
-
 The database the sources are asked about.
 """
 
@@ -72,11 +51,10 @@ The database the sources are asked about.
 @pytest.fixture
 def registered(tmp_path: Path, monkeypatch) -> Path:
     """
-
     :return: A directory on the module search path holding a package that registers a
         source named ``listed``.
     """
-    (tmp_path / f"{MODULE}.py").write_text(SOURCE, encoding="utf-8")
+    shutil.copy(LISTED_RUNS, tmp_path / LISTED_RUNS.name)
     metadata = tmp_path / DISTRIBUTION
     metadata.mkdir()
     (metadata / "METADATA").write_text(
@@ -92,7 +70,6 @@ def registered(tmp_path: Path, monkeypatch) -> Path:
 
 def sources(*names: str) -> StoredRunSources:
     """
-
     :param names: The names of the sources.
     :return: Sources of those names, each holding no runs.
     """
