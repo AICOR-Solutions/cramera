@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { Application, PageElements } from '../../src/cramera/web/app/application.js';
 import { BUSY_CLASS } from '../../src/cramera/web/core/busy.js';
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
 import { RequestFailed } from '../../src/cramera/web/core/viewer-api.js';
@@ -20,6 +21,8 @@ import {
   MarkerOverlayKey,
   MarkerTopicRequestKey,
   MarkerTopicsKey,
+  PageState,
+  PageStateAttribute,
   RecordingSaveRequestKey,
   RecordingState,
   RecordingStatusKey,
@@ -27,7 +30,7 @@ import {
   SceneDestination,
   ViewerEvent,
 } from '../../src/cramera/web/protocol.js';
-import { FakeDocument } from './support/fake-document.mjs';
+import { FakeDocument, FakeStorage } from './support/fake-document.mjs';
 
 const INFO = {
   [LiveInfoKey.PUBLISHER]: 'cramera-bridge 1.0.0',
@@ -563,4 +566,47 @@ test('a publisher that names no bundle yet is asked to bundle its world', async 
   await session.pollInfo();
   assert.deepEqual(calls, [['scene', '__live__']]);
   assert.deepEqual(reads, [LiveRoute.INFO, LiveRoute.LIVE_SCENE, LiveRoute.INFO]);
+});
+
+// %% the scene page
+
+/**
+ * The scene page's application on a fake document, with the elements it looks up by id,
+ * a viewer that never answers and a publisher that never answers.
+ * @returns {{application: Application, document: FakeDocument, line: Object}}
+ */
+function scenePage() {
+  const document = new FakeDocument();
+  const byId = new Map();
+  document.getElementById = (id) => {
+    if (!byId.has(id)) byId.set(id, document.createElement('div'));
+    return byId.get(id);
+  };
+  document.defaultView = { open() {} };
+  const elements = new PageElements(document);
+  const location = { href: 'http://localhost:8711/' };
+  const history = { replaceState: (_state, _title, address) => { location.href = String(address); } };
+  const silent = () => new Promise(() => {});
+  const api = { url: (route) => new URL(route.replace(/^\//, ''), location.href).href, sceneJson: silent };
+  const application = new Application(elements, api, location, history, silent, new ManualTimers(), new FakeStorage());
+  return { application, document, line: elements.statusLine };
+}
+
+test('disconnecting while the page waits for the publisher ends the waiting', () => {
+  const { application, document, line } = scenePage();
+  application.connectLive('http://localhost:8765');
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
+  application.disconnectLive();
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.doesNotMatch(line.textContent, /Waiting/);
+});
+
+test('disconnecting while a scene still loads leaves the line to the scene', () => {
+  const { application, document, line } = scenePage();
+  application.connectLive('http://localhost:8765');
+  application.show('cell');
+  application.disconnectLive();
+  assert.equal(line.textContent, 'Loading cell…');
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
 });

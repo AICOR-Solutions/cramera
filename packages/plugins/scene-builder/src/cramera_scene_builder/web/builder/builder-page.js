@@ -285,12 +285,16 @@ export class BuilderPage {
   /**
    * Read the catalog and show the 3D view; a tab returning to the page continues the
    * draft it kept, and a page opened anew starts an empty draft, or a draft from the
-   * scene it names.
-   * @returns {Promise<void>} Resolves once the page is ready.
+   * scene it names; a catalog that cannot be read is said in the status line.
+   * @returns {Promise<void>} Resolves once the page is ready or has said why it is not.
    */
   async start() {
     this.#pageStatus.loading('Reading the catalog…');
-    const catalog = await this.#environment.api.catalog();
+    const catalog = await this.#environment.api.catalog().catch((error) => {
+      this.#status(`Could not read the catalog: ${error.message}`, true);
+      return null;
+    });
+    if (!catalog) return;
     const check = new DraftCheck(catalog[CatalogKey.LIMITS], catalog[CatalogKey.DEFAULT_APPEARANCE]);
     this.#state = new DraftState(check);
     this.#state.setResources(catalog[CatalogKey.RESOURCES]);
@@ -307,6 +311,14 @@ export class BuilderPage {
     this.#render(this.#state.draft);
     const scene = this.#environment.query.get(BuilderPageParameter.SCENE);
     if (scene && !restored) await this.#attempt(() => this.#openScene(scene));
+  }
+
+  /**
+   * Say in the status line that the page could not start, ending the waiting sign.
+   * @param {string} message Why.
+   */
+  fail(message) {
+    this.#status(`The scene builder could not start: ${message}`, true);
   }
 
   /**
@@ -401,7 +413,7 @@ export class BuilderPage {
   async #upload(file, metres) {
     const format = file.name.split(SUFFIX_SEPARATOR).pop().toLowerCase();
     if (!UPLOAD_FORMATS.includes(format)) throw new UnsupportedPointCloudFile(file.name);
-    this.#status(
+    this.#waiting(
       Object.values(ScanFormat).includes(format)
         ? `Uploading ${file.name} and turning it into a point cloud; a large scan takes a few minutes…`
         : `Checking and storing ${file.name}…`,
@@ -548,6 +560,15 @@ export class BuilderPage {
       this.#readyMessage = message;
       this.#pageStatus.loading('Loading the models…');
     } else this.#pageStatus.ready(message);
+  }
+
+  /**
+   * @param {string} message What the page waits for, shown with the waiting sign until
+   *   the next message.
+   */
+  #waiting(message) {
+    this.#readyMessage = null;
+    this.#pageStatus.loading(message);
   }
 
   /**

@@ -9,7 +9,6 @@ import { EventBus } from '../core/event-bus.js';
 import { describeRobotTask } from '../core/robot-task.js';
 import { layoutOf, liveAddressOf, panelOf, robotTaskOf, sceneAlone, sceneOf, withLive, withNewest, withScene } from '../core/scene-address.js';
 import { PageStatus } from '../core/page-status.js';
-import { Progress } from '../core/busy.js';
 import {
   Capability,
   CollisionChecksKey,
@@ -17,6 +16,7 @@ import {
   LiveInfoKey,
   LiveRoute,
   LiveStateKey,
+  PageState,
   RecordingState,
   RecordingStatusKey,
   SceneKey,
@@ -232,7 +232,7 @@ export class Application {
   #clock = null;
 
   /**
-   * Cancels the scene being loaded when another is chosen.
+   * Cancels the scene being loaded when another is chosen; null once no scene loads.
    * @type {AbortController|null}
    */
   #loading = null;
@@ -596,15 +596,16 @@ export class Application {
     this.#loading?.abort();
     const loading = new AbortController();
     this.#loading = loading;
-    this.#status.loading(`Loading ${name}…`);
+    this.#status.loadingFiles(name);
     this.#picker?.setBusy(true);
     this.bus.publish(ViewerEvent.SCENE_LOADING, name);
     const loader = new SceneLoader(this.#api);
-    const progress = (loaded, total) => this.#status.loading(`Loading ${name}: ${loaded} of ${total} files`, new Progress(loaded, total));
+    const progress = (loaded, total) => this.#status.loadingFiles(name, loaded, total);
     const loaded = await loader.load(name, this.#view, this.#lighting, loading.signal, progress).catch((error) => {
       if (!loading.signal.aborted) this.#fail(`Could not show ${name}: ${error.message}`);
       return null;
     });
+    if (this.#loading === loading) this.#loading = null;
     if (!loading.signal.aborted) this.#picker?.setBusy(false);
     if (!loaded) return;
     this.#highlights.clear();
@@ -632,9 +633,22 @@ export class Application {
     this.#continueView(name);
     this.#rememberScene(name);
     this.#elements.stageMessage.hidden = true;
-    const missing = loaded.missingFiles().length;
-    this.#status.ready(missing ? `Showing ${name}; ${missing} files could not be loaded (see Details)` : `Showing ${name}`);
+    this.#sayShown();
     this.bus.publish(ViewerEvent.SCENE_LOADED, loaded);
+  }
+
+  /**
+   * Say in the status line which scene the page shows, and how many of its files could
+   * not be loaded.
+   */
+  #sayShown() {
+    if (!this.#scene) {
+      this.#status.ready('Not following a live publisher; no scene is shown.');
+      return;
+    }
+    const name = this.#scene.name;
+    const missing = this.#scene.missingFiles().length;
+    this.#status.ready(missing ? `Showing ${name}; ${missing} files could not be loaded (see Details)` : `Showing ${name}`);
   }
 
   /**
@@ -726,6 +740,8 @@ export class Application {
     this.#livePanel.showConnecting(false, null);
     this.#elements.statusLine.dataset.live = 'false';
     this.#showLiveConnection(null);
+    // the line waited for the publisher, unless a scene still loads and will say so itself
+    if (this.#status.state === PageState.LOADING && !this.#loading) this.#sayShown();
   }
 
   /**
