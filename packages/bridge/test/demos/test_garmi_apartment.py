@@ -5,9 +5,6 @@ stepped, recorded and measured; skipped where the apartment's ROS package is not
 
 from __future__ import annotations
 
-import itertools
-
-import numpy as np
 import pytest
 
 from cramera.locations import DataLocations
@@ -26,13 +23,13 @@ from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.scene import SceneDescription
 from cramera_protocol.query_steps import QuerySteps, StepPhase
 from coraplex.robot_plans.actions.composite.transporting import TransportAction
+from semantic_digital_twin.reasoning.predicates import SupportedBy
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Bowl,
     Drawer,
     Spoon,
 )
 from semantic_digital_twin.world import World
-from semantic_digital_twin.world_description.world_entity import Body
 
 packages = pytest.importorskip("ament_index_python.packages")
 
@@ -41,51 +38,8 @@ if APARTMENT_PACKAGE not in packages.get_packages_with_prefixes():
 
 RESTING_TOLERANCE = 0.001
 """
-How far, in metres, an object resting on a surface may hover above it.
+How far, in metres, an object resting on a surface may stand above it or sink into it.
 """
-
-
-def bounding_box_corners(body: Body, frame_T_body: np.ndarray) -> np.ndarray:
-    """
-    :param body: The body whose collision shapes are bounded.
-    :param frame_T_body: Where the body is, in the frame the corners are wanted in.
-    :return: The corners of the body's bounding box there, one per row.
-    """
-    box = body.collision.bounding_box_collection_in_frame(
-        reference_frame=body
-    ).bounding_box()
-    corners = np.array(
-        [
-            [x, y, z, 1.0]
-            for x, y, z in itertools.product(
-                (box.min_x, box.max_x), (box.min_y, box.max_y), (box.min_z, box.max_z)
-            )
-        ]
-    )
-    return (frame_T_body @ corners.T).T[:, :3]
-
-
-def height_above(surface: Body, corners: np.ndarray) -> float:
-    """
-    :param surface: The body an object rests on, whose z-axis points up.
-    :param corners: The corners of the object's bounding box in the surface's frame.
-    :return: How far the object's lowest point is above the top of the surface's
-        collision shapes beneath it.
-    """
-    boxes = surface.collision.bounding_box_collection_in_frame(
-        reference_frame=surface
-    ).bounding_boxes
-    tops = []
-    for x, y, _ in corners:
-        beneath = [
-            box.max_z
-            for box in boxes
-            if box.min_x <= x <= box.max_x and box.min_y <= y <= box.max_y
-        ]
-        assert beneath, f"({x:.3f}, {y:.3f}) is not over the {surface.name.name}"
-        tops.append(max(beneath))
-    return float(corners[:, 2].min() - max(tops))
-
 
 # %% fixtures
 
@@ -120,23 +74,32 @@ def apartment() -> World:
 def test_the_bowl_stands_on_the_counter_and_the_spoon_lies_in_its_drawer(apartment):
     bowl = apartment.get_body_by_name(SceneBody.BOWL)
     spoon = apartment.get_body_by_name(SceneBody.SPOON)
-    counter = apartment.get_body_by_name(SceneBody.COUNTER)
-    corners = bounding_box_corners(
-        bowl, apartment.compute_forward_kinematics_np(counter, bowl)
-    )
-    assert 0.0 <= height_above(counter, corners) <= RESTING_TOLERANCE
+    assert SupportedBy(
+        supported=bowl,
+        supporting=apartment.get_body_by_name(SceneBody.COUNTER),
+        contact_tolerance=RESTING_TOLERANCE,
+        maximum_intersection_height=RESTING_TOLERANCE,
+    )()
     assert spoon.parent_connection.parent.name.name == SceneBody.SPOON_DRAWER
     assert apartment.get_semantic_annotations_by_type(Bowl)
     assert apartment.get_semantic_annotations_by_type(Spoon)
 
 
-def test_both_targets_lie_on_the_table(apartment):
-    table = apartment.get_body_by_name(SceneBody.TABLE)
+def test_both_targets_lie_on_the_table():
+    # The objects are moved to their targets, so the test builds a world of its own.
+    world = GarmiApartmentEnvironment().create_world()
+    table = world.get_body_by_name(SceneBody.TABLE)
     for name, target in demo().targets.items():
-        corners = bounding_box_corners(
-            apartment.get_body_by_name(name), target.transform.to_np()
-        )
-        assert 0.0 <= height_above(table, corners) <= RESTING_TOLERANCE, name
+        body = world.get_body_by_name(name)
+        body.parent_connection.origin = target.pose(
+            reference_frame=table
+        ).to_coordinate_change()
+        assert SupportedBy(
+            supported=body,
+            supporting=table,
+            contact_tolerance=RESTING_TOLERANCE,
+            maximum_intersection_height=RESTING_TOLERANCE,
+        )(), name
 
 
 def test_the_furniture_is_annotated(apartment):
