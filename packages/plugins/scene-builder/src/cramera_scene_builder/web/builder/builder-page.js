@@ -17,7 +17,7 @@ import {
 } from '../../../protocol.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { DraftCheck } from './draft-check.js';
-import { BuilderHeader, DraftMenu, MenuActions, UPLOAD_FORMATS, ViewToolbar } from './draft-menu.js';
+import { BuilderHeader, DraftMenu, MenuActions, MODEL_FORMATS, UPLOAD_FORMATS, ViewToolbar } from './draft-menu.js';
 import { DraftRecovery } from './draft-recovery.js';
 import { DraftState } from './draft-state.js';
 import { DraftViewListeners, Selection, TransformMode } from './draft-view.js';
@@ -67,6 +67,23 @@ export class UnsupportedPointCloudFile extends Error {
    */
   constructor(name) {
     super(`${name} is no ${UPLOAD_FORMATS.join(', ').toUpperCase()} file.`);
+    /**
+     * The file's name.
+     * @type {string}
+     */
+    this.name = name;
+  }
+}
+
+/**
+ * A file chosen as a model that is no model file the builder reads.
+ */
+export class UnsupportedModelFile extends Error {
+  /**
+   * @param {string} name The file's name.
+   */
+  constructor(name) {
+    super(`${name} is no ${MODEL_FORMATS.join(', ').toUpperCase()} file.`);
     /**
      * The file's name.
      * @type {string}
@@ -431,6 +448,26 @@ export class BuilderPage {
   }
 
   /**
+   * Upload a model, which the server keeps as a URDF, and place it.
+   * @param {File} file A URDF or USD file.
+   */
+  async #uploadModel(file) {
+    const format = file.name.split(SUFFIX_SEPARATOR).pop().toLowerCase();
+    if (!MODEL_FORMATS.includes(format)) throw new UnsupportedModelFile(file.name);
+    const name = file.name.slice(0, -(format.length + SUFFIX_SEPARATOR.length));
+    this.#waiting(`Reading ${file.name} with the world's parsers…`);
+    const revision = this.#revision;
+    const resource = await this.#environment.api.uploadModel(file, format, name);
+    const catalog = await this.#environment.api.catalog();
+    this.#state.setResources(catalog[CatalogKey.RESOURCES]);
+    this.#parts.library.show(catalog[CatalogKey.RESOURCES]);
+    if (revision !== this.#revision) return;
+    const instance = this.#state.add(resource[ResourceKey.IDENTIFIER]);
+    this.#select(new Selection(instance[InstanceKey.IDENTIFIER]));
+    this.#status(`Placed ${resource[ResourceKey.NAME]}; the library keeps it for later drafts.`);
+  }
+
+  /**
    * Start an empty draft.
    */
   #newDraft() {
@@ -612,6 +649,7 @@ export class BuilderPage {
       importFile: (file) => this.#attempt(() => this.#importFile(file)),
       exportDraft: () => this.#attempt(() => this.#exportDraft()),
       upload: (file, metres) => this.#attempt(() => this.#upload(file, metres)),
+      uploadModel: (file) => this.#attempt(() => this.#uploadModel(file)),
       setMode: (mode) => this.#setMode(mode),
       frameSelection: () => this.#view?.frameSelection(),
       frameAll: () => this.#view?.frameAll(),

@@ -539,6 +539,47 @@ class UrdfSourceNotFound(ExportError):
         return f"The URDF source {self.source!r} does not exist."
 
 
+@dataclass
+class UnreadableModelFile(ExportError):
+    """
+    An uploaded model file the world's parser for its format cannot read.
+    """
+
+    name: str
+    """
+    The model's name.
+    """
+
+    reason: str
+    """
+    What the parser reported.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.UNPROCESSABLE_ENTITY
+
+    def message(self) -> str:
+        return f"The model {self.name!r} cannot be read: {self.reason}"
+
+
+@dataclass
+class ModelWithoutShapes(ExportError):
+    """
+    An uploaded model file whose world has no shape to show.
+    """
+
+    name: str
+    """
+    The model's name.
+    """
+
+    def status(self) -> HTTPStatus:
+        return HTTPStatus.UNPROCESSABLE_ENTITY
+
+    def message(self) -> str:
+        return f"The model {self.name!r} has no visual or collision shape to place."
+
+
 # %% scenes
 
 

@@ -233,10 +233,12 @@ from cramera_protocol.scene_builder import (
     ResourceKey,
     ResourceKind,
     ScanFormat,
+    ModelFormat,
     SceneBuilderFile,
     SceneBuilderName,
     SceneBuilderRoute,
     TemplateParameter,
+    ModelUploadParameter,
 )
 from cramera_protocol.live_messages import (
     AcknowledgementKey,
@@ -563,6 +565,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     SceneBuilderFile,
     SceneBuilderRoute,
     TemplateParameter,
+    ModelUploadParameter,
     BuilderPageParameter,
     ResourceKind,
     ResourceCategory,
@@ -570,6 +573,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     NoticeKey,
     PointCloudFormat,
     ScanFormat,
+    ModelFormat,
     PrimitiveShape,
     PointCloudKey,
     ResourceKey,
