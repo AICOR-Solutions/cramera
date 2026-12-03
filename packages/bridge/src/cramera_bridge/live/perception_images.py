@@ -398,7 +398,7 @@ class WorldModelCamera(PerceptionCamera):
         near, far = self.nearest_surface(camera), self.farthest_surface(camera)
         intersections = self.tracer.ray_test(
             origins,
-            origins + directions * far,
+            origins + directions,
             multiple_hits=True,
             min_distance=near,
             max_distance=far,
