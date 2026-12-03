@@ -395,7 +395,7 @@ class PlanBuilderTools:
         wait_seconds: Annotated[
             int,
             Field(description="How long to wait for the end, at most.", ge=0, le=3600),
-        ] = 600,
+        ] = 240,
     ) -> Dict[str, Any]:
         mode = SimulationMode.PHYSICS if physics else SimulationMode.NO_PHYSICS
         return self.wait_for_end(self.session.simulate(mode), wait_seconds).to_json()

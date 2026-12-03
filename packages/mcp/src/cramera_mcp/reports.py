@@ -18,6 +18,7 @@ from cramera_protocol.plan_builder import (
     StepState,
 )
 from cramera_protocol.validation import ValidationReport
+from cramera_mcp.simulation import SimulationMode
 
 # %% validation
 
@@ -217,7 +218,10 @@ class RunProgress:
         )
         answer: Dict[str, Any] = {
             "state": status.state.value,
-            "mode": None if status.mode is None else status.mode.value,
+            "simulation": next(
+                (mode.value for mode in SimulationMode if mode.run_mode is status.mode),
+                None if status.mode is None else status.mode.value,
+            ),
             "ended": self.ended,
             "stepsDone": done,
             "stepsTotal": self.total_steps(),
