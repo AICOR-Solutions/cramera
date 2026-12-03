@@ -381,19 +381,28 @@ class StepArguments:
             object_identifier=self.object_identifier(),
         )
 
-    def late_destination_fields(self) -> List[ActionField]:
+    def destinations(self) -> Dict[str, Destination]:
         """
-        :return: The step's fields accepting a surface whose destination is only known
-            once the plan is grounded: in a zone, on top of an object, at a marker or
-            into a container.
+        :return: The destination of each of the step's fields accepting a surface, by
+            the field's name, in the order of the action's fields.
         """
-        return [
-            offered
+        return {
+            offered.name: Destination.from_json(self.step.values[offered.name])
             for offered in self.action.schema.fields
-            if offered.accepts_surface
-            and offered.name in self.step.values
-            and Destination.from_json(self.step.values[offered.name]).is_grounded_late
-        ]
+            if offered.accepts_surface and offered.name in self.step.values
+        }
+
+    def late_destinations(self) -> Dict[str, Destination]:
+        """
+        :return: The step's destinations only known once the plan is grounded, by the
+            field's name: in a zone, on top of an object, at a marker or into a
+            container.
+        """
+        return {
+            name: destination
+            for name, destination in self.destinations().items()
+            if destination.is_grounded_late
+        }
 
     def objects_expected_in_place(self) -> List[str]:
         """
@@ -401,11 +410,7 @@ class StepArguments:
             it left them: those it acts on, unless it puts its object down, which it
             holds then, and the object it puts it on top of or into.
         """
-        destinations = [
-            Destination.from_json(self.step.values[offered.name])
-            for offered in self.action.schema.fields
-            if offered.accepts_surface and offered.name in self.step.values
-        ]
+        destinations = self.destinations().values()
         if not destinations:
             return [
                 self.step.values[offered.name]
@@ -428,10 +433,9 @@ class StepArguments:
             :meth:`placement_failure` tells beforehand.
         """
         resolved = {}
-        for offered in self.late_destination_fields():
-            destination = Destination.from_json(self.step.values[offered.name])
+        for name, destination in self.late_destinations().items():
             pose = self.placing().pose(destination)
-            resolved[offered.name] = Destination(
+            resolved[name] = Destination(
                 placement=PlacementMode.POSE,
                 pose=NumericPose.of_matrix(pose.to_np()).published(),
                 container=(
@@ -450,13 +454,14 @@ class StepArguments:
             container; None when each destination resolves to a free pose.
         """
         placing = self.placing()
-        for offered in self.late_destination_fields():
-            destination = Destination.from_json(self.step.values[offered.name])
+        for destination in self.late_destinations().values():
             if placing.find_pose(destination) is None:
                 return placing.not_found(destination)
-        for offered in self.pose_destination_fields():
-            destination = Destination.from_json(self.step.values[offered.name])
-            if destination.container is not None:
+        for destination in self.destinations().values():
+            if (
+                destination.placement is not PlacementMode.POSE
+                or destination.container is not None
+            ):
                 continue
             pose = destination.pose
             taker = placing.find_taker(
@@ -468,30 +473,13 @@ class StepArguments:
                 return PlaceTaken(pose.x, pose.y, placing.object_identifier, taker)
         return None
 
-    def pose_destination_fields(self) -> List[ActionField]:
-        """
-        :return: The step's fields accepting a surface whose destination is a pose the
-            plan names.
-        """
-        return [
-            offered
-            for offered in self.action.schema.fields
-            if offered.accepts_surface
-            and offered.name in self.step.values
-            and Destination.from_json(self.step.values[offered.name]).placement
-            is PlacementMode.POSE
-        ]
-
     def container_destination(self) -> Optional[str]:
         """
         :return: The identity of the container the step lets its object go into, as
             the plan names it or as its grounding resolved it; None for a step putting
             none into a container.
         """
-        for offered in self.action.schema.fields:
-            if not offered.accepts_surface or offered.name not in self.step.values:
-                continue
-            destination = Destination.from_json(self.step.values[offered.name])
+        for destination in self.destinations().values():
             if destination.placement is PlacementMode.INTO:
                 return destination.object
             if destination.container is not None:

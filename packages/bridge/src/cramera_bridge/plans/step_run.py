@@ -63,7 +63,7 @@ from cramera_bridge.plans.run_log import (
 )
 from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
 from cramera_bridge.plans.site import RobotSite
-from cramera_bridge.plans.steps import StepActions, StepArguments
+from cramera_bridge.plans.steps import StepActions
 from cramera_bridge.plans.world import PlannedGraspable, PlannedObjects
 from cramera_protocol.detection import DetectedObjectReference, DetectionRegion
 from cramera_protocol.plan_builder import PlanStep
@@ -738,6 +738,13 @@ class StepRun:
     """
 
     @property
+    def step_actions(self) -> StepActions:
+        """
+        Builds the steps' actions and arguments in the run's world.
+        """
+        return StepActions(self.context, self.bodies, self.actions, site=self.site)
+
+    @property
     def attempts(self) -> int:
         """
         How many attempts a step has at most.
@@ -796,9 +803,7 @@ class StepRun:
         :param progress: Learns of the step's look where it operates.
         :return: The step's action, beside the gaze of its look where it operates.
         """
-        node = StepActions(
-            self.context, self.bodies, self.actions, site=self.site
-        ).action(scheduled.resolved)
+        node = self.step_actions.action(scheduled.resolved)
         look = OperationSiteLook.from_step(
             step=scheduled.step, robot=self.context.robot, bodies=self.bodies
         )
@@ -826,12 +831,11 @@ class StepRun:
             settling of the object it lets go into a container, see
             :meth:`settling`.
         """
+        checked = self.checked_step_node(scheduled, action)
         settling = self.settling(scheduled)
-        if settling is not None:
-            return StepSequence(
-                nodes=[self.checked_step_node(scheduled, action), settling]
-            )
-        return self.checked_step_node(scheduled, action)
+        if settling is None:
+            return checked
+        return StepSequence(nodes=[checked, settling])
 
     def settling(self, scheduled: ScheduledStep) -> Optional[SettleIntoContainer]:
         """
@@ -842,13 +846,7 @@ class StepRun:
         """
         if self.contact_carries_objects:
             return None
-        arguments = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.resolved,
-            site=self.site,
-        )
+        arguments = self.step_actions.arguments_of(scheduled.resolved)
         container = arguments.container_destination()
         if container is None:
             return None
@@ -1004,14 +1002,9 @@ class StepRun:
         :return: The arm its grounding chose for it, by the protocol's identifier, when
             the step leaves its arm to be chosen; else None.
         """
-        arguments = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.step,
-            site=self.site,
-        )
-        open_field = arguments.find_open_arm_field()
+        open_field = self.step_actions.arguments_of(
+            scheduled.step
+        ).find_open_arm_field()
         if open_field is None:
             return None
         return scheduled.resolved.values.get(open_field)
@@ -1024,12 +1017,8 @@ class StepRun:
             when it names no object.
         """
         reference = DetectedObjectReference(scheduled.step.identifier).text
-        acted_on = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.resolved,
-            site=self.site,
+        acted_on = self.step_actions.arguments_of(
+            scheduled.resolved
         ).object_identifier()
         named = reference if reference in self.bodies else acted_on
         if named not in self.bodies:
@@ -1349,14 +1338,9 @@ class StepRun:
             chose, when it leaves its arm to be chosen between a left and a right one;
             else None.
         """
-        arguments = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.step,
-            site=self.site,
-        )
-        open_field = arguments.find_open_arm_field()
+        open_field = self.step_actions.arguments_of(
+            scheduled.step
+        ).find_open_arm_field()
         if open_field is None:
             return None
         chosen = ENUM_NAMES.member(Arms, scheduled.resolved.values[open_field])

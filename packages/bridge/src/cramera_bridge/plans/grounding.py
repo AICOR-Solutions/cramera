@@ -55,7 +55,7 @@ from cramera_bridge.plans.safety import WORKSPACE_MARGIN, RobotSafety
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.steps import StepActions, StepArguments
 from cramera_protocol.detection import DetectedObjectReference
-from cramera_protocol.plan_builder import Destination, PlacementMode, PlanStep
+from cramera_protocol.plan_builder import PlacementMode, PlanStep
 from cramera_protocol.robot_profile import SafetyLimits
 from cramph.composites import Sequence as StepSequence
 from cramph.composites import StatementNode
@@ -211,17 +211,14 @@ class GroundedStep:
                 step=self.step.identifier, verdict=StepVerdict.UNCHECKED
             )
         images = [image.to_inline_image() for image in self.images]
-        if self.check.verdict is ValidationVerdict.ASSUMED:
+        if self.check.verdict is not ValidationVerdict.FAILED:
             return StepValidation(
                 step=self.step.identifier,
-                verdict=StepVerdict.ASSUMED,
-                arm=arm,
-                images=images,
-            )
-        if self.check.verdict is ValidationVerdict.VALID:
-            return StepValidation(
-                step=self.step.identifier,
-                verdict=StepVerdict.VALID,
+                verdict=(
+                    StepVerdict.ASSUMED
+                    if self.check.verdict is ValidationVerdict.ASSUMED
+                    else StepVerdict.VALID
+                ),
                 arm=arm,
                 images=images,
             )
@@ -584,12 +581,19 @@ class PlanGrounding:
             return None
         arguments = self.arguments(step)
         body = arguments.acted_on()
-        if body is None or any(
-            GripperHolds(end_effector=arm.end_effector, body=body)()
-            for arm in self.copied_context.robot.all_arms
-        ):
+        if body is None or self.is_held(body):
             return None
         return PlaceBeforePick(arguments.object_identifier())
+
+    def is_held(self, body: Body) -> bool:
+        """
+        :param body: An object of the plan in the copy.
+        :return: Whether an arm of the copy holds it.
+        """
+        return any(
+            GripperHolds(end_effector=arm.end_effector, body=body)()
+            for arm in self.copied_context.robot.all_arms
+        )
 
     def picks_up(self, step: PlanStep) -> bool:
         """
@@ -610,10 +614,7 @@ class PlanGrounding:
             return None
         arguments = self.arguments(step)
         body = arguments.acted_on()
-        if body is None or not any(
-            GripperHolds(end_effector=arm.end_effector, body=body)()
-            for arm in self.copied_context.robot.all_arms
-        ):
+        if body is None or not self.is_held(body):
             return None
         identifier = arguments.object_identifier()
         return PickOfHeldObject(
@@ -840,10 +841,7 @@ class PlanGrounding:
         :return: Where in the world it puts its object down, at a zone's middle; None
             when it puts none down or the place is only found when grounded.
         """
-        for offered in self.actions.named(step.action).schema.fields:
-            if not offered.accepts_surface or offered.name not in step.values:
-                continue
-            destination = Destination.from_json(step.values[offered.name])
+        for destination in self.arguments(step).destinations().values():
             if destination.placement is PlacementMode.ZONE:
                 area = self.site.zone(destination.zone).area
                 plan_point = [
@@ -875,10 +873,7 @@ class PlanGrounding:
         :return: Where the step puts its object down, as a person reads it; where it
             leaves it when it puts none down.
         """
-        for offered in self.actions.named(step.action).schema.fields:
-            if not offered.accepts_surface or offered.name not in step.values:
-                continue
-            destination = Destination.from_json(step.values[offered.name])
+        for destination in self.arguments(step).destinations().values():
             if destination.placement is PlacementMode.ZONE:
                 return f"into {destination.zone}"
             if destination.placement is PlacementMode.ON_TOP_OF:
@@ -959,33 +954,26 @@ class PlanGrounding:
             self.picked_at[arguments.object_identifier()] = self.step_numbers[
                 step.identifier
             ]
+        grounded = GroundedStep(
+            step=step,
+            check=check,
+            resolved_destinations=resolved,
+            expected_positions=expected,
+        )
         if open_field is None and held:
             # the arm holding the object the step acts on is the step's arm
             held_field, held_arm = next(iter(held.items()))
-            return GroundedStep(
-                step=step,
-                check=check,
-                arm=ENUM_NAMES.member(Arms, held_arm),
-                arm_field=held_field,
-                resolved_destinations=resolved,
-                expected_positions=expected,
+            return replace(
+                grounded, arm=ENUM_NAMES.member(Arms, held_arm), arm_field=held_field
             )
         if open_field is None or check.grounded_action is None:
-            return GroundedStep(
-                step=step,
-                check=check,
-                resolved_destinations=resolved,
-                expected_positions=expected,
-            )
-        return GroundedStep(
-            step=step,
-            check=check,
+            return grounded
+        return replace(
+            grounded,
             arm=RobotArms(self.copied_context.robot).find_side(
                 vars(check.grounded_action)[arguments.action.field_name(open_field)]
             ),
             arm_field=open_field,
-            resolved_destinations=resolved,
-            expected_positions=expected,
         )
 
     def looking_where_it_operates(

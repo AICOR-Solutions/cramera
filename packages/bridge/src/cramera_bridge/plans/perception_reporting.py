@@ -56,15 +56,23 @@ How long, after a plan ended, its detections' answers are waited for; RoboKudo
 published them as it answered, before the plan could go on.
 """
 
-SAME_BOX_METRES = 0.001
-"""
-How close the corners of two boxes lie when they are the same box.
-"""
-
 SAME_SPOT_METRES = 0.001
 """
-How close two positions of an object lie when they are the same spot.
+How close, along each axis, two points lie when they are the same spot, such as two
+corners of the same box.
 """
+
+
+def is_same_spot(first: Vector3, second: Vector3) -> bool:
+    """
+    :return: Whether the two points are the same spot, see :data:`SAME_SPOT_METRES`.
+    """
+    return (
+        abs(first.x - second.x) < SAME_SPOT_METRES
+        and abs(first.y - second.y) < SAME_SPOT_METRES
+        and abs(first.z - second.z) < SAME_SPOT_METRES
+    )
+
 
 # %% the run log entry
 
@@ -325,11 +333,7 @@ class PerceptionReporting(ExecutorExtension):
             ),
             None,
         )
-        if validated is None or (
-            abs(validated.x - grounded.x) < SAME_SPOT_METRES
-            and abs(validated.y - grounded.y) < SAME_SPOT_METRES
-            and abs(validated.z - grounded.z) < SAME_SPOT_METRES
-        ):
+        if validated is None or is_same_spot(validated, grounded):
             return None
         return validated
 
@@ -442,15 +446,8 @@ class PerceptionReporting(ExecutorExtension):
             ),
             world,
         )
-        corners = [
-            (box.minimum, table.minimum),
-            (box.maximum, table.maximum),
-        ]
-        return all(
-            abs(mine.x - theirs.x) < SAME_BOX_METRES
-            and abs(mine.y - theirs.y) < SAME_BOX_METRES
-            and abs(mine.z - theirs.z) < SAME_BOX_METRES
-            for mine, theirs in corners
+        return is_same_spot(box.minimum, table.minimum) and is_same_spot(
+            box.maximum, table.maximum
         )
 
     # %% what came back

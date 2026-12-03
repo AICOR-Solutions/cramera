@@ -363,16 +363,10 @@ class PerceptionSearch:
     def looked_for(self) -> str:
         """
         :return: The object looked for as a person names it: "the red cube" for the
-            plan's red_cube, else by its color.
+            plan's red_cube, else by its color, "a red object", or "an object".
         """
         if self.target:
             return f"the {object_name(self.target)}"
-        return self.kind()
-
-    def kind(self) -> str:
-        """
-        :return: "a red object", or "an object" for any color.
-        """
         return f"a {self.color} object" if self.color else "an object"
 
     def name(self) -> str:
@@ -445,11 +439,7 @@ class PerceptionSearch:
         if taken is not None:
             raised = self.raised(taken)
             return f"{self.found(taken)}{'; ' + raised if raised else ''}."
-        outside = [
-            seen
-            for seen in objects
-            if seen.verdict is ReportedObjectVerdict.OUTSIDE_BOX
-        ]
+        outside = self.outside(objects)
         if outside and self.grounded is not None:
             nearest = min(outside, key=lambda seen: seen.distance)
             return (
@@ -478,6 +468,18 @@ class PerceptionSearch:
         """
         return next((seen for seen in objects if seen.verdict in TAKEN_VERDICTS), None)
 
+    @staticmethod
+    def outside(objects: List[ReportedObject]) -> List[ReportedObject]:
+        """
+        :param objects: The objects reported, judged.
+        :return: Those of the kind looked for that lay outside the box looked in.
+        """
+        return [
+            seen
+            for seen in objects
+            if seen.verdict is ReportedObjectVerdict.OUTSIDE_BOX
+        ]
+
     # %% the warnings
 
     def warnings(self, objects: List[ReportedObject]) -> List[str]:
@@ -488,11 +490,7 @@ class PerceptionSearch:
             taken, and those ignored beside the one taken.
         """
         taken = self.taken(objects)
-        outside = [
-            seen
-            for seen in objects
-            if seen.verdict is ReportedObjectVerdict.OUTSIDE_BOX
-        ]
+        outside = self.outside(objects)
         if taken is None:
             return [self.not_used(outside)] if outside else []
         warnings = [self.mismeasured(taken)] if taken.size_differs else []

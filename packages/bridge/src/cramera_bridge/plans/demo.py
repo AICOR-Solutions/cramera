@@ -47,7 +47,7 @@ from cramera_bridge.plans.safety import RobotSafety
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.perception_reporting import PerceptionReporting
 from cramera_bridge.plans.step_run import AttemptPlan, ScheduledStep, StepRun
-from cramera_bridge.plans.steps import StepArguments
+from cramera_bridge.plans.steps import StepActions
 from cramera_bridge.plans.workspace import RobotAnnotations
 from cramera_bridge.plans.world import EmptyFloor, PlannedObjects
 from cramera_bridge.scenes.bundle_world import PoseText
@@ -680,15 +680,11 @@ class PlannedTaskDemo(RobotTaskDemo):
         :return: Whether it leaves its arm open, or a destination only known once the
             plan is grounded.
         """
-        arguments = StepArguments(
-            context=context,
-            bodies=self.bodies,
-            action=self.discovered_actions.named(step.action),
-            step=step,
-            site=self.site,
-        )
+        arguments = StepActions(
+            context, self.bodies, self.discovered_actions, site=self.site
+        ).arguments_of(step)
         return arguments.find_open_arm_field() is not None or bool(
-            arguments.late_destination_fields()
+            arguments.late_destinations()
         )
 
     def on_record_saving(self) -> None:

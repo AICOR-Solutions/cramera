@@ -77,12 +77,6 @@ class ContainerInterior:
     Which share of the container's height, from its bottom, its floor shapes end in.
     """
 
-    def boxes(self) -> List[ShapeBox]:
-        """
-        :return: The box around each collision shape, in the container's own frame.
-        """
-        return self.shape_boxes
-
     @cached_property
     def shape_boxes(self) -> List[ShapeBox]:
         """
@@ -101,7 +95,7 @@ class ContainerInterior:
         :return: The lowest and the highest corner of the box around all its shapes,
             in its own frame.
         """
-        boxes = self.boxes()
+        boxes = self.shape_boxes
         return (
             np.min([box.low for box in boxes], axis=0),
             np.max([box.high for box in boxes], axis=0),
@@ -121,7 +115,7 @@ class ContainerInterior:
             its :meth:`floor_ceiling`.
         """
         ceiling = self.floor_ceiling()
-        return [box for box in self.boxes() if box.high[2] <= ceiling]
+        return [box for box in self.shape_boxes if box.high[2] <= ceiling]
 
     def walls(self) -> List[ShapeBox]:
         """
@@ -129,7 +123,7 @@ class ContainerInterior:
             reaching above its :meth:`floor_ceiling`.
         """
         ceiling = self.floor_ceiling()
-        return [box for box in self.boxes() if box.high[2] > ceiling]
+        return [box for box in self.shape_boxes if box.high[2] > ceiling]
 
     def holds_things(self) -> bool:
         """
