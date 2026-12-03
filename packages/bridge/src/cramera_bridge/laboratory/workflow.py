@@ -409,9 +409,7 @@ class VesselPlacing:
         :param world: The world holding the vessel.
         :return: The distance between the vessel's bottom and its target, in metres.
         """
-        desired = world.transform(
-            self.target.to_coordinate_change(), world.root
-        ).to_np()
+        desired = world.transform(self.target, world.root).to_np()
         return float(
             np.linalg.norm(self.vessel.global_pose.to_np()[:3, 3] - desired[:3, 3])
         )
@@ -832,11 +830,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         world = context.world
         shoulder = self.shoulder_offset(context)
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world).to_coordinate_change(),
-            world.root,
+            self.laboratory.slot_pose(move.source, world), world.root
         ).to_np()[:3, 3]
         holder = world.transform(
-            move.target.pose(self.laboratory, world).to_coordinate_change(), world.root
+            move.target.pose(self.laboratory, world), world.root
         ).to_np()[:3, 3]
         reach = source[1] - RACK_STAND.y
         pick = Stand(float(source[0]) + shoulder, RACK_STAND.y)
@@ -1059,11 +1056,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         grasp = self.grasp(context, vessel, grip)
         stands = self.storing_stands(context, move)
         holder = world.transform(
-            move.target.pose(self.laboratory, world).to_coordinate_change(), world.root
+            move.target.pose(self.laboratory, world), world.root
         ).to_np()[:3, 3]
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world).to_coordinate_change(),
-            world.root,
+            self.laboratory.slot_pose(move.source, world), world.root
         ).to_np()[:3, 3]
         in_front = Pose3Dimensional.from_xyz_quaternion(
             holder[0],

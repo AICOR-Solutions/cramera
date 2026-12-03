@@ -440,11 +440,11 @@ class CalibratedVesselApproach:
     ) -> Pose3Dimensional:
         target = tool_goal.reference_frame
         world = target._world
-        world_T_tool = world.transform(tool_goal.to_coordinate_change(), world.root)
+        world_T_tool = world.transform(tool_goal, world.root)
         world_T_lift = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=self.retreat_distance, reference_frame=world.root
         )
-        return world.transform(world_T_lift @ world_T_tool, target).pose
+        return world.transform(world_T_lift @ world_T_tool, target)
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
