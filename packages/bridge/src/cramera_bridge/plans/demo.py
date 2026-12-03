@@ -23,7 +23,7 @@ from cramera_bridge.plans.workspace import RobotAnnotations
 from cramera_bridge.plans.world import EmptyFloor, PlannedObjects
 from cramera_bridge.scenes.bundle_world import PoseText
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
-from cramera_protocol.bundle.index import SceneName
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH, SceneName
 from cramera_protocol.geometry import Pose as PlannedPose
 from cramph.composites import Sequence
 from cramph.node import StatechartNode
@@ -43,11 +43,6 @@ from semantic_digital_twin.world_description.world_entity import Body
 PLACEMENT_TOLERANCE = 0.1
 """
 How far, in metres, an object put down at a pose may end up from it.
-"""
-
-MAXIMUM_NAME_LENGTH = 64
-"""
-How long a recording's name may be, as :class:`SceneName` allows.
 """
 
 FIRST_REPEAT = 2
@@ -307,6 +302,6 @@ class PlannedTaskDemo(RobotTaskDemo):
         repeat = FIRST_REPEAT
         while (self.locations.local_scenes / name).exists():
             suffix = f"{NAME_PART_SEPARATOR}{repeat}"
-            name = f"{base[: MAXIMUM_NAME_LENGTH - len(suffix)]}{suffix}"
+            name = f"{base[: MAXIMUM_SCENE_NAME_LENGTH - len(suffix)]}{suffix}"
             repeat += 1
         return SceneName(name).text

@@ -30,17 +30,12 @@ from cramera_bridge.stored_runs.sources import (
     StoredRunEntry,
     StoredRunSources,
 )
-from cramera_protocol.bundle.index import SceneName
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH, SceneName
 from cramera_protocol.live_messages import (
     RecordingSaveRequest,
     SavedScene,
     SceneDestination,
 )
-
-SCENE_NAME_LENGTH = 64
-"""
-The longest bundle name, which a name made from a run's labels is cut to.
-"""
 
 UNLABELLED = "-"
 """
@@ -140,7 +135,7 @@ class EntrySceneName:
         """
         label = self.entry.task or DatabaseUri(self.uri).database_name() or UNNAMED_RUN
         name = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{label}-{self.entry.identifier}")
-        return name[-SCENE_NAME_LENGTH:]
+        return name[-MAXIMUM_SCENE_NAME_LENGTH:]
 
 
 # %% the command

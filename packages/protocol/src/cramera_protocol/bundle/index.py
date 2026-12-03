@@ -17,6 +17,11 @@ from cramera_protocol.exceptions import ProtocolError
 from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.version import CURRENT_VERSION, UNVERSIONED, ProtocolVersion
 
+MAXIMUM_SCENE_NAME_LENGTH = 64
+"""
+How many characters a bundle name holds at most.
+"""
+
 # %% names
 
 
@@ -49,7 +54,8 @@ class InvalidSceneName(ProtocolError):
 
     def message(self) -> str:
         return (
-            f"{self.name!r} is not a scene name: use 1 to 64 letters, digits, "
+            f"{self.name!r} is not a scene name: use 1 to "
+            f"{MAXIMUM_SCENE_NAME_LENGTH} letters, digits, "
             f"'_' or '-', and not one of {[member.value for member in ReservedSceneName]}."
         )
 
@@ -73,10 +79,11 @@ class SceneName:
     def is_valid(text: str) -> bool:
         """
         :param text: A proposed bundle name.
-        :return: Whether it is 1 to 64 letters, digits, ``_`` or ``-`` and not
-            reserved.
+        :return: Whether it is 1 to :data:`MAXIMUM_SCENE_NAME_LENGTH` letters, digits,
+            ``_`` or ``-`` and not reserved.
         """
-        allowed = re.fullmatch(r"[A-Za-z0-9_-]{1,64}", text) is not None
+        pattern = rf"[A-Za-z0-9_-]{{1,{MAXIMUM_SCENE_NAME_LENGTH}}}"
+        allowed = re.fullmatch(pattern, text) is not None
         return allowed and not SceneName.is_reserved(text)
 
     @staticmethod

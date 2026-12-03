@@ -18,14 +18,10 @@ from cramera_bridge.exceptions import (
     SceneNameTaken,
     UnknownStoredRun,
 )
-from cramera_bridge.stored_runs.command import (
-    SCENE_NAME_LENGTH,
-    EntrySceneName,
-    ReplayRunCommand,
-)
+from cramera_bridge.stored_runs.command import EntrySceneName, ReplayRunCommand
 from cramera_bridge.stored_runs.sources import StoredRunSources
 from cramera_protocol.bundle.files import BundleFile, ScenesDirectoryFile
-from cramera_protocol.bundle.index import SceneIndex
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH, SceneIndex
 from cramera_protocol.bundle.trajectory import Trajectory
 
 from ..dataset.stored_runs import (
@@ -142,7 +138,7 @@ def test_a_run_without_a_task_is_named_after_its_database(source, locations):
 def test_a_name_made_of_long_labels_is_cut_and_keeps_the_identifier():
     name = EntrySceneName(Entry("42", task="put " * 40), URI).text()
 
-    assert len(name) == SCENE_NAME_LENGTH
+    assert len(name) == MAXIMUM_SCENE_NAME_LENGTH
     assert name.endswith("_-42")
 
 
