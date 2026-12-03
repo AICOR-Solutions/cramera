@@ -18,6 +18,7 @@ from typing_extensions import List, Optional, Sequence
 
 from cramera.locations import DataLocations
 from cramera_bridge.live.recording_storage import RecordingStorage
+from cramera_bridge.stored_runs.database_uri import DatabaseUri
 from cramera_bridge.stored_runs.replay import (
     DEFAULT_FRAMES_PER_SECOND,
     StoredRunReplay,
@@ -43,6 +44,12 @@ The longest bundle name, which a name made from a run's labels is cut to.
 UNLABELLED = "-"
 """
 What a listing shows for a label the source does not give.
+"""
+
+UNNAMED_RUN = "run"
+"""
+What a bundle name made from a run's labels starts with when the run names no task and
+its database's URI names no database.
 """
 
 # %% arguments
@@ -111,7 +118,8 @@ class ReplayRunArgument(StrEnum):
 class EntrySceneName:
     """
     The bundle name a run is saved under when no name is given: its task, or else the
-    name of its database's file, and its identifier.
+    name of its database, and its identifier; never anything else of the database's URI,
+    such as a password or the address of its server.
     """
 
     entry: StoredRunEntry
@@ -129,7 +137,7 @@ class EntrySceneName:
         :return: The name, with every character a bundle name may not hold replaced and
             cut to the longest bundle name.
         """
-        label = self.entry.task or Path(self.uri).stem
+        label = self.entry.task or DatabaseUri(self.uri).database_name() or UNNAMED_RUN
         name = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{label}-{self.entry.identifier}")
         return name[-SCENE_NAME_LENGTH:]
 

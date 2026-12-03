@@ -142,6 +142,18 @@ def test_a_name_made_of_long_labels_is_cut_and_keeps_the_identifier():
     assert name.endswith("_-42")
 
 
+def test_a_name_made_of_a_server_uri_holds_only_the_database_name():
+    uri = "postgresql://robocasa:s3cret@db.lab.org/task_runs?sslmode=require"
+
+    assert EntrySceneName(Entry("12"), uri).text() == "task_runs-12"
+
+
+def test_a_name_made_of_a_uri_naming_no_database_says_it_is_a_run():
+    uri = "postgresql://robocasa:s3cret@db.lab.org"
+
+    assert EntrySceneName(Entry("12"), uri).text() == "run-12"
+
+
 def test_a_run_is_saved_under_the_name_and_task_given(source, locations):
     replaying = command(source, locations, "7", "--name", "demo", "--task", "push")
 
