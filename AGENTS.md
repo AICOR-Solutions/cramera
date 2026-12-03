@@ -42,3 +42,13 @@ grep -rnE --exclude-dir=build "^\s*(from|import) (coraplex|cramph|semantic_digit
 
 which lists nothing. `packages/bridge/test/test_cram_boundary.py` runs the same check in
 the test suite and fails on any such import.
+
+## Changelog entries go into `changelog.d/`
+
+A pull request does not edit `CHANGELOG.md`: when every pull request adds its entry at
+the top of the same section, every other open one conflicts after each merge. Add the
+entry as a file of its own, `changelog.d/<name>.<section>.md` with the section `added`,
+`fixed`, `changed` or `removed`, holding the bullets exactly as they go into
+`CHANGELOG.md` (see `changelog.d/README.md`). After the merge, the changelog workflow
+folds it into the release in progress. Check the entries with
+`python scripts/fold_changelog.py --check`.

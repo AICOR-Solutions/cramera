@@ -114,3 +114,9 @@ jobs:
         run: |
           python scripts/format_python.py
           git diff --exit-code
+
+      - name: Check the changelog entries
+        run: python scripts/fold_changelog.py --check
+
+      - name: Test the repository's scripts
+        run: python -m pytest -q scripts/test
