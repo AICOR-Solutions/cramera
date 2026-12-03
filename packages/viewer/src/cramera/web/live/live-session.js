@@ -4,12 +4,40 @@
  * answers, and reports them to the application.
  */
 
+import { RequestFailed } from '../core/viewer-api.js';
 import { Capability, LiveInfoKey, LiveRoute, LiveSceneKey, LiveStateKey, MarkerOverlayKey, ViewerEvent } from '../protocol.js';
 
 /**
  * How often each part of the publisher is polled, in milliseconds.
  */
 export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000 });
+
+/**
+ * How long a read may take before the publisher counts as busy, in milliseconds: a
+ * little longer than the viewer's relay waits, so a relayed read hears the relay say so,
+ * and a request that never settles does not keep its route from being polled again.
+ */
+export const READ_TIMEOUT = 35000;
+
+/**
+ * The status the viewer's relay answers with when the publisher took a request but did
+ * not answer it in time.
+ */
+const GATEWAY_TIMEOUT = 504;
+
+/**
+ * What a read returns when the publisher is there but did not answer in time.
+ */
+const BUSY = Symbol('busy');
+
+/**
+ * @param {Error} error Why a read failed.
+ * @returns {boolean} Whether the publisher took the request but did not answer it in
+ *   time, as opposed to not being there.
+ */
+function isBusy(error) {
+  return (error instanceof RequestFailed && error.status === GATEWAY_TIMEOUT) || error?.name === 'TimeoutError';
+}
 
 // %% callbacks
 
@@ -33,8 +61,10 @@ export class LiveListener {
    * @param {function(Object): void} showMarkers Draws a new marker overlay.
    * @param {function(Object): void} showMarkerTopics Shows the marker topics read and on
    *   offer.
+   * @param {function(boolean): void} showBusy Says whether the publisher took the
+   *   request for its information but did not answer it in time.
    */
-  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}) {
+  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}) {
     /**
      * Shows the bundle of the publisher's world.
      * @type {function(string): void}
@@ -90,6 +120,11 @@ export class LiveListener {
      * @type {function(Object): void}
      */
     this.showMarkerTopics = showMarkerTopics;
+    /**
+     * Says whether the publisher is busy.
+     * @type {function(boolean): void}
+     */
+    this.showBusy = showBusy;
   }
 }
 
@@ -131,6 +166,13 @@ export class LiveSession {
    * @type {Object|null}
    */
   info = null;
+
+  /**
+   * Whether the publisher took the last request for its information but did not answer
+   * it in time: it is there, but busy, and a connection stays up meanwhile.
+   * @type {boolean}
+   */
+  busy = false;
 
   /**
    * The bundle signature whose scene is shown.
@@ -199,9 +241,17 @@ export class LiveSession {
     this.#intervals = [];
     if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
     this.info = null;
+    this.busy = false;
     this.#shownSignature = null;
     this.#sceneShown = false;
     this.#markersVersion = null;
+  }
+
+  /**
+   * @returns {boolean} Whether the publisher's scene is shown.
+   */
+  get showsScene() {
+    return this.#sceneShown;
   }
 
   /**
@@ -223,12 +273,15 @@ export class LiveSession {
 
   /**
    * Read the publisher's information; when the world's model changed, have the
-   * publisher bundle it unless it names its bundle already, and show that bundle.
+   * publisher bundle it unless it names its bundle already, and show that bundle. A
+   * publisher that is busy keeps its connection.
    * @returns {Promise<void>} Settles once read or failed.
    */
   async pollInfo() {
-    const info = await this.#once(LiveRoute.INFO);
+    const info = await this.#attempt(LiveRoute.INFO);
     if (info === undefined) return;
+    this.#noteBusy(info === BUSY);
+    if (info === BUSY) return;
     if (info === null) {
       if (this.info) this.#bus.publish(ViewerEvent.LIVE_DISCONNECTED, null);
       this.info = null;
@@ -326,7 +379,7 @@ export class LiveSession {
    */
   async pollQuerySteps() {
     if (!this.info || !this.offers(Capability.QUERY_STEPS)) return;
-    const steps = await this.#once(LiveRoute.QUERY_STEPS, () => this.client.readQuerySteps(this.#listener.shownRevision()));
+    const steps = await this.#once(LiveRoute.QUERY_STEPS, (signal) => this.client.readQuerySteps(this.#listener.shownRevision(), signal));
     if (steps) this.#listener.showQuerySteps(steps);
   }
 
@@ -342,16 +395,40 @@ export class LiveSession {
 
   /**
    * @param {string} route A `LiveRoute` value.
-   * @param {function(): Promise<Object>} read Reads the route; a plain read by default.
+   * @param {function(AbortSignal): Promise<Object>} read Reads the route, cancelled by
+   *   the signal; a plain read by default.
    * @returns {Promise<Object|null|undefined>} The answer, null when the publisher did
    *   not answer, undefined when a request to the route is still in flight.
    */
-  async #once(route, read = () => this.client.read(route)) {
+  async #once(route, read) {
+    const answer = await this.#attempt(route, read);
+    return answer === BUSY ? null : answer;
+  }
+
+  /**
+   * @param {string} route A `LiveRoute` value.
+   * @param {function(AbortSignal): Promise<Object>} read Reads the route, cancelled by
+   *   the signal; a plain read by default.
+   * @returns {Promise<Object|null|undefined|symbol>} The answer, `BUSY` when the
+   *   publisher took the request but did not answer it in time, null when it did not
+   *   answer otherwise, undefined when a request to the route is still in flight.
+   */
+  async #attempt(route, read = (signal) => this.client.read(route, signal)) {
     if (this.#pending.has(route)) return undefined;
     this.#pending.add(route);
-    const answer = await read().catch(() => null);
+    const answer = await read(AbortSignal.timeout(READ_TIMEOUT)).catch((error) => (isBusy(error) ? BUSY : null));
     this.#pending.delete(route);
     return answer;
+  }
+
+  /**
+   * @param {boolean} busy Whether the publisher took the last request for its
+   *   information but did not answer it in time.
+   */
+  #noteBusy(busy) {
+    if (busy === this.busy) return;
+    this.busy = busy;
+    this.#listener.showBusy(busy);
   }
 
   /**
