@@ -220,3 +220,51 @@ test('the bundle opened for a robot task keeps the robot task the address names'
   assert.deepEqual(missed.robotTaskOf('loft_pr2_TurnOnSinkFaucet'), awaited);
   assert.equal(missed.robotTaskOf('pr2_kitchen_pick'), null);
 });
+
+// %% scenes plugins offer to make
+
+const OFFERED = [entry('open_the_oven-12', 'pr2', 'kitchen', 'open the oven, run 12 (stored run)'), entry('kitchen_runs-13', 'arm', null, 'kitchen_runs, run 13 (stored run)')];
+
+test('the scenes a plugin offers to make are offered after the saved bundles', () => {
+  const choice = new SceneChoice(INDEX);
+  choice.update(INDEX, OFFERED);
+  assert.equal(choice.scene, 'pr2_kitchen_pick');
+  assert.deepEqual(choice.tasks(), ['open the oven, run 12 (stored run)', 'pick', 'pour']);
+  choice.chooseTask('open the oven, run 12 (stored run)');
+  assert.equal(choice.scene, 'open_the_oven-12');
+  choice.chooseRobot('arm');
+  assert.equal(choice.scene, 'arm_alone', 'a robot whose first entry is saved falls back to the saved bundle');
+});
+
+test('an offered scene the index holds is offered as saved, and stays chosen', () => {
+  const choice = new SceneChoice(INDEX);
+  choice.update(INDEX, OFFERED);
+  choice.chooseScene('open_the_oven-12');
+  const replayed = { ...INDEX, [IndexKey.SCENES]: [...INDEX[IndexKey.SCENES], entry('open_the_oven-12', 'pr2', 'kitchen', 'open the oven, run 12')] };
+  choice.update(replayed, OFFERED);
+  assert.equal(choice.scene, 'open_the_oven-12');
+  assert.equal(choice.task, 'open the oven, run 12');
+  assert.deepEqual(choice.tasks(), ['open the oven, run 12', 'pick', 'pour']);
+});
+
+test('an empty index offers the scenes to make without choosing one', () => {
+  const choice = new SceneChoice({});
+  choice.update({}, OFFERED);
+  assert.equal(choice.scene, null);
+  assert.deepEqual(choice.robots(), ['arm', 'pr2']);
+  choice.chooseRobot('pr2');
+  assert.equal(choice.scene, 'open_the_oven-12');
+});
+
+test('a robot task keeps its bundles offered alone until every bundle is asked for', () => {
+  const choice = new SceneChoice(TASKS, null, FAUCET);
+  choice.update(TASKS, [entry('open_the_oven-12', 'pr2', 'kitchen', 'open the oven, run 12 (stored run)')]);
+  assert.equal(choice.filtered, true);
+  assert.equal(choice.scene, 'loft_panda_omron_TurnOnSinkFaucet');
+  assert.ok(choice.isChosenAsNewest('loft_panda_omron_TurnOnSinkFaucet'));
+  assert.deepEqual(choice.robots(), ['pandaomron']);
+  choice.offerAll();
+  assert.deepEqual(choice.robots(), ['pandaomron', 'pr2', 'tiago']);
+  choice.chooseScene('open_the_oven-12');
+  assert.equal(choice.task, 'open the oven, run 12 (stored run)');
+});

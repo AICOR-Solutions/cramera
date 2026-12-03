@@ -104,7 +104,8 @@ export class ScenePickerView {
       select.append(option);
     }
     select.value = selected ?? '';
-    select.disabled = options.length < 2;
+    // with nothing chosen yet, as before the first scene a plugin offers, one label is a choice
+    select.disabled = options.length === 0 || (options.length === 1 && selected === options[0]);
     select.addEventListener('change', () => {
       choose(select.value);
       this.render();

@@ -1,8 +1,9 @@
 /**
  * Choosing a bundle by robot, environment and task, the way the scene picker offers
- * them: only combinations that were recorded can be chosen. A robot task the page
- * address names chooses its newest bundle unless the address names one of its bundles,
- * and when it chooses among several, the picker offers only them.
+ * them: only combinations that were recorded, or that a plugin offers to make, can be
+ * chosen. A robot task the page address names chooses its newest bundle unless the
+ * address names one of its bundles, and when it chooses among several, the picker offers
+ * only them.
  */
 
 import { isNamedAfter, isRobotTask } from '../core/robot-task.js';
@@ -22,7 +23,8 @@ export const WITHOUT_ENVIRONMENT = '(no environment)';
 
 export class SceneChoice {
   /**
-   * The index entries.
+   * The index entries, followed by the scenes plugins offer to make that the index does
+   * not hold yet.
    * @type {Array<Object>}
    */
   #entries;
@@ -131,6 +133,25 @@ export class SceneChoice {
    */
   offerAll() {
     this.#offered = this.#entries;
+  }
+
+  /**
+   * Take a newer index and the scenes plugins offer to make: the pickers offer those
+   * after the saved bundles, so a choice that falls back prefers a saved bundle, until
+   * the index holds a bundle of their name. What is chosen stays chosen.
+   * @param {Object} index The scenes index.
+   * @param {Array<Object>=} offered The scenes plugins offer to make, as index entries.
+   */
+  update(index, offered = []) {
+    const saved = index[IndexKey.SCENES] ?? [];
+    const names = new Set(saved.map(nameOf));
+    const entries = [...saved, ...offered.filter((entry) => !names.has(nameOf(entry)))];
+    const current = (entry) => (entry ? (entries.find((candidate) => nameOf(candidate) === nameOf(entry)) ?? null) : null);
+    this.#offered = this.filtered ? this.#offered.map(current).filter(Boolean) : entries;
+    this.#entries = entries;
+    this.#chosen = current(this.#chosen) ?? this.#chosen;
+    this.#first = current(this.#first);
+    this.#newest = current(this.#newest);
   }
 
   /**
@@ -292,6 +313,14 @@ function newestFirst(entries) {
 }
 
 // %% labels
+
+/**
+ * @param {Object} entry An index entry.
+ * @returns {string} Its bundle name.
+ */
+function nameOf(entry) {
+  return entry[IndexEntryKey.NAME];
+}
 
 /**
  * @param {Object} entry An index entry.

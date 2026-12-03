@@ -109,6 +109,23 @@ test('a picker offering only a robot task\'s bundles offers every bundle on requ
   assert.equal(choice.scene, 'galley_pr2_pick');
 });
 
+test('with nothing chosen yet, a picker of one label lets it be chosen', () => {
+  const document = new FakeDocument();
+  const chosen = [];
+  const choice = new SceneChoice({});
+  choice.update({}, [{ [IndexEntryKey.NAME]: 'open_the_oven-12', [IndexEntryKey.ROBOT]: 'pr2', [IndexEntryKey.ENVIRONMENT]: 'kitchen', [IndexEntryKey.TASK]: 'open the oven, run 12 (stored run)' }]);
+  const root = document.createElement('nav');
+  new ScenePickerView(root, choice, (name) => chosen.push(name));
+  assert.equal(root.hidden, false);
+  const robot = root.children[0].children[1];
+  assert.equal(robot.disabled, false);
+  assert.equal(root.children[1].children[1].disabled, true);
+  robot.value = 'pr2';
+  robot.dispatch('change');
+  assert.deepEqual(chosen, ['open_the_oven-12']);
+  assert.equal(root.children[0].children[1].disabled, true);
+});
+
 test('the scene picker says while the chosen scene loads', () => {
   const root = new FakeDocument().createElement('nav');
   const picker = new ScenePickerView(root, new SceneChoice({}), () => {});
