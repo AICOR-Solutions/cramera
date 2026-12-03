@@ -8,5 +8,6 @@
   simulated time that passed and the moments are sampled at an even rate
   (`--frames-per-second`, 30 by default), so the bundle plays at the simulation's pace
   and is written without waiting. `--from` and `--to` cut the run to a stretch of its
-  simulated time. Runs naming degrees of freedom the world lacks are refused with
+  simulated time; one that starts between two moments starts with the earlier one.
+  Runs naming degrees of freedom the world lacks or holds several of are refused with
   their names. The plans performed in a run are not replayed yet (#101).
