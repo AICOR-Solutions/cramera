@@ -64,6 +64,7 @@ from cramera_bridge.live.world_lock import WorldFirstLock
 from cramera_bridge.live.world_model import WorldModelView
 from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.questions.live import (
+    BodyHighlightKeys,
     WorldHighlightKeys,
     WorldKnowledge,
     WorldQuestionDesk,
@@ -430,9 +431,8 @@ class LivePublisher:
             self.pacing.taken()
             self.markers.refresh(self.model.world)
             markers_version, marker_poses = self.markers.placed(self.model.world)
-            highlight_keys = WorldHighlightKeys(self.current_objects)
             collision_checks = self.collision_checks.refresh(
-                lambda body: highlight_keys.keys_of(body)[0]
+                BodyHighlightKeys.of_objects(self.model.objects).key_of
             )
             snapshot = self.state.refresh(
                 self.model,

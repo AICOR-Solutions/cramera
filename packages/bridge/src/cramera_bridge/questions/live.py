@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from typing_extensions import Any, Callable, Iterator, List, Type
+from typing_extensions import Any, Callable, FrozenSet, Iterable, Iterator, List, Type
 
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.questions.desk import QuestionDesk
@@ -246,6 +246,34 @@ class WorldKnowledge:
 
 
 @dataclass(frozen=True)
+class BodyHighlightKeys:
+    """
+    The key the viewer lights a body up under: a free object's key, or the name of any
+    other body, which is the name of its link in the bundle.
+    """
+
+    object_identities: FrozenSet[Any]
+    """
+    The identities of the free objects.
+    """
+
+    @classmethod
+    def of_objects(cls, objects: Iterable[Body]) -> BodyHighlightKeys:
+        """
+        :param objects: The current free objects.
+        :return: The keys of the bodies while these are the free objects.
+        """
+        return cls(frozenset(body.id for body in objects))
+
+    def key_of(self, body: Body) -> str:
+        """
+        :param body: A body of the world.
+        :return: Its key.
+        """
+        return str(body.id) if body.id in self.object_identities else str(body.name)
+
+
+@dataclass(frozen=True)
 class WorldHighlightKeys(HighlightKeys):
     """
     Lights up a free object under its key, any other body under its name (the name of
@@ -259,8 +287,7 @@ class WorldHighlightKeys(HighlightKeys):
 
     def keys_of(self, value: Any) -> List[str]:
         if isinstance(value, Body):
-            object_keys = {body.id for body in self.objects()}
-            return [str(value.id) if value.id in object_keys else str(value.name)]
+            return [BodyHighlightKeys.of_objects(self.objects()).key_of(value)]
         if isinstance(value, SemanticAnnotation):
             return [key for body in value.bodies for key in self.keys_of(body)]
         return []

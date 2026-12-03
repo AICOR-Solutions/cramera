@@ -20,6 +20,7 @@ from cramera_bridge.live.collision_checks import (
 from cramera_bridge.live.publisher import LivePublisher
 from cramera_bridge.live.recorded_collision_checks import RecordedCollisionCheckSets
 from cramera_bridge.live.server import LiveServer
+from cramera_bridge.questions.live import BodyHighlightKeys
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramera_protocol.bundle.collision_checks import (
     NO_COLLISION_CHECKS,
@@ -291,6 +292,12 @@ def test_the_route_answers_the_newest_checks(box_publisher, boxes):
         "room/close",
         "room/clear",
     }
+
+
+def test_a_free_object_is_keyed_by_its_key_and_any_other_body_by_its_name(kitchen):
+    keys = BodyHighlightKeys.of_objects([kitchen.milk, kitchen.cup])
+    assert keys.key_of(kitchen.milk) == str(kitchen.milk.id)
+    assert keys.key_of(kitchen.table) == str(kitchen.table.name)
 
 
 # %% recording
