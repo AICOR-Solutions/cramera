@@ -111,6 +111,19 @@ def answered_to_agent(
     return tool
 
 
+# %% the person's edits
+
+PAGE_CHANGE_NOTE = (
+    "The person changed the plan in the plan builder page since your last change. "
+    "The working plan is now their version: tools that read it use it, and a plan "
+    "you set, start, load or open replaces it only once the person agrees in the "
+    "page. Read it with get_plan before you change it."
+)
+"""
+What an answer adds once the working plan became the person's edits in the page.
+"""
+
+
 # %% plan summaries
 
 
@@ -433,6 +446,24 @@ class PlanBuilderTools:
     ) -> Dict[str, Any]:
         return plan_answer(self.session.open_saved(plan_id))
 
+    def noting_page_changes(self, method: Callable[..., Any]) -> Callable[..., Any]:
+        """
+        :param method: A tool's method.
+        :return: The method working on the person's edits in a plan builder page, when
+            they came after the agent's last change, and saying so in its answer.
+        """
+
+        @functools.wraps(method)
+        def tool(**arguments: Any) -> Any:
+            self.session.take_page_changes()
+            answer = method(**arguments)
+            if self.session.changed_in_page:
+                self.session.changed_in_page = False
+                answer = {**answer, "changedInPage": PAGE_CHANGE_NOTE}
+            return answer
+
+        return tool
+
     def tool_methods(self) -> Dict[ToolName, Callable[..., Any]]:
         """
         :return: The tool each method serves, by name.
@@ -473,7 +504,9 @@ class PlanBuilderTools:
             if name is ToolName.SET_PLAN:
                 description = f"{description}\n{description_text(Guide.PLAN_FORMAT)}"
             server.add_tool(
-                answered_to_agent(method, self.session.viewer.url),
+                answered_to_agent(
+                    self.noting_page_changes(method), self.session.viewer.url
+                ),
                 name=name.value,
                 description=description,
                 annotations=ToolAnnotations(

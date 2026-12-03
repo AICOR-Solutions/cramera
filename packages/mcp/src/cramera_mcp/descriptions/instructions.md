@@ -16,6 +16,13 @@ Workflow:
    simulation) and reports progress, the outcome and a failing step's reason.
 6. save_plan keeps it; the answer has the address a person opens it at.
 
+A person may watch: every open plan builder page shows your working plan as you change
+it, and your validations and simulations play there as if the person had started them.
+The person can edit the plan in the page too. When they did, the next answer carries
+"changedInPage": the working plan is now their version. Read it with get_plan and build
+on it. If you replace a plan the person changed and did not save, the page asks them
+whether to take yours, so tell them what you changed.
+
 What the tools do not tell yet (place things with care, and let validation check):
 - The environment's own furniture (tables, chairs, workbenches) is not listed; only the
   scene's free objects are. A collision message names the furniture body hit. Keep the

@@ -60,6 +60,20 @@ class PlanBuilderStandIn:
     """
     requests: List[RecordedRequest] = field(default_factory=list)
     saved: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    shared: Dict[str, Any] = field(default_factory=lambda: {"version": 0})
+    """
+    The shared plan, as the plan builder answers it.
+    """
+
+    def person_edits(self, plan: Dict[str, Any]) -> None:
+        """
+        Share a plan as a page shares the person's edits.
+        """
+        self.shared = {
+            "version": self.shared["version"] + 1,
+            "plan": plan,
+            "author": "person",
+        }
 
     def attach_to_real_robot(self) -> None:
         """
@@ -84,6 +98,11 @@ class PlanBuilderStandIn:
         match method, route:
             case "GET", PlanBuilderRoute.CATALOG:
                 return HTTPStatus.OK, self.catalog
+            case "GET", PlanBuilderRoute.SHARED_PLAN:
+                return HTTPStatus.OK, self.shared
+            case "POST", PlanBuilderRoute.SHARED_PLAN:
+                self.shared = {**body, "version": self.shared["version"] + 1}
+                return HTTPStatus.OK, self.shared
             case "POST", PlanBuilderRoute.DEMO:
                 if self.demo_refusal is not None:
                     return HTTPStatus.BAD_REQUEST, {ErrorKey.ERROR: self.demo_refusal}
