@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from cramera_bridge.exceptions import ObjectMeshesNotInstalled
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.plans.objects import ObjectLibraries, ObjectLibrary
 from cramera_bridge.plans.workspace import PlanWorkspace
@@ -51,6 +52,16 @@ def test_a_library_model_joins_the_world_free_and_graspable_where_the_plan_puts_
     assert PlannedGraspable.of(body).root is body
     lid = world.get_kinematic_structure_entity_by_name(PrefixedName("cup_lid", "cup_"))
     assert lid.parent_connection.parent is body
+
+
+def test_without_the_object_meshes_a_mesh_fails_and_a_library_model_joins(world):
+    pose = Pose.from_json([1.0, 0.5, 0.8, 0, 0, 0, 1])
+    milk = PlannedObject(identifier="milk", model="milk.stl", pose=pose)
+    with pytest.raises(ObjectMeshesNotInstalled):
+        PlannedObjects([milk], directory=None, libraries=LIBRARIES).spawn(world)
+    cup = PlannedObject(identifier="cup", model=CUP, pose=pose)
+    objects = PlannedObjects([cup], directory=None, libraries=LIBRARIES)
+    assert list(objects.spawn(world)) == ["cup"]
 
 
 def test_the_catalog_offers_the_library_models_after_the_meshes(tmp_path):

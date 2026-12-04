@@ -7,7 +7,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import FixedConnection
 from semantic_digital_twin.world_description.geometry import Box, Scale
@@ -51,7 +53,7 @@ class RegionOverBody:
             area=ShapeCollection(
                 shapes=[
                     Box(
-                        origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                             x=box_offset
                         ),
                         scale=size,
@@ -65,7 +67,7 @@ class RegionOverBody:
                 FixedConnection(
                     parent=body,
                     child=region,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         z=height
                     ),
                 )

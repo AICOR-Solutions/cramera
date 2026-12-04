@@ -28,11 +28,17 @@ from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_protocol.bundle.files import BundleFile
 from semantic_digital_twin.adapters.mjcf import MJCFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    ScrewAxis,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
-    PrismaticConnection,
-    RevoluteConnection,
+    ScrewAxisConnection,
+)
+from semantic_digital_twin.world_description.degree_of_freedom import (
+    DegreeOfFreedomLimits,
 )
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -49,6 +55,27 @@ MESH_DIRECTORY = "test"
 The folder below ``meshes`` the tests write meshes to.
 """
 
+HINGE_OFFSET = 0.3
+"""
+How far a door's hinge lies from its connection frame's origin, along the frame's
+x-axis, in metres.
+"""
+
+HINGE_HEIGHT = 0.75
+"""
+How high the door's connection frame stands above the table's origin, in metres.
+"""
+
+DOOR_SWING = 1.5
+"""
+How far the door turns either way, in radians.
+"""
+
+THREAD_PITCH = 0.004
+"""
+How far a cap advances per turn of its thread, in metres.
+"""
+
 
 def document(world, directory) -> UrdfDocument:
     return UrdfDocument(
@@ -56,6 +83,10 @@ def document(world, directory) -> UrdfDocument:
         assets=BundledAssets(bundle_root=directory),
         mesh_directory=MESH_DIRECTORY,
     )
+
+
+def numbers(text):
+    return [float(number) for number in text.split()]
 
 
 def joints_of(path):
@@ -109,8 +140,9 @@ def test_visuals_carry_the_native_colour(kitchen, tmp_path):
     report = document(kitchen.world, tmp_path).write([kitchen.milk], "milk")
     milk = links_of(tmp_path / report.urdf)[str(kitchen.milk.name)]
     rgba = milk.find("visual/material/color").attrib[UrdfAttribute.RGBA]
-    assert [float(value) for value in rgba.split()] == list(
-        kitchen.milk.visual.shapes[0].color.to_rgba()
+    # the colour is stored as HSV, so its RGBA carries rounding errors the file drops
+    assert [float(value) for value in rgba.split()] == pytest.approx(
+        list(kitchen.milk.visual.shapes[0].color.to_rgba()), abs=1e-6
     )
 
 
@@ -217,11 +249,13 @@ def test_a_prismatic_joint_without_limits_is_refused(kitchen, tmp_path):
     slide = Body(name=PrefixedName("slide", "kitchen"))
     with kitchen.world.modify_world():
         kitchen.world.add_connection(
-            PrismaticConnection.create_with_dofs(
+            ScrewAxisConnection.create_with_dofs(
                 world=kitchen.world,
                 parent=kitchen.table,
                 child=slide,
-                axis=Vector3.X(reference_frame=kitchen.table),
+                screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                    axis=Vector3Dimensional.X(reference_frame=kitchen.table)
+                ),
             )
         )
     with pytest.raises(UnrepresentableJointLimits):
@@ -231,11 +265,13 @@ def test_a_prismatic_joint_without_limits_is_refused(kitchen, tmp_path):
 def test_an_unlimited_revolute_joint_is_continuous(kitchen, tmp_path):
     wheel = Body(name=PrefixedName("wheel", "kitchen"))
     with kitchen.world.modify_world():
-        connection = RevoluteConnection.create_with_dofs(
+        connection = ScrewAxisConnection.create_with_dofs(
             world=kitchen.world,
             parent=kitchen.table,
             child=wheel,
-            axis=Vector3.Z(reference_frame=kitchen.table),
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
+                axis=Vector3Dimensional.Z(reference_frame=kitchen.table)
+            ),
         )
         kitchen.world.add_connection(connection)
     report = document(kitchen.world, tmp_path).write([kitchen.table, wheel], "wheel")
@@ -243,6 +279,87 @@ def test_an_unlimited_revolute_joint_is_continuous(kitchen, tmp_path):
     assert joint.attrib[UrdfAttribute.TYPE] == UrdfJointType.CONTINUOUS
     assert joint.find(UrdfElement.LIMIT) is None
     assert report.movable_joints == [str(connection.name)]
+
+
+def test_a_revolute_joint_turns_about_its_screw_axis_where_it_lies(kitchen, tmp_path):
+    world = kitchen.world
+    door = Body(name=PrefixedName("door", "kitchen"))
+    with world.modify_world():
+        connection = ScrewAxisConnection.create_with_dofs(
+            world=world,
+            parent=kitchen.table,
+            child=door,
+            parent_T_connection_expression=(
+                HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                    z=HINGE_HEIGHT, yaw=numpy.pi / 2, reference_frame=kitchen.table
+                )
+            ),
+            dof_limits=DegreeOfFreedomLimits.from_position_range_and_speed(
+                lower_position=-DOOR_SWING, upper_position=DOOR_SWING
+            ),
+            # turning about the line through (HINGE_OFFSET, 0, 0) along z moves the
+            # frame's origin, on the far side of the hinge, along -y
+            screw_axis=ScrewAxis(
+                rotation_per_unit_position=Vector3Dimensional.Z(),
+                translation_per_unit_position=Vector3Dimensional(
+                    0.0, -HINGE_OFFSET, 0.0
+                ),
+            ),
+        )
+        world.add_connection(connection)
+    report = document(world, tmp_path).write([kitchen.table, door], "door")
+    joints = joints_of(tmp_path / report.urdf)
+    joint = joints[str(connection.name)]
+    assert joint.attrib[UrdfAttribute.TYPE] == UrdfJointType.REVOLUTE
+    origin = joint.find(UrdfElement.ORIGIN).attrib
+    assert numbers(origin[UrdfAttribute.TRANSLATION]) == pytest.approx(
+        [0.0, HINGE_OFFSET, HINGE_HEIGHT]
+    )
+    assert numbers(origin[UrdfAttribute.ROTATION]) == pytest.approx(
+        [0.0, 0.0, numpy.pi / 2]
+    )
+    axis = joint.find(UrdfElement.AXIS).attrib[UrdfAttribute.TRANSLATION]
+    assert numbers(axis) == pytest.approx([0.0, 0.0, 1.0])
+    frame = joint.find(UrdfElement.CHILD).attrib[UrdfAttribute.LINK]
+    fixed = joints[f"{frame}_to_{report.body_links[door.id]}"]
+    assert numbers(
+        fixed.find(UrdfElement.ORIGIN).attrib[UrdfAttribute.TRANSLATION]
+    ) == pytest.approx([-HINGE_OFFSET, 0.0, 0.0])
+    parsed = SceneEnvironment.parse_model(tmp_path / report.urdf, prefix="")
+    parsed_bodies = {str(body.name): body for body in parsed.bodies}
+    parsed.get_connection_by_name(str(connection.name)).position = 1.0
+    connection.position = 1.0
+    numpy.testing.assert_allclose(
+        parsed.compute_forward_kinematics_np(
+            parsed_bodies[report.body_links[kitchen.table.id]],
+            parsed_bodies[report.body_links[door.id]],
+        ),
+        world.compute_forward_kinematics_np(kitchen.table, door),
+        atol=1e-6,
+    )
+
+
+def test_a_helical_joint_is_floating_with_streamed_poses(kitchen, tmp_path):
+    cap = Body(name=PrefixedName("cap", "kitchen"))
+    with kitchen.world.modify_world():
+        connection = ScrewAxisConnection.create_with_dofs(
+            world=kitchen.world,
+            parent=kitchen.table,
+            child=cap,
+            screw_axis=ScrewAxisConnection.create_helical_screw_axis(
+                axis=Vector3Dimensional.Z(), pitch=THREAD_PITCH
+            ),
+        )
+        kitchen.world.add_connection(connection)
+    connection.position = 2 * numpy.pi
+    report = document(kitchen.world, tmp_path).write([kitchen.table, cap], "cap")
+    joint = joints_of(tmp_path / report.urdf)[str(connection.name)]
+    assert joint.attrib[UrdfAttribute.TYPE] == UrdfJointType.FLOATING
+    assert joint.find(UrdfElement.AXIS) is None
+    origin = joint.find(UrdfElement.ORIGIN).attrib[UrdfAttribute.TRANSLATION]
+    assert numbers(origin) == pytest.approx([0.0, 0.0, THREAD_PITCH])
+    assert report.posed_joints == [str(connection.name)]
+    assert report.movable_joints == []
 
 
 def test_a_robot_keeps_its_joints_and_limits(robot_world, tmp_path):

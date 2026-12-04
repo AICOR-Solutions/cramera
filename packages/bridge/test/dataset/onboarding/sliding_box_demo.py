@@ -13,11 +13,13 @@ from typing_extensions import Optional
 from coraplex.plans.executors import KinematicallySimulatedPlanExecutor
 from cramph.composites import Sequence
 from cramph.context import StatechartContext
-from cramph.data_types import ObservationStateValues
+from cramph.data_types import ObservationStateValue
 from cramph.node import StatechartNode, SucceedsOnObservingTrue
 from cramph.statechart import Statechart
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
@@ -115,7 +117,7 @@ class SlidingBoxWorld:
                 FixedConnection(
                     parent=root,
                     child=table,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                         0.0, 0.0, TABLE_HEIGHT - 0.025
                     ),
                 )
@@ -132,8 +134,10 @@ class SlidingBoxWorld:
         """
         :param height: The height the box's centre is moved to, above the table's centre.
         """
-        self.box_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.0, 0.0, height, reference_frame=self.world.root
+        self.box_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                0.0, 0.0, height, reference_frame=self.world.root
+            )
         )
 
 
@@ -156,9 +160,9 @@ class BoxLowering(SucceedsOnObservingTrue, StatechartNode):
     The height the box is moved to.
     """
 
-    def on_tick(self) -> ObservationStateValues:
+    def on_tick(self) -> ObservationStateValue:
         self.scene.move_box(self.height)
-        return ObservationStateValues.TRUE
+        return ObservationStateValue.TRUE
 
 
 # %% demo
@@ -172,17 +176,19 @@ def main() -> None:
     :raises SystemExit: With :data:`FAILURE_STATUS` when the demo is asked to fail.
     """
     scene = SlidingBoxWorld.build()
-    executor = KinematicallySimulatedPlanExecutor(StatechartContext(world=scene.world))
+    executor = KinematicallySimulatedPlanExecutor(
+        context=StatechartContext(world=scene.world)
+    )
     statechart = Statechart(context=executor.context)
     statechart.add_node(
-        Sequence(
+        node=Sequence(
             nodes=[
                 BoxLowering(name=f"lower to {height}", scene=scene, height=height)
                 for height in BOX_HEIGHTS
             ]
         )
     )
-    executor.compile(statechart)
+    executor.compile(statechart=statechart)
     if FAILURE_ARGUMENT in sys.argv[1:]:
         sys.exit(FAILURE_STATUS)
     executor.execute()
