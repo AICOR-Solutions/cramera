@@ -159,7 +159,9 @@ class MechanismAction(ParallelAction):
         """
         The joint the part moves on.
         """
-        return self.part.get_first_parent_connection_of_type(ActiveConnection1DOF)
+        return self.part.get_first_parent_connection_of_type(
+            connection_type=ActiveConnection1DOF
+        )
 
     def create_steps(self) -> List[StatechartNode]:
         return [
@@ -201,7 +203,9 @@ class HeldBaseGripperAction(OperatesGripper, ParallelAction):
     def create_steps(self) -> List[StatechartNode]:
         return [
             self.gripper_goal_type.create_gripper_goal(
-                configuration=self.arm.end_effector.default_configuration(self.state)
+                configuration=self.arm.end_effector.default_configuration(
+                    state_type=self.state
+                )
             ),
             *self.keep_base_still(),
         ]

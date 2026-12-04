@@ -118,8 +118,10 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
 def test_a_model_change_reaches_the_publisher(kitchen, locations):
     started = visualization(kitchen, locations).start()
     with kitchen.world.modify_world():
-        kitchen.world.remove_connection(kitchen.frame.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kitchen.frame)
+        kitchen.world.remove_connection(connection=kitchen.frame.parent_connection)
+        kitchen.world.remove_kinematic_structure_entity(
+            kinematic_structure_entity=kitchen.frame
+        )
     keys = [entry.key for entry in started.publisher.object_catalog().objects]
     started.stop()
     assert str(kitchen.frame.id) not in keys

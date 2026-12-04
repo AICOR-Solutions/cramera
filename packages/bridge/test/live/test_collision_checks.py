@@ -166,7 +166,7 @@ def test_a_check_joins_the_closest_points_in_the_order_of_its_bodies(boxes, boar
 def test_a_rule_put_in_force_classifies_the_next_check(boxes, board):
     boxes.check()
     boxes.world.collision_manager.put_temporary_rules_in_force(
-        [
+        rules=[
             AvoidExternalCollisions(
                 robot=boxes.robot,
                 buffer_zone_distance=BUFFER_ZONE_DISTANCE,

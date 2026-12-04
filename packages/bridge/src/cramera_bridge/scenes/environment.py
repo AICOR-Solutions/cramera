@@ -66,13 +66,13 @@ class SceneEnvironment(ABC):
             relative path found beside the URDF, wherever the process runs.
         """
         resolver = CompositePathResolver(
-            [
+            resolvers=[
                 FileUriResolver(base_directory=str(description.parent)),
                 PackageUriResolver(),
             ]
         )
         return URDFParser.from_file(
-            str(description), prefix=prefix, path_resolver=resolver
+            file_path=str(description), prefix=prefix, path_resolver=resolver
         ).create_world()
 
     @staticmethod
@@ -106,8 +106,8 @@ class SceneEnvironment(ABC):
                     else HomogeneousTransformationMatrix3Dimensional()
                 ),
             )
-            world.merge_world(model, root_connection=connection)
-        return world.get_kinematic_structure_entity_by_id(root_identity)
+            world.merge_world(other=model, root_connection=connection)
+        return world.get_kinematic_structure_entity_by_id(entity_id=root_identity)
 
     @staticmethod
     def merge_free_model(
@@ -133,6 +133,6 @@ class SceneEnvironment(ABC):
             connection = Connection6DoF.create_with_dofs(
                 parent=world.root, child=model.root, world=world
             )
-            world.merge_world(model, root_connection=connection)
+            world.merge_world(other=model, root_connection=connection)
         connection.origin = spawn
-        return world.get_kinematic_structure_entity_by_id(root_identity)
+        return world.get_kinematic_structure_entity_by_id(entity_id=root_identity)

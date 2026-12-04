@@ -148,12 +148,14 @@ def test_a_motion_renders_the_fields_its_class_adds(publisher, kitchen):
 def test_a_goal_set_only_when_its_node_starts_is_named_so():
     robot_world = RobotWorld.build()
     world = robot_world.world
-    cup = Body(name=PrefixedName("cup"))
+    cup = Body(name=PrefixedName(name="cup"))
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(world=world, parent=world.root, child=cup)
+            connection=Connection6DoF.create_with_dofs(
+                world=world, parent=world.root, child=cup
+            )
         )
-        world.add_semantic_annotation(PlannedGraspable(root=cup))
+        world.add_semantic_annotation(semantic_annotation=PlannedGraspable(root=cup))
     place = PlaceAction(
         graspable=PlannedGraspable.of(cup),
         arm=robot_world.robot.left_arm,

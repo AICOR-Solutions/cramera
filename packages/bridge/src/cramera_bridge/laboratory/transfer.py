@@ -360,16 +360,16 @@ class VesselTransferDemo(VesselTaskDemo):
         :return: Pickup from the source slot and placing into the target slot.
         """
         key = self.vessel_key()
-        body = context.world.get_body_by_name(key)
+        body = context.world.get_body_by_name(name=key)
         bench = self.laboratory.bench
         grasp = self.grasp(context, body)
         others = [
-            context.world.get_body_by_name(placement.key)
+            context.world.get_body_by_name(name=placement.key)
             for placement in bench.tubes
             if placement.key != key
         ]
         if bench.stopper is not None:
-            others.append(context.world.get_body_by_name(bench.stopper.key))
+            others.append(context.world.get_body_by_name(name=bench.stopper.key))
         plan = Sequence(
             nodes=[
                 self.pick_up(context, grasp),

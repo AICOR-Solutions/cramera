@@ -97,7 +97,8 @@ class ColorText:
             / COLOR_CHANNEL_MAXIMUM
             for channel in range(COLOR_CHANNELS)
         ]
-        return Color.from_rgba(*channels)
+        red, green, blue = channels
+        return Color.from_rgba(red=red, green=green, blue=blue)
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ class FullName:
         :return: The name, its prefix everything before the last separator.
         """
         prefix, separator, name = self.text.rpartition(NAME_SEPARATOR)
-        return PrefixedName(name, prefix if separator else None)
+        return PrefixedName(name=name, prefix=prefix if separator else None)
 
 
 # %% bundle contents
@@ -306,7 +307,7 @@ class BundleEnvironment(SceneEnvironment):
         )
         bodies = [
             entity
-            for entity in world.get_kinematic_structure_entities_of_branch(root)
+            for entity in world.get_kinematic_structure_entities_of_branch(root=root)
             if isinstance(entity, Body)
         ]
         for body in bodies:
@@ -343,7 +344,7 @@ class BundleEnvironment(SceneEnvironment):
             box = description.box
             shapes.append(
                 Box(
-                    scale=Scale(box.x, box.y, box.z),
+                    scale=Scale(x=box.x, y=box.y, z=box.z),
                     color=(
                         ColorText(description.color).native()
                         if description.color is not None
@@ -359,7 +360,7 @@ class BundleEnvironment(SceneEnvironment):
             connection = Connection6DoF.create_with_dofs(
                 parent=world.root, child=body, world=world
             )
-            world.add_connection(connection)
+            world.add_connection(connection=connection)
         connection.origin = PoseText(description.spawn).native(world.root)
         return body
 
@@ -391,11 +392,11 @@ class BundleEnvironment(SceneEnvironment):
             for path, entry in prims.items():
                 body = bodies[path]
                 world.add_semantic_annotation(
-                    UsdPrimAnnotation.of_prim(path, entry, body)
+                    semantic_annotation=UsdPrimAnnotation.of_prim(path, entry, body)
                 )
                 annotation = self.class_mapping.annotation_for(entry, body)
                 if annotation is not None:
-                    world.add_semantic_annotation(annotation)
+                    world.add_semantic_annotation(semantic_annotation=annotation)
 
 
 # %% summary
@@ -425,7 +426,11 @@ class WorldSummary:
         """
         :return: How many prim annotations the world holds.
         """
-        return len(self.world.get_semantic_annotations_by_type(UsdPrimAnnotation))
+        return len(
+            self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=UsdPrimAnnotation
+            )
+        )
 
     def text(self) -> str:
         """

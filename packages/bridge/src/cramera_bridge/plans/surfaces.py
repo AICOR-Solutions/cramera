@@ -60,7 +60,9 @@ class SurfaceTargets:
         annotation = SurfaceAnnotations().named(self.surface_type)
         surfaces = [
             surface
-            for surface in self.world.get_semantic_annotations_by_type(annotation)
+            for surface in self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=annotation
+            )
             if self.surface_name is None or str(surface.name) == self.surface_name
         ]
         if not surfaces:
@@ -76,7 +78,9 @@ class SurfaceTargets:
         orientation = self.body.global_pose.orientation.to_np()
         for surface in self.surfaces():
             for point in surface.sample_points_from_surface(amount=SAMPLES_PER_SURFACE):
-                position = self.world.transform(point, self.world.root).to_np()
+                position = self.world.transform(
+                    spatial_object=point, target_frame=self.world.root
+                ).to_np()
                 yield Pose3Dimensional.from_xyz_quaternion(
                     position[0],
                     position[1],

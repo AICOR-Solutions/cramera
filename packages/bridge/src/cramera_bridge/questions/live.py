@@ -151,7 +151,11 @@ class WorldAnnotations:
 
     def __iter__(self) -> Iterator[SemanticAnnotation]:
         return iter(
-            list(self.world.get_semantic_annotations_by_type(self.annotation_type))
+            list(
+                self.world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=self.annotation_type
+                )
+            )
         )
 
 
@@ -224,7 +228,11 @@ class WorldKnowledge:
             about annotations the world holds.
         """
         presets = RobotQuestions(
-            len(self.world.get_semantic_annotations_by_type(AbstractRobot))
+            len(
+                self.world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=AbstractRobot
+                )
+            )
         ).presets()
         presets.append(
             Preset(WorldQuestion.BODIES, EntityListing(WorldVariable.BODY).every())
@@ -237,7 +245,9 @@ class WorldKnowledge:
         presets.extend(
             Preset(question, EntityListing(variable).every())
             for question, variable, annotation_type in annotation_questions
-            if self.world.get_semantic_annotations_by_type(annotation_type)
+            if self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=annotation_type
+            )
         )
         return presets
 

@@ -77,19 +77,23 @@ class BarrierEnvironment(SceneEnvironment):
     How far the target lies along the world's x axis, in metres.
     """
 
-    barrier_size: Scale = field(default_factory=lambda: Scale(*BARRIER_SIZE))
+    barrier_size: Scale = field(
+        default_factory=lambda: Scale(
+            x=BARRIER_SIZE[0], y=BARRIER_SIZE[1], z=BARRIER_SIZE[2]
+        )
+    )
     """
     The box's size in metres.
     """
 
     def populate(self, world: World) -> None:
         BodySpecification.box(
-            NavigationBody.BARRIER,
-            self.barrier_size,
+            name=NavigationBody.BARRIER,
+            scale=self.barrier_size,
             parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 self.distance / 2, 0, self.barrier_size.z / 2
             ),
-        ).spawn(world)
+        ).spawn(world=world)
 
 
 # %% demo

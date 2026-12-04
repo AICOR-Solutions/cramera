@@ -107,7 +107,7 @@ class StepArguments:
                 arguments[name] = converted[
                     configured[GripperConfigurationPart.GRIPPER]
                 ].default_configuration(
-                    converted[configured[GripperConfigurationPart.MOTION]]
+                    state_type=converted[configured[GripperConfigurationPart.MOTION]]
                 )
         for constraint in self.step.constraints:
             if constraint.switch is not None and self.is_switch(constraint.switch):
@@ -148,7 +148,7 @@ class StepArguments:
         """
         annotation_class = self.action.field_types[offered.name]
         for candidate in self.context.world.get_semantic_annotations_by_type(
-            annotation_class
+            semantic_annotation_type=annotation_class
         ):
             if str(candidate.name) == value:
                 return candidate

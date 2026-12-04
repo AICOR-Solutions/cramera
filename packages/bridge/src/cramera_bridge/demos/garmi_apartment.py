@@ -310,33 +310,33 @@ class GarmiApartmentEnvironment(SceneEnvironment):
         :return: A new world holding the apartment and the objects, and no robot.
         """
         world = WorldSpecification.from_mjcf(
-            SceneFile.APARTMENT.path, use_visual_as_collision_backup=True
+            file_path=SceneFile.APARTMENT.path, use_visual_as_collision_backup=True
         ).create_world()
-        inferred = WorldReasoner(world).infer_semantic_annotations()
+        inferred = WorldReasoner(world=world).infer_semantic_annotations()
         with world.modify_world():
-            world.add_semantic_annotations(inferred)
+            world.add_semantic_annotations(semantic_annotations=inferred)
         # Both objects are carried, and a pose can only be written to a connection
         # with the degrees of freedom to take it, so they hang off 6DoF connections.
         Bowl.get_annotation_specification(
-            SceneBody.BOWL,
-            BodySpecification.mesh(
-                SceneBody.BOWL,
-                SceneFile.BOWL.path,
+            name=SceneBody.BOWL,
+            root_specification=BodySpecification.mesh(
+                name=SceneBody.BOWL,
+                filename=SceneFile.BOWL.path,
                 parent_T_self=ScenePose.BOWL_START.value.transform,
             ),
             parent_connection_specification=Connection6DoFSpecification(),
-        ).spawn(world, parent=world.get_body_by_name(SceneBody.APARTMENT))
+        ).spawn(world=world, parent=world.get_body_by_name(name=SceneBody.APARTMENT))
         # The spoon hangs off its drawer, so it moves with the drawer when the plan
         # opens it.
         Spoon.get_annotation_specification(
-            SceneBody.SPOON,
-            BodySpecification.mesh(
-                SceneBody.SPOON,
-                SceneFile.SPOON.path,
+            name=SceneBody.SPOON,
+            root_specification=BodySpecification.mesh(
+                name=SceneBody.SPOON,
+                filename=SceneFile.SPOON.path,
                 parent_T_self=ScenePose.SPOON_START.value.transform,
             ),
             parent_connection_specification=Connection6DoFSpecification(),
-        ).spawn(world, parent=world.get_body_by_name(SceneBody.SPOON_DRAWER))
+        ).spawn(world=world, parent=world.get_body_by_name(name=SceneBody.SPOON_DRAWER))
         return world
 
     def create_world(self, robots: Sequence[RobotSpecification] = ()) -> World:
@@ -346,7 +346,7 @@ class GarmiApartmentEnvironment(SceneEnvironment):
         """
         world = self.apartment()
         for robot in robots:
-            robot.spawn(world)
+            robot.spawn(world=world)
         return world
 
     def populate(self, world: World) -> None:
@@ -358,7 +358,7 @@ class GarmiApartmentEnvironment(SceneEnvironment):
                 child=apartment.root,
                 parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional(),
             )
-            world.merge_world(apartment, root_connection=connection)
+            world.merge_world(other=apartment, root_connection=connection)
 
 
 # %% the demo
@@ -430,7 +430,7 @@ class GarmiApartmentDemo(RobotTaskDemo):
             how it grasps left open.
         """
         target = self.targets[graspable.root.name.name]
-        table = context.world.get_body_by_name(SceneBody.TABLE)
+        table = context.world.get_body_by_name(name=SceneBody.TABLE)
         return TransportAction.from_graspable_by_closest_grasps(
             graspable=graspable,
             goal_pose=target.pose(reference_frame=table),
@@ -461,15 +461,15 @@ class GarmiApartmentDemo(RobotTaskDemo):
         """
         world = context.world
         robot_bodies = set(context.robot.bodies)
-        table = world.get_body_by_name(SceneBody.TABLE)
+        table = world.get_body_by_name(name=SceneBody.TABLE)
         measurements = {}
         for name, target in self.targets.items():
-            body = world.get_body_by_name(name)
+            body = world.get_body_by_name(name=name)
             if body.parent_connection.parent in robot_bodies:
                 raise TaskFailed(f"GARMI still holds the {name}")
             # The targets are relative to the table, so the objects are measured there
             # too.
-            position = world.compute_forward_kinematics_np(table, body)[:3, 3]
+            position = world.compute_forward_kinematics_np(root=table, tip=body)[:3, 3]
             error = float(
                 np.linalg.norm(position - np.array([target.x, target.y, target.z]))
             )

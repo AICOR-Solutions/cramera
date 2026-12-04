@@ -413,7 +413,9 @@ class VesselPlacing:
         :param world: The world holding the vessel.
         :return: The distance between the vessel's bottom and its target, in metres.
         """
-        desired = world.transform(self.target, world.root).to_np()
+        desired = world.transform(
+            spatial_object=self.target, target_frame=world.root
+        ).to_np()
         return float(
             np.linalg.norm(self.vessel.global_pose.to_np()[:3, 3] - desired[:3, 3])
         )
@@ -812,9 +814,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         shoulder = context.robot.left_arm.active_connections[0].child
         return float(
-            context.world.compute_forward_kinematics_np(context.robot.root, shoulder)[
-                1, 3
-            ]
+            context.world.compute_forward_kinematics_np(
+                root=context.robot.root, tip=shoulder
+            )[1, 3]
         )
 
     def storing_stands(self, context: TaskContext, move: VesselMove) -> StoringStands:
@@ -827,10 +829,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         world = context.world
         shoulder = self.shoulder_offset(context)
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world), world.root
+            spatial_object=self.laboratory.slot_pose(move.source, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         holder = world.transform(
-            move.target.pose(self.laboratory, world), world.root
+            spatial_object=move.target.pose(self.laboratory, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         reach = source[1] - RACK_STAND.y
         pick = Stand(float(source[0]) + shoulder, RACK_STAND.y)
@@ -893,7 +897,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         robot = self.posture(world)
         self.keep_clear(
-            world, robot, [world.get_body_by_name(key) for key in self.handled()]
+            world, robot, [world.get_body_by_name(name=key) for key in self.handled()]
         )
         self.reach_into_instruments(world, robot)
         return self.task_context(world, robot)
@@ -931,9 +935,11 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         ):
             with world.modify_world():
                 world.collision_manager.add_default_rule(
-                    AvoidCollisionBetweenGroups(
+                    rule=AvoidCollisionBetweenGroups(
                         body_group_a=links,
-                        body_group_b=[world.get_body_by_name(name) for name in names],
+                        body_group_b=[
+                            world.get_body_by_name(name=name) for name in names
+                        ],
                         buffer_zone_distance=clearance,
                         violated_distance=0.0,
                     )
@@ -948,14 +954,14 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         world = context.world
         bench = self.laboratory.bench
-        handled = [world.get_body_by_name(key) for key in self.handled()]
+        handled = [world.get_body_by_name(name=key) for key in self.handled()]
         untouched = [
-            world.get_body_by_name(placement.key)
+            world.get_body_by_name(name=placement.key)
             for placement in bench.tubes
             if placement.key not in self.handled()
         ]
         if bench.stopper is not None:
-            untouched.append(world.get_body_by_name(bench.stopper.key))
+            untouched.append(world.get_body_by_name(name=bench.stopper.key))
         plan = Sequence(
             nodes=[
                 *self.rack_stage(context),
@@ -980,8 +986,8 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             },
             placings=self.placings(world),
             untouched=untouched,
-            door=world.get_connection_by_name(bench.refrigerator.door_joint),
-            lid=world.get_connection_by_name(bench.centrifuge.lid_joint),
+            door=world.get_connection_by_name(name=bench.refrigerator.door_joint),
+            lid=world.get_connection_by_name(name=bench.centrifuge.lid_joint),
         )
         self.plan = plan
         return plan
@@ -993,7 +999,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         steps = []
         for move, key in self.moves_to(Station.RACK):
-            grasp = self.grasp(context, context.world.get_body_by_name(key))
+            grasp = self.grasp(context, context.world.get_body_by_name(name=key))
             steps += [
                 self.pick_up(context, grasp),
                 self.place(
@@ -1028,7 +1034,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             self.park(context, raise_torso=True),
         ]
         for move, key in self.moves_to(Station.REFRIGERATOR):
-            steps += self.store(context, move, context.world.get_body_by_name(key))
+            steps += self.store(context, move, context.world.get_body_by_name(name=key))
         return [
             *steps,
             self.drive(context, DOOR_STAND),
@@ -1053,10 +1059,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         grasp = self.grasp(context, vessel, grip)
         stands = self.storing_stands(context, move)
         holder = world.transform(
-            move.target.pose(self.laboratory, world), world.root
+            spatial_object=move.target.pose(self.laboratory, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         source = world.transform(
-            self.laboratory.slot_pose(move.source, world), world.root
+            spatial_object=self.laboratory.slot_pose(move.source, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         in_front = Pose3Dimensional.from_xyz_quaternion(
             holder[0],
@@ -1072,7 +1080,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             HeldBaseJointsAction(
                 goal_state=JointState(
                     connections=[
-                        world.get_connection_by_name(name)
+                        world.get_connection_by_name(name=name)
                         for name in self.level_posture
                     ],
                     target_values=list(self.level_posture.values()),
@@ -1137,10 +1145,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
                 reference_frame=handle.root,
             ),
         )
-        lid = world.get_body_by_name(self.laboratory.bench.centrifuge.lid_body)
+        lid = world.get_body_by_name(name=self.laboratory.bench.centrifuge.lid_body)
         loading = []
         for move, key in self.moves_to(Station.CENTRIFUGE):
-            loading += self.load(context, move, world.get_body_by_name(key))
+            loading += self.load(context, move, world.get_body_by_name(name=key))
         return [
             self.drive(context, CENTRIFUGE_STAND),
             *self.operate(context, lid_grasp, self.lid_pulled),
@@ -1167,7 +1175,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         return next(
             handle
-            for handle in world.get_semantic_annotations_by_type(Handle)
+            for handle in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=Handle
+            )
             if handle.root.name.name == name.value
         )
 
@@ -1306,7 +1316,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         return [
             VesselPlacing(
-                world.get_body_by_name(key),
+                world.get_body_by_name(name=key),
                 move.target.pose(self.laboratory, world),
                 move.target.station,
             )
