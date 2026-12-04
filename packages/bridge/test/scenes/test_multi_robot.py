@@ -13,7 +13,9 @@ from cramera_bridge.scenes.multi_robot import RobotPlacement, RobotScene
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.robots.tiago import TiagoMujoco
 from semantic_digital_twin.robots.tracy import Tracy
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 
 TORSO = "torso_lift_joint"
 """
@@ -26,7 +28,7 @@ def placement(namespace: str, x: float, **joint_positions) -> RobotPlacement:
         namespace=namespace,
         label=f"{namespace} robot",
         robot_type=PR2,
-        pose=HomogeneousTransformationMatrix.from_xyz_rpy(x, 0.0, 0.0),
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x, 0.0, 0.0),
         joint_positions=joint_positions,
     )
 
@@ -140,7 +142,7 @@ def test_an_invalid_placement_is_refused(arguments):
         "namespace": "robot",
         "label": "robot",
         "robot_type": PR2,
-        "pose": HomogeneousTransformationMatrix(),
+        "pose": HomogeneousTransformationMatrix3Dimensional(),
         **arguments,
     }
     with pytest.raises(InvalidRobotPlacement):

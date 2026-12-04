@@ -41,7 +41,7 @@ from giskardpy.motion_statechart.monitors.feature_monitors import (
     HeightMonitor,
 )
 from giskardpy.qp.qp_controller_config import QPControllerConfig
-from krrood_spatial_math.spatial_types import Point3, Vector3
+from krrood_spatial_math.spatial_types import Point3Dimensional, Vector3Dimensional
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Camera
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 
@@ -191,13 +191,13 @@ class ConstraintMonitorFactory:
             case ConstraintMonitorType.VECTORS_ALIGNED:
                 return VectorsAligned(
                     kinematic_chain=KinematicChain(root=root, tip=tip),
-                    reference_normal=Vector3(
+                    reference_normal=Vector3Dimensional(
                         *parameters.numbers(
                             MonitorParameterKey.GOAL_NORMAL, DEFAULT_AXIS
                         ),
                         reference_frame=root,
                     ),
-                    tip_normal=Vector3(
+                    tip_normal=Vector3Dimensional(
                         *parameters.numbers(
                             MonitorParameterKey.TIP_NORMAL, DEFAULT_AXIS
                         ),
@@ -211,7 +211,7 @@ class ConstraintMonitorFactory:
                 return PointingAt(
                     kinematic_chain=KinematicChain(root=root, tip=tip),
                     goal_point=self.goal_point(parameters, root),
-                    pointing_axis=Vector3(
+                    pointing_axis=Vector3Dimensional(
                         *parameters.numbers(
                             MonitorParameterKey.POINTING_AXIS, DEFAULT_AXIS
                         ),
@@ -227,8 +227,8 @@ class ConstraintMonitorFactory:
                 monitor_class = DistanceMonitor
         return monitor_class(
             kinematic_chain=KinematicChain(root=root, tip=tip),
-            reference_point=Point3(0, 0, 0, reference_frame=root),
-            tip_point=Point3(0, 0, 0, reference_frame=tip),
+            reference_point=Point3Dimensional(0, 0, 0, reference_frame=root),
+            tip_point=Point3Dimensional(0, 0, 0, reference_frame=tip),
             lower_limit=parameters.number(
                 MonitorParameterKey.LOWER_LIMIT, DEFAULT_LOWER_LIMIT
             ),
@@ -250,7 +250,7 @@ class ConstraintMonitorFactory:
         return robots[0].get_default_camera()
 
     @staticmethod
-    def goal_point(parameters: MonitorParameters, root: Body) -> Point3:
+    def goal_point(parameters: MonitorParameters, root: Body) -> Point3Dimensional:
         """
         :param parameters: The constraint's parameters.
         :param root: The body a numeric goal point is given in.
@@ -258,14 +258,14 @@ class ConstraintMonitorFactory:
         :raises InvalidConstraint: When neither is given.
         """
         if MonitorParameterKey.GOAL_POINT in parameters.parameters:
-            return Point3(
+            return Point3Dimensional(
                 *parameters.numbers(MonitorParameterKey.GOAL_POINT, DEFAULT_AXIS),
                 reference_frame=root,
             )
         if MonitorParameterKey.GOAL_POINT_BODY not in parameters.parameters:
             raise InvalidConstraint(MonitorParameterKey.GOAL_POINT, "a point or a body")
         target = parameters.body(MonitorParameterKey.GOAL_POINT_BODY)
-        return Point3(0, 0, 0, reference_frame=target)
+        return Point3Dimensional(0, 0, 0, reference_frame=target)
 
 
 # %% observing

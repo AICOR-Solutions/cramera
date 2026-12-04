@@ -141,6 +141,16 @@ class Header(StrEnum):
     Whether the connection stays open after the answer.
     """
 
+    ETAG = "ETag"
+    """
+    The version of the answer, which a client that keeps it names when it asks again.
+    """
+
+    IF_NONE_MATCH = "If-None-Match"
+    """
+    The versions of the answer the client keeps.
+    """
+
 
 class CacheDirective(StrEnum):
     """
@@ -149,7 +159,14 @@ class CacheDirective(StrEnum):
 
     NO_STORE = "no-store"
     """
-    The answer must not be kept: scenes and live state change between requests.
+    The answer must not be kept: documents a route builds and live state change between
+    requests.
+    """
+
+    NO_CACHE = "no-cache"
+    """
+    The answer may be kept, but the client asks again with its version before each use,
+    so a file is sent again only once it changed.
     """
 
 
@@ -292,6 +309,17 @@ SUFFIX_MEDIA_TYPES: Dict[str, MediaType] = {
 The media type of each file suffix the viewer knows.
 """
 
+
+def entity_tag(path: Path) -> str:
+    """
+    :param path: A file.
+    :return: The file's version as an HTTP entity tag: its modification time in
+        nanoseconds and its size, either of which changes when the file is written.
+    """
+    status = path.stat()
+    return f'"{status.st_mtime_ns:x}-{status.st_size:x}"'
+
+
 # %% request
 
 BODY_CHUNK_BYTES = 1024 * 1024
@@ -432,6 +460,19 @@ class Request:
         """
         return parse_qs(self.query)
 
+    def keeps(self, version: str) -> bool:
+        """
+        :param version: The answer's version, an entity tag as :func:`entity_tag` names
+            it.
+        :return: Whether the request's ``If-None-Match`` names that version, or any with
+            ``*``, so the client keeps it and needs no content.
+        """
+        kept = self.header(Header.IF_NONE_MATCH)
+        if kept is None:
+            return False
+        tags = [tag.strip().removeprefix("W/") for tag in kept.split(",")]
+        return "*" in tags or version in tags
+
     def json(self) -> Any:
         """
         :return: The decoded JSON body.
@@ -545,6 +586,11 @@ class Response:
     for a body sent at once.
     """
 
+    cache: CacheDirective = CacheDirective.NO_STORE
+    """
+    Whether the client may keep the answer.
+    """
+
     @classmethod
     def of_json(cls, value: Any, status: HTTPStatus = HTTPStatus.OK) -> Self:
         """
@@ -578,6 +624,35 @@ class Response:
         :return: The file's content with its media type.
         """
         return cls(body=path.read_bytes(), media_type=MediaType.of_path(path))
+
+    @classmethod
+    def of_revalidated_file(cls, path: Path, request: Request) -> Self:
+        """
+        A file that stays the same while a page shows it, such as a bundle's mesh or a
+        browser module, which the client keeps and asks for again with its version.
+
+        :param path: A file the caller has checked may be served.
+        :param request: The request for the file.
+        :return: The answer ``304 Not Modified`` without content when the request names
+            the file's version, else the file; either with the version, to be
+            revalidated.
+        """
+        # the version is read before the content: a file written in between is then
+        # sent again on the next request instead of being kept under its new version
+        version = entity_tag(path)
+        headers = {Header.ETAG: version}
+        if request.keeps(version):
+            return cls(
+                status=HTTPStatus.NOT_MODIFIED,
+                headers=headers,
+                cache=CacheDirective.NO_CACHE,
+            )
+        return cls(
+            body=path.read_bytes(),
+            media_type=MediaType.of_path(path),
+            headers=headers,
+            cache=CacheDirective.NO_CACHE,
+        )
 
     @classmethod
     def of_error(

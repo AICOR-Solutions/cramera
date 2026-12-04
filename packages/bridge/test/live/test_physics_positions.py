@@ -13,7 +13,7 @@ from typing_extensions import Dict
 from cramera_bridge.live.physics_positions import PhysicsPositions
 from cramera_bridge.live.world_model import WorldModelView
 from cramera_bridge.live.world_state import WorldStatePublisher
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.callbacks.callback import ModelChangeCallback
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.world import World
@@ -91,7 +91,7 @@ def cabinet() -> Cabinet:
             parent=root,
             child=drawer_body,
             screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
-                axis=Vector3.X(reference_frame=root)
+                axis=Vector3Dimensional.X(reference_frame=root)
             ),
             raw_dof=degree_of_freedom,
             multiplier=MULTIPLIER,

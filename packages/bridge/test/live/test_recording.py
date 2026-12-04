@@ -57,6 +57,7 @@ from cramera_protocol.query_steps import (
     StepPhase,
 )
 from cramera_protocol.resolutions import BackendDescription, KnowledgeSource
+from cramera_protocol.robot_task import RobotTask
 from cramera.locations import DataLocations
 from coraplex.plans.executors import KinematicallySimulatedPlanExecutor
 from cramph.composites import Sequence
@@ -65,7 +66,9 @@ from cramph.data_types import LifeCycleValue
 from cramph.monitors import CountTicks
 from cramph.statechart import Statechart
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 
 from ..dataset.live_worlds import HeightChart
 
@@ -83,8 +86,10 @@ def carry_milk(kitchen, publisher) -> None:
     """
     chart = HeightChart.build(kitchen.world, kitchen.milk)
     for step in range(FRAME_COUNT):
-        kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0 + 0.1 * step, 0.1, 0.9, reference_frame=kitchen.root
+        kitchen.milk_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                1.0 + 0.1 * step, 0.1, 0.9, reference_frame=kitchen.root
+            )
         )
         chart.executor.tick()
         publisher.observe_tick(chart.chart, False)
@@ -109,8 +114,10 @@ def bundle_files(locations: DataLocations):
 def test_recorded_frames_are_copies(publisher, kitchen):
     carry_milk(kitchen, publisher)
     first = publisher.recording.frames[0].objects
-    kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        5.0, 5.0, 5.0, reference_frame=kitchen.root
+    kitchen.milk_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            5.0, 5.0, 5.0, reference_frame=kitchen.root
+        )
     )
     publisher.observe_state_change()
     assert publisher.recording.frames[0].objects == first
@@ -237,6 +244,29 @@ def test_a_saved_recording_says_when_it_was_recorded_in_its_scene_and_index(
     assert scene.recorded_at.endswith("Z")
     assert before <= recorded <= datetime.now(timezone.utc)
     assert index.entry(saved.scene).recorded_at == scene.recorded_at
+
+
+def test_a_saved_recording_keeps_its_robot_task_and_when_it_was_saved(
+    publisher, kitchen, locations
+):
+    robot_task = RobotTask(environment="kitchen", robot="pr2", task="carry_milk")
+    carry_milk(kitchen, publisher)
+    publisher.finish_recording()
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    saved = publisher.save_recording(
+        RecordingSaveRequest(name="carry", robot_task=robot_task)
+    )
+    scene = DocumentFile(locations.local_scenes / saved.scene / BundleFile.SCENE).read(
+        SceneDescription
+    )
+    entry = (
+        DocumentFile(locations.local_scenes / ScenesDirectoryFile.INDEX)
+        .read(SceneIndex)
+        .entry(saved.scene)
+    )
+    assert scene.robot_task == entry.robot_task == robot_task
+    assert scene.recorded_at == entry.recorded_at
+    assert datetime.fromisoformat(scene.recorded_at) >= before
 
 
 def test_a_save_to_the_shared_directory(publisher, kitchen, locations):

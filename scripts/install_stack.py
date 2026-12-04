@@ -181,6 +181,7 @@ VIEWER_PACKAGES = (
     PackageDirectory("packages/plugins/plan-builder", extra=Extra.BRIDGE),
     PackageDirectory("packages/plugins/scene-runs"),
     PackageDirectory("packages/mcp"),
+    PackageDirectory("packages/plugins/stored-runs", extra=Extra.BRIDGE),
 )
 """
 The viewer and its plugins, which install without CRAM.

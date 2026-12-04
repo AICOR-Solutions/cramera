@@ -213,11 +213,14 @@ DETECTED_EVENT_KINDS = (
     (f"{SEGMIND_EVENTS}.LossOfGraspEvent", DetectedEventKind.GRASP),
     (f"{SEGMIND_EVENTS}.PickUpEvent", DetectedEventKind.PICK_AND_PLACE),
     (f"{SEGMIND_EVENTS}.PlacingEvent", DetectedEventKind.PICK_AND_PLACE),
+    (f"{SEGMIND_EVENTS}.OpeningEvent", DetectedEventKind.OTHER),
 )
 """
 The event classes of segmind by the kind the protocol names them, tried in order; an
 event is of the kind of the first class it is an instance of, else
 :attr:`DetectedEventKind.OTHER`.
+
+A door or drawer standing open or closed has no kind of its own in the protocol yet.
 """
 
 ANNOTATIONS = (
@@ -497,6 +500,7 @@ FIELDS = {
         "arrival_threshold",
     ),
     "face_at": ("target",),
+    "fixate_object": ("end_effector",),
     "follow_tool_center_point_path": (
         "position_threshold",
         "orientation_threshold",
@@ -524,6 +528,7 @@ FIELDS = {
         "position_threshold",
         "orientation_threshold",
         "target_pose",
+        "end_effector",
         "allow_gripper_collision",
     ),
     "move_to_reach": (
@@ -532,6 +537,7 @@ FIELDS = {
         "target_pose_offset_robot",
         "hip_rotation",
         "reference_T_grasp",
+        "end_effector",
     ),
     "move_torso": ("torso_state",),
     "navigate": ("target_location",),
@@ -569,6 +575,7 @@ FIELDS = {
         "retreat_distance",
         "object_designator",
         "target_location",
+        "arm",
     ),
     "reach": (
         "position_threshold",
@@ -640,6 +647,10 @@ FIELDS = {
 """
 The identifier of every field of each pinned action, by the action's identifier: the
 field names when the action was pinned.
+
+A field CRAM dropped is dropped here too. A field CRAM replaced by one that takes the
+same choice keeps its identifier, such as the end effector of the manipulator motions,
+which take its arm instead: a step names either by its side.
 """
 
 FIELD_RENAMES: Dict[str, Dict[str, str]] = {

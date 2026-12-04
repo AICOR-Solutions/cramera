@@ -27,7 +27,10 @@ from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
 )
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.geometry import Box, Scale
 from semantic_digital_twin.world_description.shape_collection import ShapeCollection
@@ -187,7 +190,7 @@ class LaboratoryEnvironment(BundleEnvironment):
             shapes=ShapeCollection(
                 shapes=[
                     Box(
-                        origin=HomogeneousTransformationMatrix.from_xyz_rpy(
+                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                             *panel.center
                         ),
                         scale=Scale(*panel.size),
@@ -227,7 +230,7 @@ class LaboratoryEnvironment(BundleEnvironment):
                 )
             )
 
-    def centrifuge_holder_pose(self, identifier: str, world: World) -> Pose:
+    def centrifuge_holder_pose(self, identifier: str, world: World) -> Pose3Dimensional:
         """
         :param identifier: A holder of the centrifuge's rotor.
         :param world: A world holding the laboratory.
@@ -237,14 +240,16 @@ class LaboratoryEnvironment(BundleEnvironment):
         position = {holder.identifier: holder.position for holder in centrifuge.slots}[
             identifier
         ]
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             position.x,
             position.y,
             position.z,
             reference_frame=world.get_body_by_name(centrifuge.rotor_body),
         )
 
-    def refrigerator_holder_pose(self, identifier: str, world: World) -> Pose:
+    def refrigerator_holder_pose(
+        self, identifier: str, world: World
+    ) -> Pose3Dimensional:
         """
         :param identifier: A holder on a shelf of the refrigerator.
         :param world: A world holding the laboratory.
@@ -254,21 +259,21 @@ class LaboratoryEnvironment(BundleEnvironment):
         position = {
             holder.identifier: holder.local_position for holder in refrigerator.slots
         }[identifier]
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             position.x,
             position.y,
             position.z,
             reference_frame=world.get_body_by_name(refrigerator.body),
         )
 
-    def slot_pose(self, identifier: str, world: World) -> Pose:
+    def slot_pose(self, identifier: str, world: World) -> Pose3Dimensional:
         """
         :param identifier: A rack slot.
         :param world: A world holding the laboratory.
         :return: Where a vessel's bottom stands in the slot, in the world's root frame.
         """
         pose = self.bench.slot(identifier).pose
-        return Pose.from_xyz_quaternion(
+        return Pose3Dimensional.from_xyz_quaternion(
             pose.x,
             pose.y,
             pose.z,

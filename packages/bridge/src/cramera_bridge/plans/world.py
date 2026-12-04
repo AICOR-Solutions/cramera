@@ -20,7 +20,8 @@ from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.plans.objects import ObjectGrasp, ObjectLibraries
-from cramera_bridge.plans.workspace import cram_object_directory
+from cramera_bridge.exceptions import ObjectMeshesNotInstalled
+from cramera_bridge.plans.workspace import OBJECT_DIRECTORY, OBJECT_PACKAGE_URI
 from cramera_protocol.plan_builder import PlannedObject
 from cramera_protocol.robot_profile import GraspClosingAxis
 from semantic_digital_twin.adapters.package_resolver import (
@@ -298,9 +299,9 @@ class PlannedObjects:
     The objects.
     """
 
-    directory: Path = field(default_factory=cram_object_directory)
+    directory: Optional[Path] = field(default=OBJECT_DIRECTORY)
     """
-    The directory of the object meshes.
+    The directory of the object meshes, None where their package is not installed.
     """
 
     libraries: ObjectLibraries = field(default_factory=ObjectLibraries.of_environment)
@@ -324,6 +325,8 @@ class PlannedObjects:
             root, each annotated as its library's collection names, else as graspable as
             its model is taken hold of.
         :return: Each object's body, a library model's root link, by its identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         bodies = {
             planned.identifier: self.spawn_one(world, planned)
@@ -376,8 +379,12 @@ class PlannedObjects:
         :return: Its body, free to move and named by the object's identity: the mesh's,
             or the root link of the URDF of a library model, whose other links are named
             below the identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         path = self.libraries.path_of(planned.model, self.directory)
+        if path is None:
+            raise ObjectMeshesNotInstalled(OBJECT_PACKAGE_URI)
         pose = PoseText(planned.pose).native(world.root)
         if path.suffix.lower() != URDF_SUFFIX:
             return BodySpecification.mesh(

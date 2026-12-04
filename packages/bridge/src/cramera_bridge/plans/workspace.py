@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from typing_extensions import Dict, List, Set, Type, get_args
+from typing_extensions import Dict, List, Optional, Set, Type, get_args
 
 import semantic_digital_twin.robots
 
@@ -28,6 +28,7 @@ from cramera_bridge.plans.actions import (
 from cramera_bridge.plans.arms import Arms
 from cramera_bridge.plans.objects import ObjectLibraries
 from cramera_bridge.exceptions import (
+    ObjectMeshesNotInstalled,
     RobotDescriptionUnavailable,
     UnknownWorkspaceClass,
 )
@@ -59,8 +60,9 @@ from cramera_protocol.plan_builder import (
 )
 from krrood.class_diagrams.attribute_introspector import DataclassOnlyIntrospector
 from krrood.utils import recursive_subclasses
-from semantic_digital_twin.adapters.package_resolver import ROSPackageLocator
+from semantic_digital_twin.adapters.package_resolver import PackageUriResolver
 from semantic_digital_twin.datastructures.definitions import TorsoState
+from semantic_digital_twin.exceptions import PackageResolutionError
 from semantic_digital_twin.robots.robot_part_mixins import HasLeftRightArm
 from semantic_digital_twin.robots.robot_parts import (
     AbstractRobot,
@@ -73,19 +75,42 @@ from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurfa
 from semantic_digital_twin.world_description.world_entity import Body
 from xacro import XacroException
 
-OBJECT_PACKAGE = "iai_objects"
+OBJECT_PACKAGE_URI = "package://iai_objects/objects"
 """
-The ROS package of the object meshes CRAM's own demos and tests place.
+The object meshes coraplex's own demos and tests place: those of iai_maps' iai_objects
+ROS package.
 """
 
 
-@functools.cache
-def cram_object_directory() -> Path:
+def object_directory() -> Optional[Path]:
     """
-    :return: The directory of the object meshes CRAM's own demos and tests place, in
-        :data:`OBJECT_PACKAGE`.
+    :return: The directory of :data:`OBJECT_PACKAGE_URI`, or None where the package is
+        not installed.
     """
-    return Path(ROSPackageLocator().resolve(OBJECT_PACKAGE)) / "objects"
+    try:
+        return Path(PackageUriResolver().resolve(OBJECT_PACKAGE_URI))
+    except PackageResolutionError:
+        return None
+
+
+OBJECT_DIRECTORY = object_directory()
+"""
+The directory of the object meshes coraplex's own demos and tests place, None where
+their package is not installed.
+"""
+
+
+def installed_object_directory(directory: Optional[Path]) -> Path:
+    """
+    :param directory: A directory of object meshes, such as :data:`OBJECT_DIRECTORY`.
+    :return: The directory.
+    :raises ObjectMeshesNotInstalled: When it is None, as their package is not
+        installed.
+    """
+    if directory is None:
+        raise ObjectMeshesNotInstalled(OBJECT_PACKAGE_URI)
+    return directory
+
 
 # %% classes by name
 
@@ -136,7 +161,8 @@ class RobotAnnotation:
                 continue
             found.add(candidate)
             pending.extend(
-                attribute.field.type for attribute in introspector.discover(owner_cls=candidate)
+                attribute.field.type
+                for attribute in introspector.discover(owner_cls=candidate)
             )
         return found
 
@@ -405,9 +431,9 @@ class PlanWorkspace:
     The robot annotations.
     """
 
-    directory: Path = field(default_factory=cram_object_directory)
+    directory: Optional[Path] = OBJECT_DIRECTORY
     """
-    The directory of the object meshes.
+    The directory of the object meshes, None where their package is not installed.
     """
 
     libraries: ObjectLibraries = field(default_factory=ObjectLibraries.of_environment)
@@ -479,8 +505,8 @@ class PlanWorkspace:
 
     def objects(self) -> List[ObjectModel]:
         """
-        :return: The object meshes, sorted by identifier, then the models of each object
-            library.
+        :return: The object meshes, sorted by identifier, none where their package is
+            not installed, then the models of each object library.
         """
         mesh_suffixes = {
             member.value
@@ -489,7 +515,11 @@ class PlanWorkspace:
         }
         meshes = [
             ObjectModel(identifier=path.name, name=path.stem)
-            for path in sorted(self.directory.iterdir())
+            for path in (
+                sorted(self.directory.iterdir())
+                if self.directory is not None and self.directory.is_dir()
+                else []
+            )
             if path.is_file() and path.suffix.lower() in mesh_suffixes
         ]
         return meshes + self.libraries.models()
@@ -497,8 +527,9 @@ class PlanWorkspace:
     def object_directory(self) -> Path:
         """
         :return: The directory holding the object meshes.
+        :raises ObjectMeshesNotInstalled: Where their package is not installed.
         """
-        return self.directory
+        return installed_object_directory(self.directory)
 
     def object_roots(self) -> Dict[str, Path]:
         """

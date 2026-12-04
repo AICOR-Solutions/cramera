@@ -24,7 +24,11 @@ from urllib.parse import urlencode
 
 from typing_extensions import Any, FrozenSet, List, Mapping, Optional, Tuple
 
-from cramera.exceptions import LivePublisherUnreachable, UnknownLiveRead
+from cramera.exceptions import (
+    LivePublisherBusy,
+    LivePublisherUnreachable,
+    UnknownLiveRead,
+)
 from cramera.http.addresses import url_of
 from cramera.http.messages import Header, HttpMethod, MediaType, Request, Response
 from cramera.http.routing import ExactRoute, PrefixRoute, Route
@@ -50,6 +54,7 @@ RELAYED_READS: Mapping[LiveRoute, FrozenSet[LiveParameter]] = {
     LiveRoute.CAPTURED_OBJECTS: frozenset(),
     LiveRoute.ROBOTS: frozenset(),
     LiveRoute.SURFACES: frozenset(),
+    LiveRoute.COLLISION_CHECKS: frozenset(),
 }
 """
 The routes the pages read to follow a run, each with the query parameters it takes: the
@@ -97,7 +102,7 @@ that control runs.
 RELAY_TIMEOUT = 30.0
 """
 Seconds to wait for the publisher's answer, which includes bundling its world the first
-time the page asks for the live scene.
+time the page asks for the live scene; a publisher that takes longer counts as busy.
 """
 
 LIVE_TOPICS: Mapping[LiveRoute, Tuple[float, float]] = {
@@ -172,6 +177,11 @@ class RelayAnswer:
     Why no live publisher answered, when none did.
     """
 
+    busy: bool = False
+    """
+    Whether the publisher took the request but did not answer in time.
+    """
+
 
 @dataclass(frozen=True)
 class LiveRelay:
@@ -226,6 +236,7 @@ class LiveRelay:
         :return: The publisher's answer, as it gave it.
         :raises UnknownLiveRead: When the page does not read the route.
         :raises LivePublisherUnreachable: When no live publisher answers.
+        :raises LivePublisherBusy: When the publisher does not answer in time.
         """
         path = f"/{route}"
         if path not in RELAYED_READS:
@@ -246,6 +257,7 @@ class LiveRelay:
             relay's prefix.
         :return: The publisher's answer, as it gave it.
         :raises LivePublisherUnreachable: When no live publisher answers.
+        :raises LivePublisherBusy: When the publisher does not answer in time.
         """
         path = f"/{request.path.removeprefix(ViewerRoute.LIVE_RELAY)}"
         return self.forward(
@@ -269,8 +281,11 @@ class LiveRelay:
         :param media_type: The body's media type, for a change.
         :return: The publisher's answer.
         :raises LivePublisherUnreachable: When no live publisher answers.
+        :raises LivePublisherBusy: When the publisher does not answer in time.
         """
         answer = self.exchange(method, target, body, media_type, self.timeout)
+        if answer.busy:
+            raise LivePublisherBusy(self.address(), answer.failure)
         if answer.response is None:
             raise LivePublisherUnreachable(self.address(), answer.failure)
         return answer.response
@@ -285,24 +300,32 @@ class LiveRelay:
     ) -> RelayAnswer:
         """
         The relay is where a publisher that does not answer becomes an answer, so this
-        is where connection errors are caught.
+        is where connection errors are caught: a publisher that took the connection
+        but did not answer in time is busy, any other failure means none answers.
 
         :param method: The request's method.
         :param target: The path and query of the request.
         :param body: The request's body, for a change.
         :param media_type: The body's media type, for a change.
         :param timeout: Seconds to wait for the answer.
-        :return: The publisher's answer, or why no live publisher answered.
+        :return: The publisher's answer, or why no live publisher answered and whether
+            it took the request but did not answer in time.
         """
         headers = {} if media_type is None else {Header.CONTENT_TYPE: media_type}
         connection = HTTPConnection(self.host, self.port, timeout=timeout)
-        try:
-            with closing(connection):
+        with closing(connection):
+            try:
+                connection.connect()
+            except OSError as error:
+                return RelayAnswer(failure=str(error) or type(error).__name__)
+            try:
                 connection.request(method, target, body or None, headers)
                 answer = connection.getresponse()
                 body = answer.read()
-        except (OSError, HTTPException) as error:
-            return RelayAnswer(failure=str(error) or type(error).__name__)
+            except TimeoutError:
+                return RelayAnswer(failure=f"no answer within {timeout:g} s", busy=True)
+            except (OSError, HTTPException) as error:
+                return RelayAnswer(failure=str(error) or type(error).__name__)
         media_type = MEDIA_TYPES.get(answer.getheader(Header.CONTENT_TYPE, ""))
         if media_type is None:
             return RelayAnswer(

@@ -18,7 +18,9 @@ from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 
@@ -56,7 +58,7 @@ class RobotPlacement:
     The annotation class that loads and annotates the robot's model.
     """
 
-    pose: HomogeneousTransformationMatrix
+    pose: HomogeneousTransformationMatrix3Dimensional
     """
     Where the robot's localization frame starts, relative to the world's root.
     """

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { BUSY_CLASS } from 'cramera-viewer/core/busy.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
 import { ViewerApi } from 'cramera-viewer/core/viewer-api.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
@@ -172,6 +173,7 @@ test('a scene offers its ready-made questions, and one runs, reads back, highlig
   const panel = new QuestionsPanel(new FakeDocument(), bus);
   panel.showScene('cell', sourceOf({ ...client, readOnly: false }));
   assert.equal(panel.status.textContent, Status.LIVE);
+  assert.equal(panel.status.classList.contains(BUSY_CLASS), false);
   const presets = panel.element.findAll((element) => element.className === 'preset');
   assert.deepEqual(presets.map((button) => button.textContent), ['which robot is this?']);
   presets[0].dispatch('click');
@@ -195,6 +197,22 @@ test('before anything is asked only the question box says what to do', () => {
   const [question] = panel.element.findAll((element) => element.type === 'search');
   assert.match(question.placeholder, /Ask in plain English/);
   assert.equal(panel.status.textContent, Status.LOADING);
+  assert.equal(panel.status.classList.contains(BUSY_CLASS), true);
+});
+
+test('the answer shows the waiting sign until it arrives', async () => {
+  let answer;
+  const client = { readOnly: false, query: () => new Promise((resolve) => { answer = resolve; }) };
+  const panel = new QuestionsPanel(new FakeDocument(), new EventBus());
+  panel.showScene('cell', sourceOf(client));
+  const running = panel.run('the(entity(robot))', QueryScope.EPISODIC_MEMORY);
+  const [waiting] = panel.element.findAll((element) => element.textContent === 'Answering…');
+  assert.equal(waiting.classList.contains(BUSY_CLASS), true);
+  assert.equal(waiting.getAttribute('aria-busy'), 'true');
+  answer(ANSWER);
+  await running;
+  assert.equal(panel.element.findAll((element) => element.classList.contains(BUSY_CLASS)).length, 0);
+  assert.equal(panel.element.findAll((element) => element.tagName === 'TABLE').length, 1);
 });
 
 test('a question runs the preset it matches, or says why none does', async () => {
@@ -386,6 +404,39 @@ test('where the scene page has a Knowledge panel, the graph views join it, the w
   assert.equal(context.knowledge.shown, graphPanelOf(GraphViewName.KINEMATICS));
   const switches = context.knowledge.panel.element.children[1].children.map((button) => button.textContent);
   assert.deepEqual(switches, [VIEW_TITLES[GraphViewName.KINEMATICS], VIEW_TITLES[GraphViewName.PLAN], VIEW_TITLES[GraphViewName.STATECHART]]);
+});
+
+test('while a loaded scene\'s questions are read, the panel and every graph tab show the waiting sign', async () => {
+  let answer;
+  const pending = new Promise((resolve) => { answer = resolve; });
+  const fetch = async (url) => {
+    await pending;
+    return filesFetch({ [`api/plugins/${PluginName.QUESTIONS}/${QuestionsRoute.PRESETS}`]: CATALOG, [`api/plugins/${PluginName.QUESTIONS}/${QuestionsRoute.GRAPH}`]: { [GraphViewKey.NODES]: [] } })(url);
+  };
+  const { context } = contextOf({ [ViewerInfoKey.SERVING]: Serving.SERVER }, fetch);
+  const tabs = [];
+  const add = context.panels.add.bind(context.panels);
+  context.panels.add = (side, tabbed) => { tabs.push(side); return add(side, tabbed); };
+  const panel = register(context);
+  context.bus.publish(ViewerEvent.SCENE_LOADED, { name: 'cell' });
+  const waiting = () => tabs.map((tab) => tab.element.findAll((element) => element.className === 'graph-empty')[0].classList.contains(BUSY_CLASS));
+  assert.equal(panel.status.classList.contains(BUSY_CLASS), true);
+  assert.deepEqual(waiting(), Object.keys(VIEW_TITLES).map(() => true));
+  answer();
+  for (let turn = 0; turn < 6; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(panel.status.classList.contains(BUSY_CLASS), false);
+  assert.deepEqual(waiting(), Object.keys(VIEW_TITLES).map(() => false));
+});
+
+test('a first scene that cannot be shown ends the waiting sign; a scene shown before stays asked', () => {
+  const { context } = contextOf({ [ViewerInfoKey.SERVING]: Serving.SERVER }, filesFetch({}));
+  const panel = register(context);
+  context.bus.publish(ViewerEvent.SCENE_FAILED, 'No such scene');
+  assert.equal(panel.status.textContent, Status.NO_SCENE);
+  assert.equal(panel.status.classList.contains(BUSY_CLASS), false);
+  panel.showScene('cell', sourceOf({ ...fakeClient().client, readOnly: false }));
+  context.bus.publish(ViewerEvent.SCENE_FAILED, 'No such scene');
+  assert.equal(panel.status.textContent, Status.LIVE);
 });
 
 test('on a static site registering reads the recorded answers and asks no route', async () => {

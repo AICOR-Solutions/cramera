@@ -34,7 +34,10 @@ from cramera_protocol.questions import (
 )
 from cramera_bridge.questions.presets import RobotQuestion
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.world_description.geometry import Box, Scale
 
 from .conftest import dataset_body, live_request
@@ -46,8 +49,10 @@ def test_the_live_bundle_is_written_once_per_model(publisher, kitchen, locations
     scene = publisher.live_scene().scene
     scene_file = locations.local_scenes / scene / BundleFile.SCENE
     written = scene_file.stat().st_mtime_ns
-    kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        2.0, 0.0, 0.9, reference_frame=kitchen.root
+    kitchen.milk_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            2.0, 0.0, 0.9, reference_frame=kitchen.root
+        )
     )
     assert publisher.live_scene().scene == ReservedSceneName.LIVE
     assert scene_file.stat().st_mtime_ns == written
@@ -59,8 +64,10 @@ def test_the_live_bundle_is_written_once_per_model(publisher, kitchen, locations
 def test_the_live_bundle_describes_the_free_objects_where_they_are(
     publisher, kitchen, locations
 ):
-    kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        1.5, -0.2, 0.9, yaw=0.3, reference_frame=kitchen.root
+    kitchen.milk_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            1.5, -0.2, 0.9, yaw=0.3, reference_frame=kitchen.root
+        )
     )
     scene = publisher.live_scene().scene
     description = DocumentFile(locations.local_scenes / scene / BundleFile.SCENE).read(
@@ -195,7 +202,7 @@ def test_highlights_name_objects_by_key_and_links_by_name(publisher, kitchen):
 
 def test_spatial_values_are_written_as_numbers(kitchen):
     value_format = SpatialValueFormat()
-    pose = HomogeneousTransformationMatrix.from_xyz_rpy(1, 2, 3)
+    pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(1, 2, 3)
     assert value_format.accepts(pose) and not value_format.accepts(3)
-    assert value_format.text(Point3(1, 2, 3)) == "(1.00, 2.00, 3.00)"
+    assert value_format.text(Point3Dimensional(1, 2, 3)) == "(1.00, 2.00, 3.00)"
     assert value_format.text(pose).startswith("(1.00, 2.00, 3.00)")

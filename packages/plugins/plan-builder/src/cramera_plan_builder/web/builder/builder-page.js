@@ -61,6 +61,7 @@ import {
   SharedPlanKey,
   SharedValidationKey,
 } from '../../../protocol.js';
+import { showBusy } from '../../../core/busy.js';
 import { PageStatus } from '../../../core/page-status.js';
 import { liveTopic } from '../../../core/updates.js';
 import { BuilderTopic, RequestRefused } from './builder-api.js';
@@ -1142,10 +1143,22 @@ export class BuilderPage {
   #beforeGoal = null;
 
   /**
+   * What the status line says once the page waits for nothing.
+   * @type {string}
+   */
+  #readyText = '';
+
+  /**
    * The page's root element.
    * @type {HTMLElement}
    */
   #root;
+
+  /**
+   * The line showing the page's state, alone in the page until the catalog arrived.
+   * @type {HTMLElement}
+   */
+  #statusLine;
 
   /**
    * @param {HTMLElement} root The page's root element.
@@ -1155,6 +1168,8 @@ export class BuilderPage {
     this.#root = root;
     this.#environment = environment;
     this.#elements = new Elements(environment.document);
+    this.#statusLine = this.#elements.create('p', 'status-line');
+    this.#pageStatus = new PageStatus(environment.document.documentElement, this.#statusLine);
   }
 
   /**
@@ -1162,11 +1177,13 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the page shows the plan.
    */
   async start() {
-    const elements = this.#elements;
-    const statusLine = elements.create('p', 'status-line');
-    this.#pageStatus = new PageStatus(this.#environment.document.documentElement, statusLine);
     this.#pageStatus.loading('Loading the catalog…');
-    const catalog = await this.#environment.api.catalog();
+    this.#root.replaceChildren(this.#statusLine);
+    const catalog = await this.#environment.api.catalog().catch((error) => {
+      this.#pageStatus.failed(`Could not load the catalog: ${error.message}`);
+      return null;
+    });
+    if (!catalog) return;
     this.#live = this.#environment.live(catalog[PlanBuilderCatalogKey.LIVE_URL]);
     const query = this.#environment.query;
     const environments = catalog[PlanBuilderCatalogKey.ENVIRONMENTS].map((entry) => entry[IndexEntryKey.NAME]);
@@ -1175,16 +1192,17 @@ export class BuilderPage {
     const configured = profile?.[RobotProfileKey.ENVIRONMENT] ?? null;
     const environment = environments.includes(asked) ? asked : (configured ?? environments[0] ?? null);
     this.#adopt(PlanState.fresh(catalog, environment, profile?.[RobotProfileKey.ROBOT] ?? null));
-    this.#layout(statusLine);
+    this.#layout();
     await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     const draft = this.#environment.storage.getItem(draftKey(profile));
     const kept = draft === null ? null : JSON.parse(draft);
     if (saved) await this.#open(saved);
     else if (restoresDraft(kept)) this.#restore(kept);
-    this.render();
     const missing = catalog[PlanBuilderCatalogKey.MISSING];
-    this.#pageStatus.ready(missing.length ? `CRAM is missing ${missing.join(', ')}: plans can be edited, not run.` : READY);
+    this.#readyText = missing.length ? `CRAM is missing ${missing.join(', ')}: plans can be edited, not run.` : READY;
+    this.#pageStatus.ready(this.#readyText);
+    this.render();
     if (this.#environment.window) {
       this.#elements.listen(this.#environment.window, DomEvent.BEFORE_UNLOAD, (event) => this.#beforeLeaving(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
@@ -1196,6 +1214,14 @@ export class BuilderPage {
     this.#schedulePolls();
     // the run and the posture are known at once, not only after the first interval
     await this.#poll();
+  }
+
+  /**
+   * Say in the status line that the page could not start, ending the waiting sign.
+   * @param {string} message Why.
+   */
+  fail(message) {
+    this.#pageStatus.failed(`The plan builder could not start: ${message}`);
   }
 
   /**
@@ -1481,7 +1507,7 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the environment is chosen or refused.
    */
   async loadEnvironment(path) {
-    this.report(`Loading ${path}…`);
+    this.report(`Loading ${path}…`, Tone.PROGRESS, true);
     const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => this.#reportError(error));
     if (!loaded) return;
     const entry = loaded[LoadedEnvironmentKey.ENTRY];
@@ -1584,10 +1610,13 @@ export class BuilderPage {
   /**
    * @param {string} message What the person should know.
    * @param {string} tone A `Tone` value: `Tone.ERROR` for a failure.
+   * @param {boolean=} waiting Whether it says what the page waits for, shown with the
+   *   waiting sign until the next message.
    */
-  report(message, tone = Tone.IDLE) {
+  report(message, tone = Tone.IDLE, waiting = false) {
     this.#parts.message.textContent = message;
     this.#parts.message.dataset.tone = tone;
+    showBusy(this.#parts.message, waiting);
   }
 
   /**
@@ -3182,6 +3211,7 @@ export class BuilderPage {
     const active = ACTIVE_STATES.includes(state);
     const parts = this.#parts;
     parts.runState.dataset.state = state;
+    showBusy(parts.runState, active && !this.#world.published);
     const log = this.#run[RunStatusKey.LOG] ?? '';
     showText(parts.log, this.#failureOutput ?? (this.#progressHidden ? '' : state === RunState.STOPPED ? withoutStopTraceback(log) : log));
     // the scene page's twin is no run of this page: there is nothing here to stop
@@ -3436,7 +3466,7 @@ export class BuilderPage {
     if (environment !== this.#shownEnvironment) {
       this.#shownEnvironment = environment;
       this.#readAnnotations(environment);
-      this.#scene.showEnvironment(environment, layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment)).then(() => this.#scene?.frame());
+      this.#showEnvironment(environment);
     }
     const result = this.#runResultShown();
     // the plan's own posture, unless the live world, the run's result or the real robot shows another
@@ -3625,13 +3655,27 @@ export class BuilderPage {
     return true;
   }
 
+  /**
+   * Load an environment into the 3D view, moved as its kept layout says, saying in the
+   * status line how far it is.
+   * @param {string|null} environment The environment's bundle, or null for the floor.
+   */
+  #showEnvironment(environment) {
+    if (environment) this.#pageStatus.loadingFiles(environment);
+    const layout = layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment);
+    this.#scene.showEnvironment(environment, layout, (done, total) => this.#pageStatus.loadingFiles(environment, done, total)).then(() => {
+      if (environment !== this.#shownEnvironment) return;
+      this.#pageStatus.ready(this.#readyText);
+      this.#scene?.frame();
+    });
+  }
+
   // %% layout
 
   /**
    * Build the page's frame.
-   * @param {HTMLElement} statusLine The line showing the page's state.
    */
-  #layout(statusLine) {
+  #layout() {
     const elements = this.#elements;
     const parts = this.#parts;
     const document = this.#environment.document;
@@ -3809,7 +3853,7 @@ export class BuilderPage {
     const controls = elements.create('div', 'builder-controls');
     const lines = elements.create('div', 'status-row');
     lines.append(parts.posture, parts.message);
-    controls.append(parts.safety, parts.flow, runRow, lines, statusLine);
+    controls.append(parts.safety, parts.flow, runRow, lines, this.#statusLine);
     const output = elements.create('div', 'builder-output');
     parts.logDetails = this.#details('Run output', parts.log);
     parts.scanFigures = elements.create('div');

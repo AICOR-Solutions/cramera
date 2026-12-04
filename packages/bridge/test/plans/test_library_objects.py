@@ -10,6 +10,7 @@ import shutil
 
 import pytest
 
+from cramera_bridge.exceptions import ObjectMeshesNotInstalled
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.objects import ObjectLibraries, ObjectLibrary
@@ -118,6 +119,16 @@ def test_an_object_without_collision_cannot_be_taken_from_above(world):
         world.add_semantic_annotation(graspable)
     with pytest.raises(NoGraspGeometry):
         graspable.grasp_candidates()
+
+
+def test_without_the_object_meshes_a_mesh_fails_and_a_library_model_joins(world):
+    pose = Pose.from_json([1.0, 0.5, 0.8, 0, 0, 0, 1])
+    milk = PlannedObject(identifier="milk", model="milk.stl", pose=pose)
+    with pytest.raises(ObjectMeshesNotInstalled):
+        PlannedObjects([milk], directory=None, libraries=LIBRARIES).spawn(world)
+    cup = PlannedObject(identifier="cup", model=CUP, pose=pose)
+    objects = PlannedObjects([cup], directory=None, libraries=LIBRARIES)
+    assert list(objects.spawn(world)) == ["cup"]
 
 
 def test_the_catalog_offers_the_library_models_after_the_meshes(tmp_path):

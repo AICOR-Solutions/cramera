@@ -12,7 +12,7 @@ from typing_extensions import Iterator, List, Optional
 from cramera_bridge.plans.workspace import SurfaceAnnotations
 from cramera_bridge.exceptions import SurfaceNotInWorld
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -67,7 +67,7 @@ class SurfaceTargets:
             raise SurfaceNotInWorld(self.surface_type, self.surface_name)
         return surfaces
 
-    def __iter__(self) -> Iterator[Pose]:
+    def __iter__(self) -> Iterator[Pose3Dimensional]:
         """
         :return: Object poses resting on the surfaces, in the order the surfaces rate
             their spots, keeping the object's current orientation.
@@ -77,7 +77,7 @@ class SurfaceTargets:
         for surface in self.surfaces():
             for point in surface.sample_points_from_surface(amount=SAMPLES_PER_SURFACE):
                 position = self.world.transform(point, self.world.root).to_np()
-                yield Pose.from_xyz_quaternion(
+                yield Pose3Dimensional.from_xyz_quaternion(
                     position[0],
                     position[1],
                     position[2] + lift,
@@ -85,7 +85,7 @@ class SurfaceTargets:
                     reference_frame=self.world.root,
                 )
 
-    def first(self) -> Pose:
+    def first(self) -> Pose3Dimensional:
         """
         :return: The best rated pose.
         :raises SurfaceNotInWorld: When no surface offers a spot.
@@ -99,7 +99,7 @@ class SurfaceTargets:
         :return: How far the object's origin lies above its lowest point, so it rests on
             a spot rather than sinking into it.
         """
-        box = self.body.collision.as_bounding_box_collection_in_frame(
-            self.body
+        box = self.body.collision.bounding_box_collection_in_frame(
+            reference_frame=self.body
         ).bounding_box()
         return -float(box.min_z)
