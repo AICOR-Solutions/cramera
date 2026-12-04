@@ -5,4 +5,4 @@
   passes its arguments by name, `PrefixedName(name=..., prefix=...)`,
   `world.get_body_by_name(name=...)` and `Scale(x=..., y=..., z=...)` among them; the
   ids of `get_kinematic_structure_entity_by_id` and `get_semantic_annotation_by_id` are
-  now `entity_id`. Tested against CRAM 846bd036ad.
+  now `entity_id`. Tested against CRAM 846bd036ad (#156).
