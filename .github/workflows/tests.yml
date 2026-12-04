@@ -63,6 +63,9 @@ jobs:
           - package: plugins/scene-runs
             module: cramera_scene_runs
             install: -e ./packages/plugins/scene-runs
+          - package: plugins/shared-sim
+            module: cramera_shared_sim
+            install: -e ./packages/plugins/shared-sim
           - package: plugins/stored-runs
             module: cramera_stored_runs
             install: -e ./packages/plugins/stored-runs
