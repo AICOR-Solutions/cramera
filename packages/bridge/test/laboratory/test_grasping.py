@@ -7,6 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from cramera_bridge.geometry import xyz_quaternion
 from cramera_bridge.laboratory.grasping import PadContact
 from cramera_bridge.laboratory.workflow import LaboratoryWorkflowDemo
 from krrood_spatial_math.spatial_types import (
@@ -26,17 +27,17 @@ def held_vessel(laboratory_bundle):
     context = demo.build_context(demo.build_world())
     world, robot = context.world, context.robot
     tool = robot.left_arm.end_effector.tool_frame
-    vessel = world.get_body_by_name(demo.handled()[0])
+    vessel = world.get_body_by_name(name=demo.handled()[0])
     grip = demo.top_grip
     vessel_T_tool = Pose3Dimensional.from_xyz_quaternion(
-        0, 0, grip.height, *grip.orientation.to_np(), reference_frame=vessel
+        **xyz_quaternion(0, 0, grip.height, *grip.orientation.to_np()), reference_frame=vessel
     ).to_np()
     vessel.parent_connection.origin = HomogeneousTransformationMatrix3Dimensional(
         tool.global_pose.to_np() @ np.linalg.inv(vessel_T_tool),
         reference_frame=world.root,
     )
     PadContact(world, robot.left_arm.end_effector, vessel).stop_position()
-    world.move_branch(vessel, tool)
+    world.move_branch(branch_root=vessel, new_parent=tool)
     return world, robot, vessel
 
 

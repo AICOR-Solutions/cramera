@@ -141,7 +141,7 @@ class RobotArms:
         shoulder = next(
             connection.child
             for connection in world.compute_chain_of_connections(
-                arm.root, arm.end_effector.tool_frame
+                root=arm.root, tip=arm.end_effector.tool_frame
             )
             if isinstance(connection, ActiveConnection)
         )

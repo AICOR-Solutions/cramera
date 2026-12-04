@@ -147,7 +147,7 @@ def test_the_unitree_g1_at_its_standing_height_rests_on_the_floor():
         body.collision.bounding_box_collection_in_frame(reference_frame=world.root)
         .bounding_box()
         .min_z
-        for body in world.get_kinematic_structure_entities_of_branch(robot.root)
+        for body in world.get_kinematic_structure_entities_of_branch(root=robot.root)
         if body.collision
     )
     assert lowest == pytest.approx(0, abs=1e-3)

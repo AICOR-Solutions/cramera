@@ -108,10 +108,10 @@ def test_a_free_object_is_named_with_its_class(kitchen, tmp_path):
 def test_the_bundle_names_the_annotations_of_the_environment(kitchen, tmp_path):
     with kitchen.world.modify_world():
         kitchen.world.add_semantic_annotation(
-            Table(name=PrefixedName("kitchen_table"), root=kitchen.table)
+            semantic_annotation=Table(name=PrefixedName(name="kitchen_table"), root=kitchen.table)
         )
         kitchen.world.add_semantic_annotation(
-            Milk(name=PrefixedName("milk_carton"), root=kitchen.milk)
+            semantic_annotation=Milk(name=PrefixedName(name="milk_carton"), root=kitchen.milk)
         )
     objects = WorldObjects(kitchen.world).objects()
     bundle = WorldModels(kitchen.world, tmp_path, MESH_DIRECTORY).write(objects, None)

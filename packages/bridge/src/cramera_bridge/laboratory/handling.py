@@ -33,6 +33,7 @@ from krrood_spatial_math.spatial_types import Pose3Dimensional, Quaternion
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
+from cramera_bridge.geometry import xyz_quaternion
 from cramera_bridge.laboratory.grasping import RackPlaceAction, VesselPickUpAction
 from cramera_bridge.laboratory.world import LaboratoryEnvironment
 from cramera_bridge.performing import TaskContext
@@ -210,7 +211,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
     """
 
     tool_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(0, math.pi / 2, -math.pi / 4)
+        default_factory=lambda: Quaternion.from_rpy(roll=0, pitch=math.pi / 2, yaw=-math.pi / 4)
     )
     """
     The tool's orientation relative to the upright vessel: from above, diagonal to the
@@ -263,8 +264,8 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         robot = self.the_robot(world)
         robot.mobile_base.full_body_controlled = False
         for arm in (robot.left_arm, robot.right_arm):
-            arm.get_joint_state_by_type(StaticJointState.PARK).apply_to(world)
-        robot.torso.get_joint_state_by_type(TorsoState.HIGH).apply_to(world)
+            arm.get_joint_state_by_type(state_type=StaticJointState.PARK).apply_to(world=world)
+        robot.torso.get_joint_state_by_type(state_type=TorsoState.HIGH).apply_to(world=world)
         for connection in robot.torso.active_connections:
             connection.position = connection.dof.limits.upper.position
         return robot
@@ -287,10 +288,10 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         ]
         with world.modify_world():
             world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(body_group_a=gripper, body_group_b=vessels)
+                rule=AllowCollisionBetweenGroups(body_group_a=gripper, body_group_b=vessels)
             )
             world.collision_manager.add_default_rule(
-                AvoidCollisionBetweenGroups(
+                rule=AvoidCollisionBetweenGroups(
                     body_group_a=gripper,
                     body_group_b=[body for body in laboratory if body not in vessels],
                     buffer_zone_distance=self.obstacle_clearance,
@@ -299,7 +300,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
             )
             for vessel in vessels:
                 world.collision_manager.add_default_rule(
-                    AvoidCollisionBetweenGroups(
+                    rule=AvoidCollisionBetweenGroups(
                         body_group_a=[vessel],
                         body_group_b=[
                             body for body in laboratory if body is not vessel
@@ -350,7 +351,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
             context,
             Container(root=body),
             Pose3Dimensional.from_xyz_quaternion(
-                0, 0, grip.height, *grip.orientation.to_np(), reference_frame=body
+                **xyz_quaternion(0, 0, grip.height, *grip.orientation.to_np()), reference_frame=body
             ),
         )
 
@@ -366,8 +367,8 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         """
         gripper = context.robot.left_arm.end_effector
         return GraspCandidate(
-            graspable,
-            Pose3Dimensional(
+            graspable=graspable,
+            grasp_pose=Pose3Dimensional(
                 position=tool_pose.to_coordinate_change()
                 @ gripper.tool_P_grasp_when_closed,
                 orientation=(

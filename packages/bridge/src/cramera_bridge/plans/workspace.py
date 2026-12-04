@@ -7,7 +7,6 @@ protocol's documents.
 
 from __future__ import annotations
 
-import functools
 import inspect
 import pkgutil
 from dataclasses import dataclass, field
@@ -88,7 +87,7 @@ def object_directory() -> Optional[Path]:
         not installed.
     """
     try:
-        return Path(PackageUriResolver().resolve(OBJECT_PACKAGE_URI))
+        return Path(PackageUriResolver().resolve(uri=OBJECT_PACKAGE_URI))
     except PackageResolutionError:
         return None
 
@@ -345,7 +344,7 @@ class RobotDescription:
         world = robot._world
         bodies = [
             world.root,
-            *world.get_kinematic_structure_entities_of_branch(world.root),
+            *world.get_kinematic_structure_entities_of_branch(root=world.root),
         ]
         document = UrdfDocument(
             world=world,

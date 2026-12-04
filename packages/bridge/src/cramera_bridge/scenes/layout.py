@@ -13,7 +13,7 @@ from cramera_bridge.exceptions import UnknownLayoutBody, UnmovableLayoutBody
 from cramera_bridge.geometry import NumericPose
 from cramera_protocol.environment_layout import EnvironmentLayout, Support
 from cramera_protocol.geometry import FloorRectangle, Pose
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.collision_checking.collision_matrix import (
     CollisionCheck,
     CollisionMatrix,
@@ -75,10 +75,10 @@ class EnvironmentBody:
         connection = self.body.parent_connection
         parent = connection.parent
         world_T_parent = self.world.compute_forward_kinematics_np(
-            self.world.root, parent
+            root=self.world.root, tip=parent
         )
-        world_T_body = HomogeneousTransformationMatrix.from_xyz_quaternion(
-            pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw
+        world_T_body = HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+            pos_x=pose.x, pos_y=pose.y, pos_z=pose.z, quat_x=pose.qx, quat_y=pose.qy, quat_z=pose.qz, quat_w=pose.qw
         ).to_np()
         connection_T_body = connection.connection_T_child_expression.to_np()
         parent_T_connection = (
@@ -87,13 +87,13 @@ class EnvironmentBody:
             @ numpy.linalg.inv(connection_T_body)
         )
         with self.world.modify_world():
-            self.world.remove_connection(connection)
+            self.world.remove_connection(connection=connection)
             self.world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=parent,
                     child=self.body,
                     name=connection.name,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix(
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional(
                         parent_T_connection, reference_frame=parent
                     ),
                     connection_T_child_expression=connection.connection_T_child_expression,
@@ -107,8 +107,8 @@ class EnvironmentBody:
         """
         if not self.body.has_collision():
             return None
-        box = self.body.collision.as_bounding_box_collection_in_frame(
-            self.world.root
+        box = self.body.collision.bounding_box_collection_in_frame(
+            reference_frame=self.world.root
         ).bounding_box()
         return Support(
             area=FloorRectangle(
@@ -127,14 +127,14 @@ class EnvironmentBody:
         """
         if not self.body.has_collision():
             return set()
-        own = set(self.world.get_kinematic_structure_entities_of_branch(self.body))
+        own = set(self.world.get_kinematic_structure_entities_of_branch(root=self.body))
         checks = {
-            CollisionCheck.create_and_validate(self.body, other, 0.0)
+            CollisionCheck.create_and_validate(body_a=self.body, body_b=other, distance=0.0)
             for other in self.world.bodies
             if other not in own and other.has_collision()
         }
         detector = self.world.collision_manager.collision_detector
-        result = detector.check_collisions(CollisionMatrix(checks))
+        result = detector.check_collisions(collision_matrix=CollisionMatrix(collision_checks=checks))
         return {
             contact.body_b if contact.body_a is self.body else contact.body_a
             for contact in result.contacts

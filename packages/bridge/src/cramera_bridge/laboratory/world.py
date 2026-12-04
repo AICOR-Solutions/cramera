@@ -36,6 +36,7 @@ from semantic_digital_twin.world_description.geometry import Box, Scale
 from semantic_digital_twin.world_description.shape_collection import ShapeCollection
 from semantic_digital_twin.world_description.world_entity import Body
 
+from cramera_bridge.geometry import xyz
 from cramera_bridge.scenes.bundle_world import BundleEnvironment, PoseText
 from cramera_protocol.laboratory.cabinet import CabinetStructure
 from cramera_protocol.bundle.scene import ObjectDescription
@@ -161,15 +162,15 @@ class LaboratoryEnvironment(BundleEnvironment):
             return super().add_object(world, description)
         path = self.directory / description.urdf
         model = URDFParser.from_file(
-            str(path),
+            file_path=str(path),
             prefix="",
             path_resolver=CompositePathResolver(
-                [FileUriResolver(base_directory=str(path.parent)), PackageUriResolver()]
+                resolvers=[FileUriResolver(base_directory=str(path.parent)), PackageUriResolver()]
             ),
         ).create_world()
         root = model.root.id
-        world.merge_world_at_pose(model, PoseText(description.spawn).native(world.root))
-        return world.get_kinematic_structure_entity_by_id(root)
+        world.merge_world_at_pose(other=model, pose=PoseText(description.spawn).native(world.root))
+        return world.get_kinematic_structure_entity_by_id(entity_id=root)
 
     def annotate_handles(self, world: World) -> None:
         """
@@ -178,7 +179,7 @@ class LaboratoryEnvironment(BundleEnvironment):
         with world.modify_world():
             for body in world.bodies:
                 if body.name.name in LaboratoryHandle:
-                    world.add_semantic_annotation(Handle(root=body))
+                    world.add_semantic_annotation(semantic_annotation=Handle(root=body))
 
     def add_cabinet(self, world: World) -> None:
         """
@@ -190,16 +191,14 @@ class LaboratoryEnvironment(BundleEnvironment):
             shapes=ShapeCollection(
                 shapes=[
                     Box(
-                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                            *panel.center
-                        ),
-                        scale=Scale(*panel.size),
+                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(**xyz(panel.center)),
+                        scale=Scale(**xyz(panel.size)),
                     )
                     for panel in cabinet.panels()
                 ]
             ),
             visual_shapes=ShapeCollection(),
-        ).spawn(world)
+        ).spawn(world=world)
 
     def supports(self, world: World) -> List[Body]:
         """
@@ -213,7 +212,7 @@ class LaboratoryEnvironment(BundleEnvironment):
             names.append(bench.centrifuge.rotor_body)
         if bench.refrigerator is not None:
             names.append(bench.refrigerator.body)
-        return [world.get_body_by_name(name) for name in names]
+        return [world.get_body_by_name(name=name) for name in names]
 
     def allow_supports(self, world: World) -> None:
         """
@@ -221,9 +220,9 @@ class LaboratoryEnvironment(BundleEnvironment):
         """
         with world.modify_world():
             world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(
+                rule=AllowCollisionBetweenGroups(
                     body_group_a=[
-                        world.get_body_by_name(placement.key)
+                        world.get_body_by_name(name=placement.key)
                         for placement in self.bench.tubes
                     ],
                     body_group_b=self.supports(world),
@@ -241,10 +240,10 @@ class LaboratoryEnvironment(BundleEnvironment):
             identifier
         ]
         return Pose3Dimensional.from_xyz_rpy(
-            position.x,
-            position.y,
-            position.z,
-            reference_frame=world.get_body_by_name(centrifuge.rotor_body),
+            x=position.x,
+            y=position.y,
+            z=position.z,
+            reference_frame=world.get_body_by_name(name=centrifuge.rotor_body),
         )
 
     def refrigerator_holder_pose(
@@ -260,10 +259,10 @@ class LaboratoryEnvironment(BundleEnvironment):
             holder.identifier: holder.local_position for holder in refrigerator.slots
         }[identifier]
         return Pose3Dimensional.from_xyz_rpy(
-            position.x,
-            position.y,
-            position.z,
-            reference_frame=world.get_body_by_name(refrigerator.body),
+            x=position.x,
+            y=position.y,
+            z=position.z,
+            reference_frame=world.get_body_by_name(name=refrigerator.body),
         )
 
     def slot_pose(self, identifier: str, world: World) -> Pose3Dimensional:
@@ -274,12 +273,12 @@ class LaboratoryEnvironment(BundleEnvironment):
         """
         pose = self.bench.slot(identifier).pose
         return Pose3Dimensional.from_xyz_quaternion(
-            pose.x,
-            pose.y,
-            pose.z,
-            pose.qx,
-            pose.qy,
-            pose.qz,
-            pose.qw,
+            pos_x=pose.x,
+            pos_y=pose.y,
+            pos_z=pose.z,
+            quat_x=pose.qx,
+            quat_y=pose.qy,
+            quat_z=pose.qz,
+            quat_w=pose.qw,
             reference_frame=world.root,
         )

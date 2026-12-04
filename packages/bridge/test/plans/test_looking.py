@@ -24,7 +24,7 @@ from cramera_protocol.robot_profile import (
     RuntimeCheck,
 )
 from cramera_protocol.viewer import EnvironmentVariable
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 
 from ..dataset.bundles import DATASET
 
@@ -109,13 +109,13 @@ def put_ahead_of_the_camera(look: OperationSiteLook, *, sideways_angle: float) -
     sideways from where the camera points by an angle in radians.
     """
     world = look.target._world
-    camera_P_target = HomogeneousTransformationMatrix.from_xyz_rpy(
-        LOOKED_AT_DEPTH * math.tan(sideways_angle),
-        0.0,
-        LOOKED_AT_DEPTH,
+    camera_P_target = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+        x=LOOKED_AT_DEPTH * math.tan(sideways_angle),
+        y=0.0,
+        z=LOOKED_AT_DEPTH,
         reference_frame=look.camera.root,
     )
-    look.target.parent_connection.origin = world.transform(camera_P_target, world.root)
+    look.target.parent_connection.origin = world.transform(spatial_object=camera_P_target, target_frame=world.root)
     world.notify_state_change()
 
 
@@ -270,5 +270,5 @@ def test_the_world_a_camera_is_rendered_from_follows_the_heads_turns(demo):
     RenderedRobotPosture(rendered_world=rendered_world).follow(world=plan_world)
 
     assert {
-        name: rendered_world.get_connection_by_name(name).position for name in turned
+        name: rendered_world.get_connection_by_name(name=name).position for name in turned
     } == pytest.approx(turned)

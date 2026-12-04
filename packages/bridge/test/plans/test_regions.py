@@ -9,7 +9,7 @@ import pytest
 
 from cramera_bridge.exceptions import RobotHasNoTable
 from cramera_bridge.plans.regions import RegionBoxes
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
@@ -30,8 +30,8 @@ def robot_on_the_floor() -> PR2:
     """
     :return: A PR2 standing at the origin of a world of its own.
     """
-    world = World.create_with_root_body("map")
-    return RobotSpecification(semantic_annotation_type=PR2).spawn(world)
+    world = World.create_with_root_body(root_body_name="map")
+    return RobotSpecification(semantic_annotation_type=PR2).spawn(world=world)
 
 
 def add_table(
@@ -45,24 +45,24 @@ def add_table(
     :param annotated: Whether the table is annotated as one.
     :return: The table's body, a solid box standing on the floor.
     """
-    shape = Box(scale=Scale(0.6, 1.2, height))
+    shape = Box(scale=Scale(x=0.6, y=1.2, z=height))
     body = Body(
-        name=PrefixedName(name),
-        visual=ShapeCollection([shape]),
-        collision=ShapeCollection([Box(scale=Scale(0.6, 1.2, height))]),
+        name=PrefixedName(name=name),
+        visual=ShapeCollection(shapes=[shape]),
+        collision=ShapeCollection(shapes=[Box(scale=Scale(x=0.6, y=1.2, z=height))]),
     )
     with world.modify_world():
         world.add_connection(
-            FixedConnection(
+            connection=FixedConnection(
                 parent=world.root,
                 child=body,
-                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=x, z=height / 2, reference_frame=world.root
                 ),
             )
         )
         if annotated:
-            world.add_semantic_annotation(Table(root=body))
+            world.add_semantic_annotation(semantic_annotation=Table(root=body))
     return body
 
 

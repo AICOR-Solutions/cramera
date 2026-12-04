@@ -47,7 +47,6 @@ from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.robots.pr2 import PR2
 
 from cramera_bridge.robot_task import NAME_PART_SEPARATOR, TaskArgument, TaskCommand
-from cramera_bridge.visualization import LiveVisualization
 
 from ..dataset.bundles import ANNOTATED_BUNDLE
 from ..dataset.demos import RaisedThenMovedTorsoDemo, TorsoDemo, TorsoMeasurement

@@ -23,7 +23,7 @@ from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.robots import RobotRoster
 from cramera_protocol.geometry import Pose
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from cramera_protocol.live_messages import RobotInstance
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlanStep
 from cramera_protocol.robot_profile import ExecutorKind
@@ -290,7 +290,7 @@ def test_a_plan_giving_its_robot_no_posture_still_starts_with_the_arms_parked():
     world = demo.build_world()
 
     for arm in the_robot(demo, world).all_arms:
-        parked = arm.get_joint_state_by_type(StaticJointState.PARK)
+        parked = arm.get_joint_state_by_type(state_type=StaticJointState.PARK)
         for connection, position in zip(parked.connections, parked.target_values):
             assert float(connection.position) == pytest.approx(position)
 
@@ -312,7 +312,7 @@ def test_physics_lets_friction_hold_the_object_a_continued_plan_starts_holding(
         "red_cube"
     )
     [geometry] = cube.collision
-    contact = geometry.get_simulator_property_of_type(ContactParameters)
+    contact = geometry.get_simulator_property_of_type(property_type=ContactParameters)
     assert contact == ContactParameters.create_for_grasped_object()
     kept = RobotRoster(world).instance(the_robot(demo, world)).joint_positions
     for joint, position in physics_pick.live_robot().joint_positions.items():
@@ -331,7 +331,7 @@ def test_a_gripper_holding_an_object_by_friction_is_commanded_closed_on_it(
 
     gripping = HeldObjects(world).gripping_joint_states()
 
-    assert gripping == [left.get_joint_state_by_type(GripperState.CLOSE)]
+    assert gripping == [left.get_joint_state_by_type(state_type=GripperState.CLOSE)]
 
 
 def test_a_gripper_may_touch_what_it_holds_by_friction_and_nothing_else(
@@ -415,7 +415,7 @@ def test_an_object_held_at_the_very_tips_of_the_fingers_counts_as_held(physics_p
     def cube_top_at(height: float) -> None:
         moved = origin.copy()
         moved[2, 3] = height - CUBE_HALF
-        cube.parent_connection.origin = HomogeneousTransformationMatrix(
+        cube.parent_connection.origin = HomogeneousTransformationMatrix3Dimensional(
             moved, reference_frame=world.root
         )
 

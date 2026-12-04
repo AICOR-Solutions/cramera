@@ -75,7 +75,7 @@ def move_milk(kitchen, x: float) -> None:
     """
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            x, 0.1, 0.9, reference_frame=kitchen.root
+            x=x, y=0.1, z=0.9, reference_frame=kitchen.root
         )
     )
     kitchen.world.notify_state_change()

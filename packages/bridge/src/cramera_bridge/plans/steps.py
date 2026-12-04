@@ -41,7 +41,7 @@ from cramera_bridge.exceptions import (
     PlaceTaken,
     PlacementNotFound,
 )
-from cramera_bridge.geometry import NumericPose
+from cramera_bridge.geometry import NumericPose, xyz_quaternion
 from cramera_protocol.detection import DetectionRegion
 from cramera_protocol.geometry import Pose as PlannedPose
 from cramera_protocol.plan_builder import (
@@ -55,7 +55,6 @@ from krrood.entity_query_language.factories import a
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
-from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from krrood_spatial_math.spatial_types import Pose3Dimensional
 from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world_description.world_entity import (
@@ -140,7 +139,7 @@ class StepArguments:
                 arguments[name] = converted[
                     configured[GripperConfigurationPart.GRIPPER]
                 ].default_configuration(
-                    converted[configured[GripperConfigurationPart.MOTION]]
+                    state_type=converted[configured[GripperConfigurationPart.MOTION]]
                 )
         for constraint in self.step.constraints:
             if constraint.switch is not None and self.is_switch(constraint.switch):
@@ -251,7 +250,7 @@ class StepArguments:
 
     def body(
         self, offered: ActionField, value: str
-    ) -> Body | IsGraspable | GraspCandidate:
+    ) -> Body | HasRootBody | GraspCandidate:
         """
         :param offered: A field taking an object of the plan.
         :param value: An object's identity.
@@ -286,7 +285,7 @@ class StepArguments:
         """
         annotation_class = self.action.field_types[offered.name]
         for candidate in self.context.world.get_semantic_annotations_by_type(
-            annotation_class
+            semantic_annotation_type=annotation_class
         ):
             if str(candidate.name) == value:
                 return candidate
@@ -474,7 +473,7 @@ class StepArguments:
             pose = destination.pose
             taker = placing.find_taker(
                 Pose3Dimensional.from_xyz_quaternion(
-                    *pose.to_json(), reference_frame=self.context.world.root
+                    **xyz_quaternion(*pose.to_json()), reference_frame=self.context.world.root
                 )
             )
             if taker is not None:
@@ -527,7 +526,7 @@ class StepArguments:
         :return: The native pose in the world's root frame.
         """
         return Pose3Dimensional.from_xyz_quaternion(
-            *planned.to_json(), reference_frame=self.context.world.root
+            **xyz_quaternion(*planned.to_json()), reference_frame=self.context.world.root
         )
 
 

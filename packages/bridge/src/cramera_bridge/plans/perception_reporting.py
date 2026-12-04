@@ -41,9 +41,9 @@ from cramph.data_types import LifeCycleValue
 from cramph.executor import Executor, ExecutorExtension
 from cramph.node import StatechartNode
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
 )
 from robokudo_msgs.msg import ObjectDesignator
 from semantic_digital_twin.world import World
@@ -387,7 +387,7 @@ class PerceptionReporting(ExecutorExtension):
         :param body: One of the plan's objects.
         :return: The extent of the box around its collision shapes, in its own frame.
         """
-        box = body.collision.as_bounding_box_collection_in_frame(body).bounding_box()
+        box = body.collision.bounding_box_collection_in_frame(reference_frame=body).bounding_box()
         return Vector3(
             float(box.max_x - box.min_x),
             float(box.max_y - box.min_y),
@@ -410,13 +410,13 @@ class PerceptionReporting(ExecutorExtension):
         return None if name is None else self.step_run.target_of(name)
 
     @staticmethod
-    def in_root(point: Point3, world: World) -> Vector3:
+    def in_root(point: Point3Dimensional, world: World) -> Vector3:
         """
         :param point: A point.
         :param world: Its world.
         :return: It in the world's root.
         """
-        root_point = world.transform(point, world.root)
+        root_point = world.transform(spatial_object=point, target_frame=world.root)
         return Vector3(float(root_point.x), float(root_point.y), float(root_point.z))
 
     @staticmethod
@@ -427,7 +427,7 @@ class PerceptionReporting(ExecutorExtension):
         :return: Its corners in the world's root.
         """
         box = region.transform_to_origin(
-            HomogeneousTransformationMatrix(reference_frame=world.root)
+            reference_T_new_origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=world.root)
         )
         return Bounds(
             Vector3(float(box.min_x), float(box.min_y), float(box.min_z)),
@@ -492,7 +492,7 @@ class PerceptionReporting(ExecutorExtension):
         frame = (
             world.root
             if pose.header.frame_id == str(world.root.name)
-            else world.get_kinematic_structure_entity_by_name(pose.header.frame_id)
+            else world.get_kinematic_structure_entity_by_name(name=pose.header.frame_id)
         )
         position = pose.pose.position
         orientation = pose.pose.orientation
@@ -502,14 +502,14 @@ class PerceptionReporting(ExecutorExtension):
             if body is None
             else Detection(
                 semantic_annotation=task.query.semantic_annotation,
-                pose=Pose.from_xyz_quaternion(
-                    position.x,
-                    position.y,
-                    position.z,
-                    orientation.x,
-                    orientation.y,
-                    orientation.z,
-                    orientation.w,
+                pose=Pose3Dimensional.from_xyz_quaternion(
+                    pos_x=position.x,
+                    pos_y=position.y,
+                    pos_z=position.z,
+                    quat_x=orientation.x,
+                    quat_y=orientation.y,
+                    quat_z=orientation.z,
+                    quat_w=orientation.w,
                     reference_frame=frame,
                 ),
             ).depth_inside_surface(
@@ -520,7 +520,7 @@ class PerceptionReporting(ExecutorExtension):
         )
         return ReportedDesignator(
             position=self.in_root(
-                Point3(position.x, position.y, position.z, reference_frame=frame),
+                Point3Dimensional(position.x, position.y, position.z, reference_frame=frame),
                 world,
             ),
             size=None if extent is None else Vector3(extent.x, extent.y, extent.z),

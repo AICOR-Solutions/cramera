@@ -76,8 +76,8 @@ def test_a_strict_runtime_check_detects_before_every_grasp(pr2_plan):
 def test_a_robot_without_a_camera_never_detects_before_a_grasp(pr2_plan, runtime_check):
     world = World()
     with world.modify_world():
-        world.add_body(Body(name=PrefixedName("robot")))
-    camera_less = MinimalRobot.from_world(world)
+        world.add_body(body=Body(name=PrefixedName(name="robot")))
+    camera_less = MinimalRobot.from_world(world=world)
     demo = PlannedTaskDemo.of_document(
         DemoDocument(
             plan=pr2_plan,

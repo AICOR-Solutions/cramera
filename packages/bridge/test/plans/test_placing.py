@@ -463,7 +463,7 @@ def test_cubes_put_into_a_tote_rest_on_its_floor_and_travel_with_it(kitting):
     for cube in ("red_cube", "yellow_cube"):
         body = planning.copied_bodies[cube]
         assert body.parent_connection.parent is tote
-        tote_T_cube = world.compute_forward_kinematics_np(tote, body)
+        tote_T_cube = world.compute_forward_kinematics_np(root=tote, tip=body)
         assert interior.contains(tote_T_cube[:3, 3])
         assert tote_T_cube[2, 3] == pytest.approx(TOTE_FLOOR + CUBE_SIZE / 2, abs=1e-3)
 

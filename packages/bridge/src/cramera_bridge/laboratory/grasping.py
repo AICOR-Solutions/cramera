@@ -235,7 +235,7 @@ class PadContact:
         The joint the fingers share.
         """
         finger = self.end_effector.fingers[0].root.parent_connection
-        return self.world.get_connection_by_name(finger.raw_dof.name)
+        return self.world.get_connection_by_name(name=finger.raw_dof.name)
 
     @property
     def pads(self) -> List[Body]:
@@ -253,7 +253,7 @@ class PadContact:
         values = []
         for pad in self.pads:
             contact = detector.check_collision_between_bodies(
-                pad, self.body, distance=self.query_distance
+                body_a=pad, body_b=self.body, distance=self.query_distance
             )
             values.append(math.inf if contact is None else contact.distance)
         return PadClearances(*values)
@@ -264,7 +264,7 @@ class PadContact:
         Where the glass lies around its axis, from its collision shapes.
         """
         points = np.concatenate(
-            [shape.mesh_in_frame(self.body).vertices for shape in self.body.collision]
+            [shape.mesh_in_frame(target_frame=self.body).vertices for shape in self.body.collision]
         )
         return GlassExtent(
             radius=float(np.max(np.hypot(points[:, 0], points[:, 1]))),
@@ -290,7 +290,7 @@ class PadContact:
             metres; infinite when the pad is above or below the glass.
         """
         mesh = trimesh.util.concatenate(
-            [shape.mesh_in_frame(self.body) for shape in pad.collision]
+            [shape.mesh_in_frame(target_frame=self.body) for shape in pad.collision]
         )
         low = max(self.glass.bottom, float(mesh.vertices[:, 2].min()))
         high = min(self.glass.top, float(mesh.vertices[:, 2].max()))
@@ -311,7 +311,7 @@ class PadContact:
         for pad in self.pads:
             points = np.concatenate(
                 [
-                    shape.mesh_in_frame(self.end_effector.tool_frame).vertices
+                    shape.mesh_in_frame(target_frame=self.end_effector.tool_frame).vertices
                     for shape in pad.collision
                 ]
             )
@@ -329,13 +329,13 @@ class PadContact:
         search = PadContact(
             world=copied,
             end_effector=copied.get_semantic_annotation_by_id(self.end_effector.id),
-            body=copied.get_kinematic_structure_entity_by_id(self.body.id),
+            body=copied.get_kinematic_structure_entity_by_id(entity_id=self.body.id),
             clearance=self.clearance,
             largest_difference=self.largest_difference,
             query_distance=self.query_distance,
             joint_tolerance=self.joint_tolerance,
         )
-        return JointState.from_mapping({self.connection: search.stop_position()})
+        return JointState.from_mapping(mapping={self.connection: search.stop_position()})
 
     def state_position(self, state: GripperState) -> float:
         """
@@ -344,7 +344,7 @@ class PadContact:
         :raises GraspGeometryError: When the state commands no finger.
         """
         for connection, value in self.end_effector.get_joint_state_by_type(
-            state
+            state_type=state
         ).items():
             if connection.raw_dof is self.connection.raw_dof:
                 raw = (value - connection.offset) / connection.multiplier
@@ -386,7 +386,7 @@ class PadContact:
         for body in self.end_effector.bodies_with_collision:
             if body in self.pads:
                 continue
-            contact = detector.check_collision_between_bodies(body, self.body)
+            contact = detector.check_collision_between_bodies(body_a=body, body_b=self.body)
             if contact is not None and contact.distance < 0:
                 raise GraspGeometryError(GraspProblem.INTERSECTS)
         return opened
@@ -437,11 +437,11 @@ class CalibratedVesselApproach:
     ) -> Pose3Dimensional:
         target = tool_goal.reference_frame
         world = target._world
-        world_T_tool = world.transform(tool_goal, world.root)
+        world_T_tool = world.transform(spatial_object=tool_goal, target_frame=world.root)
         world_T_lift = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=self.retreat_distance, reference_frame=world.root
         )
-        return world.transform(world_T_lift @ world_T_tool, target)
+        return world.transform(spatial_object=world_T_lift @ world_T_tool, target_frame=target)
 
 
 @dataclass(eq=False, repr=False, kw_only=True)

@@ -19,7 +19,7 @@ from typing_extensions import Iterator, List, Optional, Tuple
 
 from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramph.world_modification_nodes import MoveBranch
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
@@ -235,7 +235,7 @@ class ContainedObject:
             :attr:`turn` about its own origin.
         """
         container_T_body = self.body._world.compute_forward_kinematics_np(
-            self.container, self.body
+            root=self.container, tip=self.body
         )
         container_T_body[:3, :3] = turn_about_z(self.turn) @ container_T_body[:3, :3]
         return container_T_body
@@ -337,8 +337,8 @@ class ContainerContents:
         :param container: The container.
         """
         resting = ContainedObject(body=body, container=container).resting()
-        self.world.move_branch(body, container)
-        body.parent_connection.origin = HomogeneousTransformationMatrix(
+        self.world.move_branch(branch_root=body, new_parent=container)
+        body.parent_connection.origin = HomogeneousTransformationMatrix3Dimensional(
             resting, reference_frame=container
         )
 
@@ -350,11 +350,11 @@ class ContainerContents:
         """
         graspable_bodies = {
             graspable.root
-            for graspable in self.world.get_semantic_annotations_by_type(IsGraspable)
+            for graspable in self.world.get_semantic_annotations_by_type(semantic_annotation_type=IsGraspable)
         }
         for body in graspable_bodies:
             if body.parent_connection.parent in graspable_bodies:
-                self.world.move_branch(body, self.world.root)
+                self.world.move_branch(branch_root=body, new_parent=self.world.root)
 
 
 @dataclass(eq=False, repr=False, kw_only=True)

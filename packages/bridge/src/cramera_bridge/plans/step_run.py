@@ -84,7 +84,10 @@ from giskardpy.motion_statechart.monitors.safety_monitors import (
     CancelOnSafetyViolation,
     ToolOutsideWorkspace,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.world_description.color_names import ColorName
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
@@ -565,7 +568,7 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
         :return: Its arm as a sentence names it: ``the left arm``, or ``the arm`` for
             the only arm of a robot or a tool no arm carries.
         """
-        for robot in tool._world.get_semantic_annotations_by_type(AbstractRobot):
+        for robot in tool._world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot):
             arms = RobotArms(robot)
             for arm in robot.all_arms:
                 side = arms.find_side(arm)
@@ -867,7 +870,7 @@ class StepRun:
         expected = [
             ExpectedPosition(
                 body=self.bodies[identifier],
-                position=Point3(*position, reference_frame=self.context.world.root),
+                position=Point3Dimensional(*position, reference_frame=self.context.world.root),
             )
             for identifier, position in scheduled.expected_positions.items()
         ]
@@ -927,7 +930,7 @@ class StepRun:
             plan was grounded with it: :attr:`search_distance` beyond its own bounding
             box.
         """
-        extent = body.collision.as_bounding_box_collection_in_frame(body).bounding_box()
+        extent = body.collision.bounding_box_collection_in_frame(reference_frame=body).bounding_box()
         return (
             max(
                 extent.max_x - extent.min_x,
@@ -957,7 +960,7 @@ class StepRun:
             max_x=x + reach,
             max_y=y + reach,
             max_z=z + reach,
-            origin=HomogeneousTransformationMatrix(
+            origin=HomogeneousTransformationMatrix3Dimensional(
                 reference_frame=self.context.world.root
             ),
         )
@@ -1163,10 +1166,10 @@ class StepRun:
         world = self.context.world
         parent = body.parent_connection.parent
         parent_P_object = world.transform(
-            Point3(*position, reference_frame=world.root), parent
+            spatial_object=Point3Dimensional(*position, reference_frame=world.root), target_frame=parent
         )
         body.parent_connection.origin = (
-            HomogeneousTransformationMatrix.from_point_rotation_matrix(
+            HomogeneousTransformationMatrix3Dimensional.from_point_rotation_matrix(
                 point=parent_P_object,
                 rotation_matrix=body.parent_connection.origin.rotation_matrix,
                 reference_frame=parent,

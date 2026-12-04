@@ -101,9 +101,9 @@ class StoppedRun:
             frame.
         """
         world = self.demo.bodies["red_cube"]._world
-        [tracy] = world.get_semantic_annotations_by_type(Tracy)
+        [tracy] = world.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)
         tool = tracy.left_arm.end_effector.tool_frame
-        return float(world.compute_forward_kinematics_np(world.root, tool)[2, 3])
+        return float(world.compute_forward_kinematics_np(root=world.root, tip=tool)[2, 3])
 
 
 @pytest.fixture(scope="module")
@@ -247,7 +247,7 @@ def tracy_context(tracy_with_a_block) -> TaskContext:
     """
     :return: The world of Tracy and a block, Tracy performing.
     """
-    [tracy] = tracy_with_a_block.get_semantic_annotations_by_type(Tracy)
+    [tracy] = tracy_with_a_block.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)
     return TaskContext(world=tracy_with_a_block, robot=tracy)
 
 

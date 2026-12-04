@@ -339,7 +339,7 @@ class CopySnapshot:
 
         :param bodies: The plan's objects in the copy, set back in place.
         """
-        self.world.rollback_to_version(self.model_version)
+        self.world.rollback_to_version(version=self.model_version)
         for identifier, values in self.states.items():
             self.world.state[identifier] = values
         self.world.notify_state_change()
@@ -455,10 +455,10 @@ class PlanGrounding:
         )
         copy = self.validation.copied_world
         self.copied_context = TaskContext(
-            world=copy, robot=copy.rebind_world_entities(self.context.robot)
+            world=copy, robot=copy.rebind_world_entities(obj=self.context.robot)
         )
         self.copied_bodies = {
-            identifier: copy.rebind_world_entities(body)
+            identifier: copy.rebind_world_entities(obj=body)
             for identifier, body in self.bodies.items()
         }
         # a physics run holds a picked object by friction alone: the copy, in which

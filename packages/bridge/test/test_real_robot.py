@@ -435,7 +435,7 @@ def reported_positions(world: World) -> dict:
     :return: The positions the world holds of the joints the stand-ins report.
     """
     return {
-        name: world.get_connection_by_name(name).position
+        name: world.get_connection_by_name(name=name).position
         for positions in STANDING_POSITIONS.values()
         for name in positions
     }
@@ -676,11 +676,11 @@ def test_the_world_of_a_real_run_follows_the_robot_as_giskard_reports_it(
         assert world is demo.execution.reported_world()
         context = demo.build_context(world)
         demo.performance(context).perform(demo.build_plan(context), context)
-        [tracy] = world.get_semantic_annotations_by_type(Tracy)
+        [tracy] = world.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)
         [planned] = plan.robots
-        assert tracy.name == PrefixedName(planned.label, prefix=planned.identifier)
+        assert tracy.name == PrefixedName(name=planned.label, prefix=planned.identifier)
         for arm in tracy.all_arms:
-            parked = arm.get_joint_state_by_type(StaticJointState.PARK)
+            parked = arm.get_joint_state_by_type(state_type=StaticJointState.PARK)
             for connection, position in zip(parked.connections, parked.target_values):
                 assert connection.position == pytest.approx(position, abs=0.02)
 
@@ -894,7 +894,7 @@ def test_the_arms_are_not_commanded_while_a_plan_runs(node):
         VelocityCommandRecorder().recording(node) as recorder,
         held_arms(node) as standstill,
     ):
-        standstill.after_compile(None)
+        standstill.after_compile(executor=None)
         compiled = command_counts(recorder)
         time.sleep(5 * HOLD_PERIOD)
 
@@ -908,7 +908,7 @@ def test_the_arms_are_halted_once_a_plan_ends(node):
         VelocityCommandRecorder().recording(node) as recorder,
         held_arms(node) as standstill,
     ):
-        standstill.after_compile(None)
+        standstill.after_compile(executor=None)
         compiled = command_counts(recorder)
         standstill.after_run(None)
         time.sleep(0.2)

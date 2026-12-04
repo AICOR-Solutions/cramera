@@ -533,7 +533,7 @@ class UrdfDocument:
             else:
                 self.add_root_joint(
                     body,
-                    self.world.compute_forward_kinematics_np(self.world.root, body),
+                    self.world.compute_forward_kinematics_np(root=self.world.root, tip=body),
                 )
         urdf = self.assets.bundle_root / f"{name}{URDF_SUFFIX}"
         self.assets.require_inside(urdf)
@@ -904,7 +904,7 @@ class UrdfBundle:
         if not source.is_file():
             raise UrdfSourceNotFound(str(source))
         if source.suffix == XACRO_SUFFIX:
-            text = URDFParser.from_xacro(str(source)).urdf
+            text = URDFParser.from_xacro(xacro_path=str(source)).urdf
         else:
             text = source.read_text(encoding="utf-8", errors="replace")
         document = ElementTree.fromstring(text)

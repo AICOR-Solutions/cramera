@@ -68,9 +68,9 @@ class ObjectBodies:
         :return: The box around each collision shape of every body of the object.
         """
         return BoundingBoxCollection.merge_all(
-            (
-                body.collision.as_bounding_box_collection_in_frame(frame)
+            collections=(
+                body.collision.bounding_box_collection_in_frame(reference_frame=frame)
                 for body in self.with_collision()
             ),
-            frame,
+            reference_frame=frame,
         )

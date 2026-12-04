@@ -40,7 +40,7 @@ def test_a_robot_starts_with_its_neck_in_its_default_pose(monkeypatch):
         return [
             *original(neck),
             JointState.from_mapping(
-                name=PrefixedName("parked", prefix=neck.name.name),
+                name=PrefixedName(name="parked", prefix=neck.name.name),
                 mapping={neck.active_connections[0]: PARKED_HEAD_PAN},
                 state_type=StaticJointState.PARK,
             ),
@@ -53,7 +53,7 @@ def test_a_robot_starts_with_its_neck_in_its_default_pose(monkeypatch):
 
     heads = [
         neck.active_connections[0].position
-        for robot in world.get_semantic_annotations_by_type(AbstractRobot)
+        for robot in world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot)
         for neck in robot.all_necks
     ]
     assert heads == pytest.approx([0.0, 0.0])

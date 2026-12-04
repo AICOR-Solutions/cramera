@@ -28,7 +28,7 @@ from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.world_entity import Body
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 
 CLOSED_SHARE = 0.1
 """
@@ -111,19 +111,21 @@ class HeldObjects:
         held = []
         for body in self.free_graspable_bodies():
             body_T_root = np.linalg.inv(
-                self.world.compute_forward_kinematics_np(self.world.root, body)
+                self.world.compute_forward_kinematics_np(root=self.world.root, tip=body)
             )
             boxes = ObjectBodies(body).boxes_in_frame(body).bounding_boxes
             grasp, *below = [
-                Point3(
+                Point3Dimensional(
                     *(body_T_root @ np.append(root_P_point, 1.0))[:3],
                     reference_frame=body,
                 )
                 for root_P_point in grasp_line
             ]
             if any(
-                box.bloat(GRASP_MARGIN, GRASP_MARGIN, GRASP_MARGIN).contains(grasp)
-                or any(box.contains(point) for point in below)
+                box.bloat(
+                    x_amount=GRASP_MARGIN, y_amount=GRASP_MARGIN, z_amount=GRASP_MARGIN
+                ).contains(point=grasp)
+                or any(box.contains(point=point) for point in below)
                 for box in boxes
             ):
                 held.append(body)
@@ -141,7 +143,7 @@ class HeldObjects:
             return [root_P_grasp]
         lowest = min(
             float(
-                tip.collision.as_bounding_box_collection_in_frame(self.world.root)
+                tip.collision.bounding_box_collection_in_frame(reference_frame=self.world.root)
                 .bounding_box()
                 .min_z
             )
@@ -182,11 +184,11 @@ class HeldObjects:
         :return: Where its collision's bounding box is centred, relative to the world's
             root; its origin without collision.
         """
-        root_T_body = self.world.compute_forward_kinematics_np(self.world.root, body)
+        root_T_body = self.world.compute_forward_kinematics_np(root=self.world.root, tip=body)
         if not body.has_collision():
             return root_T_body[:3, 3]
         center = (
-            body.collision.as_bounding_box_collection_in_frame(body)
+            body.collision.bounding_box_collection_in_frame(reference_frame=body)
             .bounding_box()
             .center
         )
@@ -202,7 +204,7 @@ class HeldObjects:
         """
         return [
             graspable.root
-            for graspable in self.world.get_semantic_annotations_by_type(IsGraspable)
+            for graspable in self.world.get_semantic_annotations_by_type(semantic_annotation_type=IsGraspable)
             if isinstance(graspable.root.parent_connection, Connection6DoF)
             and graspable.root.parent_connection.parent is self.world.root
             and graspable.root.has_collision()
@@ -216,15 +218,15 @@ class HeldObjects:
             from its open to its closed state; False for a gripper declaring neither.
         """
         if not (
-            end_effector.has_joint_state_of_type(GripperState.OPEN)
-            and end_effector.has_joint_state_of_type(GripperState.CLOSE)
+            end_effector.has_joint_state_of_type(state_type=GripperState.OPEN)
+            and end_effector.has_joint_state_of_type(state_type=GripperState.CLOSE)
         ):
             return False
-        opened = end_effector.get_joint_state_by_type(GripperState.OPEN)
+        opened = end_effector.get_joint_state_by_type(state_type=GripperState.OPEN)
         closed = dict(
             zip(
-                end_effector.get_joint_state_by_type(GripperState.CLOSE).connections,
-                end_effector.get_joint_state_by_type(GripperState.CLOSE).target_values,
+                end_effector.get_joint_state_by_type(state_type=GripperState.CLOSE).connections,
+                end_effector.get_joint_state_by_type(state_type=GripperState.CLOSE).target_values,
             )
         )
         for connection, open_position in zip(opened.connections, opened.target_values):
@@ -244,8 +246,8 @@ class HeldObjects:
         """
         for object_name, tool_frame in held.items():
             self.world.move_branch(
-                self.world.get_body_by_name(object_name),
-                self.world.get_body_by_name(tool_frame),
+                branch_root=self.world.get_body_by_name(name=object_name),
+                new_parent=self.world.get_body_by_name(name=tool_frame),
             )
 
     def let_friction_hold(self) -> None:
@@ -256,12 +258,12 @@ class HeldObjects:
         """
         graspable_bodies = {
             graspable.root
-            for graspable in self.world.get_semantic_annotations_by_type(IsGraspable)
+            for graspable in self.world.get_semantic_annotations_by_type(semantic_annotation_type=IsGraspable)
         }
-        for end_effector in self.world.get_semantic_annotations_by_type(EndEffector):
+        for end_effector in self.world.get_semantic_annotations_by_type(semantic_annotation_type=EndEffector):
             for body in end_effector.held_bodies:
                 if body in graspable_bodies:
-                    self.world.move_branch(body, self.world.root)
+                    self.world.move_branch(branch_root=body, new_parent=self.world.root)
 
     def gripping_joint_states(self) -> List[JointState]:
         """
@@ -271,9 +273,9 @@ class HeldObjects:
             hold the object without pressing and let it slip out.
         """
         return [
-            end_effector.get_joint_state_by_type(GripperState.CLOSE)
-            for end_effector in self.world.get_semantic_annotations_by_type(EndEffector)
-            if end_effector.has_joint_state_of_type(GripperState.CLOSE)
+            end_effector.get_joint_state_by_type(state_type=GripperState.CLOSE)
+            for end_effector in self.world.get_semantic_annotations_by_type(semantic_annotation_type=EndEffector)
+            if end_effector.has_joint_state_of_type(state_type=GripperState.CLOSE)
             and self.between_the_fingers(end_effector)
         ]
 
@@ -303,8 +305,8 @@ class AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction(AllowCollisionRule)
     def _update(self, world: World) -> None:
         held = HeldObjects(world)
         self.allowed_collision_pairs = {
-            CollisionCheck.create_for_bodies_with_collision(held_body, gripper_body)
-            for end_effector in world.get_semantic_annotations_by_type(EndEffector)
+            CollisionCheck.create_for_bodies_with_collision(body_a=held_body, body_b=gripper_body)
+            for end_effector in world.get_semantic_annotations_by_type(semantic_annotation_type=EndEffector)
             for body in held.between_the_fingers(end_effector)
             for held_body in ObjectBodies(body).with_collision()
             for gripper_body in end_effector.bodies_with_collision

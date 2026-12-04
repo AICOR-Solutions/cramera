@@ -120,7 +120,7 @@ def reaching_the_milk(kitchen) -> CartesianPose:
     return CartesianPose(
         kinematic_chain=KinematicChain(root=kitchen.root, tip=kitchen.milk),
         goal_pose=Pose3Dimensional.from_xyz_rpy(
-            1.0, 0.0, 0.9, reference_frame=kitchen.root
+            x=1.0, y=0.0, z=0.9, reference_frame=kitchen.root
         ),
     )
 
@@ -153,17 +153,17 @@ def test_a_motion_renders_the_fields_its_class_adds(publisher, kitchen):
 def test_a_goal_set_only_when_its_node_starts_is_named_so():
     robot_world = RobotWorld.build()
     world = robot_world.world
-    cup = Body(name=PrefixedName("cup"))
+    cup = Body(name=PrefixedName(name="cup"))
     with world.modify_world():
         world.add_connection(
-            Connection6DoF.create_with_dofs(world=world, parent=world.root, child=cup)
+            connection=Connection6DoF.create_with_dofs(world=world, parent=world.root, child=cup)
         )
-        world.add_semantic_annotation(PlannedGraspable(root=cup))
+        world.add_semantic_annotation(semantic_annotation=PlannedGraspable(root=cup))
     place = PlaceAction(
         graspable=PlannedGraspable.of(cup),
         arm=robot_world.robot.left_arm,
         goal_pose=Pose3Dimensional.from_xyz_rpy(
-            0.6, 0.2, 0.8, reference_frame=world.root
+            x=0.6, y=0.2, z=0.8, reference_frame=world.root
         ),
     )
     # the place measures how the cup is held when it starts, and only then sets the
@@ -294,7 +294,7 @@ def test_a_constraint_sees_the_world_change(publisher, kitchen, small_plan):
     chart = HeightChart.build(kitchen.world, kitchen.milk)
     tick(publisher, chart)
     kitchen.milk_connection.origin = type(kitchen.milk_connection.origin).from_xyz_rpy(
-        1.0, 0.1, 0.1, reference_frame=kitchen.root
+        x=1.0, y=0.1, z=0.1, reference_frame=kitchen.root
     )
     tick(publisher, chart)
     observed = publisher.refresh_plan().nodes[0].constraints[0]
@@ -463,6 +463,6 @@ def test_a_value_left_open_is_named_by_its_type():
 
 def test_a_pose_an_action_sets_once_it_starts_is_named_so():
     unset = HomogeneousTransformationMatrix3Dimensional.create_with_variables(
-        "place/retreat"
+        name="place/retreat"
     ).pose
     assert DesignatorSummary.render(unset, set()) == POSE_SET_ON_START

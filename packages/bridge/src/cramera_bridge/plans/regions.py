@@ -11,7 +11,7 @@ from cramera_bridge.exceptions import RobotHasNoTable
 from cramera_bridge.plans.site import RobotSite
 from cramera_protocol.detection import DetectionRegion, RegionKind
 from cramera_protocol.geometry import FloorRectangle
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.robots.robot_part_mixins import HasMountingTable
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
@@ -101,7 +101,7 @@ class RegionBoxes:
             max_x=area.max_x,
             max_y=area.max_y,
             max_z=bottom + self.height_above_table,
-            origin=HomogeneousTransformationMatrix(
+            origin=HomogeneousTransformationMatrix3Dimensional(
                 reference_frame=self.robot._world.root
             ),
         )
@@ -117,8 +117,8 @@ class RegionBoxes:
         world = table._world
         tabletop = max(table.collision, key=lambda shape: shape.scale.x * shape.scale.y)
         top = (
-            ShapeCollection([tabletop], reference_frame=table)
-            .as_bounding_box_collection_in_frame(world.root)
+            ShapeCollection(shapes=[tabletop], reference_frame=table)
+            .bounding_box_collection_in_frame(reference_frame=world.root)
             .bounding_box()
         )
         return VolumetricBoundingBox(
@@ -128,7 +128,7 @@ class RegionBoxes:
             max_x=top.max_x,
             max_y=top.max_y,
             max_z=top.max_z + self.height_above_table,
-            origin=HomogeneousTransformationMatrix(reference_frame=world.root),
+            origin=HomogeneousTransformationMatrix3Dimensional(reference_frame=world.root),
         )
 
     def table_body(self) -> Body:
@@ -145,7 +145,7 @@ class RegionBoxes:
         world = self.robot._world
         tables = [
             annotation.root
-            for annotation in world.get_semantic_annotations_by_type(Table)
+            for annotation in world.get_semantic_annotations_by_type(semantic_annotation_type=Table)
             if annotation.root.has_collision()
         ]
         if not tables:
@@ -159,8 +159,8 @@ class RegionBoxes:
             footprint of the body's collision geometry; 0 above or below it.
         """
         world = body._world
-        box = body.collision.as_bounding_box_collection_in_frame(
-            world.root
+        box = body.collision.bounding_box_collection_in_frame(
+            reference_frame=world.root
         ).bounding_box()
         root = self.robot.root.global_pose.to_np()[:2, 3]
         dx = max(float(box.min_x) - root[0], 0.0, root[0] - float(box.max_x))

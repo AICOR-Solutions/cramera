@@ -28,7 +28,7 @@ def placement(namespace: str, x: float, **joint_positions) -> RobotPlacement:
         namespace=namespace,
         label=f"{namespace} robot",
         robot_type=PR2,
-        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x, 0.0, 0.0),
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=x, y=0.0, z=0.0),
         joint_positions=joint_positions,
     )
 
@@ -86,7 +86,7 @@ def test_a_robot_is_listed_where_its_description_is_rooted():
         namespace="tracy_1",
         label="Tracy",
         robot_type=Tracy,
-        pose=HomogeneousTransformationMatrix.from_xyz_rpy(0.5, -0.25, 0.0),
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=0.5, y=-0.25, z=0.0),
     )
     world = RobotScene(placements=[tracy], selected_namespace="tracy_1").build_world()
     pose = RobotRoster(world).instance(tracy.resolve(world)).pose
@@ -106,7 +106,7 @@ def test_a_robot_whose_description_names_without_a_prefix_is_placed_under_its_na
         namespace="robot_1",
         label="Tiago",
         robot_type=TiagoMujoco,
-        pose=HomogeneousTransformationMatrix.from_xyz_rpy(0.0, 0.0, 0.0),
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=0.0, y=0.0, z=0.0),
     )
     world = RobotScene(placements=[tiago], selected_namespace="robot_1").build_world()
     robot = tiago.resolve(world)

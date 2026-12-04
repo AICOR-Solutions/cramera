@@ -25,7 +25,7 @@ from cramera_bridge.exceptions import (
     UnknownSupportingObject,
     UnknownZone,
 )
-from cramera_bridge.geometry import NumericPose
+from cramera_bridge.geometry import NumericPose, xyz_quaternion
 from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.plans.arms import Arms, RobotArms
 from cramera_bridge.plans.containers import (
@@ -43,7 +43,7 @@ from cramera_protocol.geometry import Pose as PlannedPose
 from cramera_protocol.geometry import Vector3
 from cramera_protocol.plan_builder import Destination, PlacementMode
 from cramera_protocol.reach import ArmReach
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.collision_checking.collision_rules import (
     AvoidCollisionRule,
 )
@@ -87,7 +87,7 @@ class ArmReaches:
         """
         world = self.robot._world
         connections = world.compute_chain_of_connections(
-            arm.root, arm.end_effector.tool_frame
+            root=arm.root, tip=arm.end_effector.tool_frame
         )
         first_moving = next(
             index
@@ -198,8 +198,8 @@ class GripperPart:
         :return: The part as the body stands now.
         """
         low, high = cls.corners(
-            body.collision.as_bounding_box_collection_in_frame(
-                body._world.root
+            body.collision.bounding_box_collection_in_frame(
+                reference_frame=body._world.root
             ).bounding_box()
         )
         return cls(body=body, low=low, high=high)
@@ -301,9 +301,9 @@ class OpenedGripper:
             read inside a reset state context that stands the world back up afterwards.
         """
         with self.world.reset_state_context():
-            if self.end_effector.has_joint_state_of_type(GripperState.OPEN):
-                self.end_effector.get_joint_state_by_type(GripperState.OPEN).apply_to(
-                    self.world
+            if self.end_effector.has_joint_state_of_type(state_type=GripperState.OPEN):
+                self.end_effector.get_joint_state_by_type(state_type=GripperState.OPEN).apply_to(
+                    world=self.world
                 )
             return [
                 GripperPart.of_body(body)
@@ -388,7 +388,7 @@ class PlacingTargets:
     object held across the container fits along it.
     """
 
-    def pose(self, destination: Destination) -> Pose:
+    def pose(self, destination: Destination) -> Pose3Dimensional:
         """
         :param destination: A destination resolved once the plan is grounded.
         :return: The pose the object is put down at.
@@ -400,7 +400,7 @@ class PlacingTargets:
             raise self.not_found(destination)
         return pose
 
-    def find_pose(self, destination: Destination) -> Optional[Pose]:
+    def find_pose(self, destination: Destination) -> Optional[Pose3Dimensional]:
         """
         :param destination: A destination resolved once the plan is grounded.
         :return: The pose the object is put down at, or None when the destination
@@ -439,7 +439,7 @@ class PlacingTargets:
         """
         return self.bodies[self.object_identifier]
 
-    def on_top_of(self, identifier: str) -> Optional[Pose]:
+    def on_top_of(self, identifier: str) -> Optional[Pose3Dimensional]:
         """
         :param identifier: The identity of the object below, or the reference to the
             object a detection finds.
@@ -454,24 +454,24 @@ class PlacingTargets:
         position = below.global_pose.to_np()[:3, 3]
         return self.resting(float(position[0]), float(position[1]), top)
 
-    def at_marker(self, marker: PlannedPose) -> Pose:
+    def at_marker(self, marker: PlannedPose) -> Pose3Dimensional:
         """
         :param marker: The marker's pose, on the surface it rests on.
         :return: The object put down resting on that surface at the marker, turned to
             its heading.
         """
-        return Pose.from_xyz_quaternion(
-            marker.x,
-            marker.y,
-            marker.z + ObjectExtent(self.body).bottom_offset() + self.release_height,
-            marker.qx,
-            marker.qy,
-            marker.qz,
-            marker.qw,
+        return Pose3Dimensional.from_xyz_quaternion(
+            pos_x=marker.x,
+            pos_y=marker.y,
+            pos_z=marker.z + ObjectExtent(self.body).bottom_offset() + self.release_height,
+            quat_x=marker.qx,
+            quat_y=marker.qy,
+            quat_z=marker.qz,
+            quat_w=marker.qw,
             reference_frame=self.world.root,
         )
 
-    def into(self, identifier: str) -> Optional[Pose]:
+    def into(self, identifier: str) -> Optional[Pose3Dimensional]:
         """
         :param identifier: The identity of a container object of the plan.
         :return: Where the object is let go above the container, over a free spot of
@@ -497,7 +497,7 @@ class PlacingTargets:
             None,
         )
 
-    def released_into_turned(self, container: Body, turn: float) -> Optional[Pose]:
+    def released_into_turned(self, container: Body, turn: float) -> Optional[Pose3Dimensional]:
         """
         :param container: A container object.
         :param turn: How far, in radians, the object is turned about the container's
@@ -596,7 +596,7 @@ class PlacingTargets:
             if other is not container
         )
 
-    def released_into(self, spot: np.ndarray, container: Body) -> Optional[Pose]:
+    def released_into(self, spot: np.ndarray, container: Body) -> Optional[Pose3Dimensional]:
         """
         :param spot: Where the object rests on the container's floor, see
             :meth:`container_spots`.
@@ -620,15 +620,15 @@ class PlacingTargets:
         obstacles = [
             (box, body)
             for body in ObjectBodies(container).with_collision()
-            for box in body.collision.as_bounding_box_collection_in_frame(
-                self.world.root
+            for box in body.collision.bounding_box_collection_in_frame(
+                reference_frame=self.world.root
             )
         ] + [(box, other) for other, box in self.other_boxes if other is not container]
         touchable = self.touchable_supports(
             container,
-            Pose.from_xyz_quaternion(
-                *(position + [0.0, 0.0, self.support_release_height]),
-                *orientation[:4],
+            Pose3Dimensional.from_xyz_quaternion(
+                **xyz_quaternion(*(position + [0.0, 0.0, self.support_release_height]),
+                *orientation[:4]),
                 reference_frame=self.world.root,
             ),
         )
@@ -658,13 +658,13 @@ class PlacingTargets:
             if lift == 0.0 and touchable
             else self.release_height
         )
-        return Pose.from_xyz_quaternion(
-            *(position + [0.0, 0.0, lift + release_height]),
-            *orientation[:4],
+        return Pose3Dimensional.from_xyz_quaternion(
+            **xyz_quaternion(*(position + [0.0, 0.0, lift + release_height]),
+            *orientation[:4]),
             reference_frame=self.world.root,
         )
 
-    def touchable_supports(self, container: Body, released: Pose) -> List[Body]:
+    def touchable_supports(self, container: Body, released: Pose3Dimensional) -> List[Body]:
         """
         :param container: The container the object is let go into.
         :param released: Where the object is let go, resting on the container's floor.
@@ -723,7 +723,7 @@ class PlacingTargets:
             and bool(self.fingertips)
         )
 
-    def in_zone(self, identifier: str) -> Optional[Pose]:
+    def in_zone(self, identifier: str) -> Optional[Pose3Dimensional]:
         """
         :param identifier: A zone of the robot profile.
         :return: The object put down resting on the table at the zone's free spot
@@ -772,7 +772,7 @@ class PlacingTargets:
         for offset_x, offset_y in offsets:
             yield self.site.to_world(centre_x + offset_x, centre_y + offset_y)
 
-    def is_free(self, spot: Pose) -> bool:
+    def is_free(self, spot: Pose3Dimensional) -> bool:
         """
         :param spot: Where the object is put down, as :meth:`resting` gives it.
         :return: Whether the object, put down there, keeps its clearance from every
@@ -782,7 +782,7 @@ class PlacingTargets:
         """
         return self.find_obstacle(spot) is None
 
-    def find_taker(self, spot: Pose) -> Optional[str]:
+    def find_taker(self, spot: Pose3Dimensional) -> Optional[str]:
         """
         :param spot: Where the object is put down.
         :return: The identity of the first other object of the plan that keeps the
@@ -795,7 +795,7 @@ class PlacingTargets:
             identifier for identifier, body in self.bodies.items() if body is obstacle
         )
 
-    def find_obstacle(self, spot: Pose) -> Optional[Body]:
+    def find_obstacle(self, spot: Pose3Dimensional) -> Optional[Body]:
         """
         :param spot: Where the object is put down.
         :return: The first other object of the plan that keeps the object from being put
@@ -863,7 +863,7 @@ class PlacingTargets:
         """
         rules = reversed(self.world.collision_manager.rules)
         distances = (
-            rule.buffer_zone_distance_for(part, other)
+            rule.buffer_zone_distance_for(body_a=part, body_b=other)
             for rule in rules
             if isinstance(rule, AvoidCollisionRule)
         )
@@ -882,7 +882,7 @@ class PlacingTargets:
                 others.append(body)
         return others
 
-    def resting(self, x: float, y: float, surface: float) -> Pose:
+    def resting(self, x: float, y: float, surface: float) -> Pose3Dimensional:
         """
         :param x: The x coordinate in world coordinates.
         :param y: The y coordinate in world coordinates.
@@ -891,11 +891,11 @@ class PlacingTargets:
             orientation, :attr:`release_height` above it.
         """
         orientation = self.body.global_pose.orientation.to_np()
-        return Pose.from_xyz_quaternion(
-            x,
+        return Pose3Dimensional.from_xyz_quaternion(
+            **xyz_quaternion(x,
             y,
             surface + ObjectExtent(self.body).bottom_offset() + self.release_height,
-            *orientation[:4],
+            *orientation[:4]),
             reference_frame=self.world.root,
         )
 

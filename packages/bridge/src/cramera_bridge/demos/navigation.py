@@ -10,7 +10,7 @@ from enum import StrEnum
 
 from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from cramera_bridge.exceptions import TaskFailed
-from cramera_bridge.geometry import NumericPose
+from cramera_bridge.geometry import NumericPose, xyz
 from cramera_bridge.performing import TaskContext
 from cramera_bridge.robot_task import RobotTaskDemo
 from cramera_bridge.scenes.environment import SceneEnvironment
@@ -77,19 +77,19 @@ class BarrierEnvironment(SceneEnvironment):
     How far the target lies along the world's x axis, in metres.
     """
 
-    barrier_size: Scale = field(default_factory=lambda: Scale(*BARRIER_SIZE))
+    barrier_size: Scale = field(default_factory=lambda: Scale(**xyz(BARRIER_SIZE)))
     """
     The box's size in metres.
     """
 
     def populate(self, world: World) -> None:
         BodySpecification.box(
-            NavigationBody.BARRIER,
-            self.barrier_size,
+            name=NavigationBody.BARRIER,
+            scale=self.barrier_size,
             parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                self.distance / 2, 0, self.barrier_size.z / 2
+                x=self.distance / 2, y=0, z=self.barrier_size.z / 2
             ),
-        ).spawn(world)
+        ).spawn(world=world)
 
 
 # %% demo

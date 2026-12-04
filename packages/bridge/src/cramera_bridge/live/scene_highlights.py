@@ -84,7 +84,7 @@ class SceneHighlighter:
             reference_frame=region
         ).bounding_box()
         center = box.center.to_np()[:3]
-        region_pose = self.world.compute_forward_kinematics_np(self.world.root, region)
+        region_pose = self.world.compute_forward_kinematics_np(root=self.world.root, tip=region)
         box_pose = region_pose @ numpy.block(
             [[numpy.eye(3), center.reshape(3, 1)], [numpy.zeros((1, 3)), 1.0]]
         )

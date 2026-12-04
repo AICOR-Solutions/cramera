@@ -182,12 +182,12 @@ class StepMotionRecorder(StateChangeCallback):
         return SampledMoment(
             tick=self.ticks,
             pose=world.compute_forward_kinematics_np(
-                root, RobotRoster(world).description_root(self.robot)
+                root=root, tip=RobotRoster(world).description_root(self.robot)
             ).copy(),
             positions=tuple(float(joint.position) for joint in self.joints),
             objects={
                 identity: world.compute_forward_kinematics_np(
-                    root, self.bodies[identity]
+                    root=root, tip=self.bodies[identity]
                 ).copy()
                 for identity in self.identities
                 if identity in self.bodies

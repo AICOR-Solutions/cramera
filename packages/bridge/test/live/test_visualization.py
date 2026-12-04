@@ -97,7 +97,7 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
     for step in range(3):
         kitchen.milk_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                1.0 + step, 0.0, 0.9, reference_frame=kitchen.root
+                x=1.0 + step, y=0.0, z=0.9, reference_frame=kitchen.root
             )
         )
         progress.after_tick(executor=small_plan.executor)
@@ -118,8 +118,8 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
 def test_a_model_change_reaches_the_publisher(kitchen, locations):
     started = visualization(kitchen, locations).start()
     with kitchen.world.modify_world():
-        kitchen.world.remove_connection(kitchen.frame.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kitchen.frame)
+        kitchen.world.remove_connection(connection=kitchen.frame.parent_connection)
+        kitchen.world.remove_kinematic_structure_entity(kinematic_structure_entity=kitchen.frame)
     keys = [entry.key for entry in started.publisher.object_catalog().objects]
     started.stop()
     assert str(kitchen.frame.id) not in keys

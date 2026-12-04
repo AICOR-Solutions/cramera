@@ -932,7 +932,7 @@ class ReportedPosture:
                 raise JointStatesNotReceived(silent)
         for message in received.values():
             for name, position in zip(message.name, message.position):
-                world.get_connection_by_name(name).position = position
+                world.get_connection_by_name(name=name).position = position
         world.notify_state_change()
 
 

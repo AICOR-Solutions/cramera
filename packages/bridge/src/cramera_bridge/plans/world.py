@@ -29,7 +29,12 @@ from semantic_digital_twin.adapters.package_resolver import (
     PackageUriResolver,
     SearchPathFileResolver,
 )
-from krrood_spatial_math.spatial_types import Point3, Pose, RotationMatrix, Vector3
+from krrood_spatial_math.spatial_types import (
+    Point3Dimensional,
+    Pose3Dimensional,
+    RotationMatrix,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import NoGraspGeometry
@@ -90,7 +95,7 @@ class PlannedGraspable(IsGraspable):
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(cls)
+            for annotation in body._world.get_semantic_annotations_by_type(semantic_annotation_type=cls)
             if annotation.root is body
         ]
         return annotation
@@ -129,26 +134,26 @@ class PlannedGraspableFromAbove(PlannedGraspable):
         :raises NoGraspGeometry: When the object has no collision geometry.
         """
         if not self.root.has_collision():
-            raise NoGraspGeometry(self)
-        bounding_box = self.root.collision.as_bounding_box_collection_in_frame(
-            self.root
+            raise NoGraspGeometry(graspable=self)
+        bounding_box = self.root.collision.bounding_box_collection_in_frame(
+            reference_frame=self.root
         ).bounding_box()
         return [
             GraspCandidate(
-                self,
-                Pose(
-                    position=Point3(
+                graspable=self,
+                grasp_pose=Pose3Dimensional(
+                    position=Point3Dimensional(
                         (bounding_box.min_x + bounding_box.max_x) / 2,
                         (bounding_box.min_y + bounding_box.max_y) / 2,
                         bounding_box.max_z - self.grasp_depth,
                         reference_frame=self.root,
                     ),
                     orientation=RotationMatrix.from_vectors(
-                        x=Vector3.NEGATIVE_Z(),
+                        x=Vector3Dimensional.NEGATIVE_Z(),
                         y=(
-                            Vector3.Y()
+                            Vector3Dimensional.Y()
                             if self.closing_axis is GraspClosingAxis.Y
-                            else Vector3.X()
+                            else Vector3Dimensional.X()
                         ),
                     ).quaternion,
                     reference_frame=self.root,
@@ -180,7 +185,7 @@ class PlannedGraspableAtFrame(PlannedGraspable):
         for body in self.root._world.bodies:
             if body.name.name == self.grasp_frame and body.name.prefix == prefix:
                 return body
-        raise NoGraspGeometry(self)
+        raise NoGraspGeometry(graspable=self)
 
     def default_grasp_candidates(self) -> List[GraspCandidate]:
         """
@@ -190,16 +195,18 @@ class PlannedGraspableAtFrame(PlannedGraspable):
         :raises NoGraspGeometry: When the object has no link of :attr:`grasp_frame`.
         """
         frame = self.frame_body()
-        frame_T_grasp = Pose(
+        frame_T_grasp = Pose3Dimensional(
             orientation=RotationMatrix.from_vectors(
-                x=Vector3.NEGATIVE_Z(), y=Vector3.X()
+                x=Vector3Dimensional.NEGATIVE_Z(), y=Vector3Dimensional.X()
             ).quaternion,
             reference_frame=frame,
         )
-        grasp_pose = self.root._world.transform(frame_T_grasp, self.root)
+        grasp_pose = self.root._world.transform(spatial_object=frame_T_grasp, target_frame=self.root)
         return [
             FrameGraspCandidate(
-                self, grasp_pose, held_width=self.held_width(grasp_pose.to_np())
+                graspable=self,
+                grasp_pose=grasp_pose,
+                held_width=self.held_width(grasp_pose.to_np()),
             )
         ]
 
@@ -335,7 +342,7 @@ class PlannedObjects:
         with world.modify_world():
             for planned in self.objects:
                 world.add_semantic_annotation(
-                    self.annotation(planned=planned, body=bodies[planned.identifier])
+                    semantic_annotation=self.annotation(planned=planned, body=bodies[planned.identifier])
                 )
         return bodies
 
@@ -367,7 +374,7 @@ class PlannedObjects:
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(HasRootBody)
+            for annotation in body._world.get_semantic_annotations_by_type(semantic_annotation_type=HasRootBody)
             if annotation.root is body
         ]
         return annotation
@@ -388,15 +395,15 @@ class PlannedObjects:
         pose = PoseText(planned.pose).native(world.root)
         if path.suffix.lower() != URDF_SUFFIX:
             return BodySpecification.mesh(
-                planned.identifier,
-                str(path),
+                name=planned.identifier,
+                filename=str(path),
                 color=(
                     ColorText(planned.color).native()
                     if planned.color is not None
                     else None
                 ),
                 connection_specification=Connection6DoFSpecification(),
-            ).spawn(world, parent_T_self=pose)
+            ).spawn(world=world, parent_T_self=pose)
         # a library model names its meshes relative to its URDF, not to the process
         resolver = CompositePathResolver(
             resolvers=[
@@ -405,18 +412,18 @@ class PlannedObjects:
             ]
         )
         model = URDFParser.from_file(
-            str(path),
+            file_path=str(path),
             prefix=planned.identifier + PREFIX_SEPARATOR,
             path_resolver=resolver,
         ).create_world()
         # the live world names the object as the plan does, as for a mesh
-        model.root.name = PrefixedName(planned.identifier)
+        model.root.name = PrefixedName(name=planned.identifier)
         root = model.root.id
         with world.modify_world():
             connection = Connection6DoF.create_with_dofs(
                 world=world, parent=world.root, child=model.root
             )
-            world.merge_world(model, root_connection=connection)
-        body = world.get_kinematic_structure_entity_by_id(root)
+            world.merge_world(other=model, root_connection=connection)
+        body = world.get_kinematic_structure_entity_by_id(entity_id=root)
         body.parent_connection.origin = pose
         return body

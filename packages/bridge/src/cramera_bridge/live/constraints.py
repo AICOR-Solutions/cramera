@@ -242,7 +242,7 @@ class ConstraintMonitorFactory:
         :return: The default camera of the live world's first robot.
         :raises InvalidConstraint: When the world holds no robot.
         """
-        robots = self.world.get_semantic_annotations_by_type(AbstractRobot)
+        robots = self.world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot)
         if not robots:
             raise InvalidConstraint(
                 MonitorParameterKey.TARGET, "a body a robot's camera looks at"

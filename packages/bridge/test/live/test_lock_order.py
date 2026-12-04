@@ -53,7 +53,7 @@ def announce_a_model_change(kitchen) -> None:
     """
     with kitchen.world.modify_world():
         kitchen.world.add_semantic_annotation(
-            Table(name=PrefixedName("kitchen_table"), root=kitchen.table)
+            semantic_annotation=Table(name=PrefixedName(name="kitchen_table"), root=kitchen.table)
         )
 
 
@@ -64,7 +64,7 @@ def redraw_the_table(kitchen) -> None:
     :param kitchen: The kitchen world.
     """
     with kitchen.world.modify_world():
-        kitchen.table.visual.shapes[0] = Box(scale=Scale(2.0, 0.6, 0.05))
+        kitchen.table.visual.shapes[0] = Box(scale=Scale(x=2.0, y=0.6, z=0.05))
 
 
 # %% lock order
@@ -160,8 +160,8 @@ def test_the_information_follows_a_model_change_while_the_world_is_busy(
 ):
     before = publisher.info().bundle_signature
     with kitchen.world.modify_world():
-        kitchen.world.remove_connection(kitchen.cup.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kitchen.cup)
+        kitchen.world.remove_connection(connection=kitchen.cup.parent_connection)
+        kitchen.world.remove_kinematic_structure_entity(kinematic_structure_entity=kitchen.cup)
     with held_elsewhere(kitchen.world.state.world_lock):
         signature = answered(publisher.info).bundle_signature
     assert signature != before

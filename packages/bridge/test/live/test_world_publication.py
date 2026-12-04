@@ -196,7 +196,7 @@ def test_a_moved_connection_reads_as_moving_then_settles(kitchen):
     tracker.observe(kitchen.world, 0.0)
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            2.0, 0.0, 0.9, reference_frame=kitchen.root
+            x=2.0, y=0.0, z=0.9, reference_frame=kitchen.root
         )
     )
     tracker.observe(kitchen.world, 10.0)
@@ -250,12 +250,12 @@ def test_an_object_moved_below_another_body_is_published_where_it_stands(
     gripper.
     """
     kitchen.frame.parent_connection.origin = (
-        HomogeneousTransformationMatrix.from_xyz_rpy(
-            0.5, -0.3, 1.2, roll=3.14159, reference_frame=kitchen.root
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.5, y=-0.3, z=1.2, roll=3.14159, reference_frame=kitchen.root
         )
     )
     publisher.pacing.plan_started(object())
     standing = NumericPose.of_entity(kitchen.world, kitchen.milk).published()
-    kitchen.world.move_branch(kitchen.milk, kitchen.frame)
+    kitchen.world.move_branch(branch_root=kitchen.milk, new_parent=kitchen.frame)
     published = publisher.current_state().objects[str(kitchen.milk.id)]
     assert published.to_json() == pytest.approx(standing.to_json(), abs=1e-3)

@@ -387,7 +387,7 @@ class PlannedTaskDemo(RobotTaskDemo):
             self.robot_scene.selected_placement().name_reported_robot(world)
         self.bodies = PlannedObjects(
             self.plan.objects, grasp_closing_axis=self.document.grasp_closing_axis
-        ).spawn(world)
+        ).spawn(world=world)
         if built:
             for robot in self.plan.robots:
                 HeldObjects(world).hold(robot.held_objects)
@@ -757,7 +757,7 @@ class PlannedTaskDemo(RobotTaskDemo):
         """
         container_body = self.bodies[container]
         container_T_object = context.world.compute_forward_kinematics_np(
-            container_body, self.bodies[object_identifier]
+            root=container_body, tip=self.bodies[object_identifier]
         )
         low, high = ContainerInterior(container_body).extent()
         position = container_T_object[:3, 3]
