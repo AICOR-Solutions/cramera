@@ -88,7 +88,7 @@ def carry_milk(kitchen, publisher) -> None:
     for step in range(FRAME_COUNT):
         kitchen.milk_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                1.0 + 0.1 * step, 0.1, 0.9, reference_frame=kitchen.root
+                x=1.0 + 0.1 * step, y=0.1, z=0.9, reference_frame=kitchen.root
             )
         )
         chart.executor.tick()
@@ -116,7 +116,7 @@ def test_recorded_frames_are_copies(publisher, kitchen):
     first = publisher.recording.frames[0].objects
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            5.0, 5.0, 5.0, reference_frame=kitchen.root
+            x=5.0, y=5.0, z=5.0, reference_frame=kitchen.root
         )
     )
     publisher.observe_state_change()

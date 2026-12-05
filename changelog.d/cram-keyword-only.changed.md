@@ -5,4 +5,6 @@
   passes its arguments by name, `PrefixedName(name=..., prefix=...)`,
   `world.get_body_by_name(name=...)` and `Scale(x=..., y=..., z=...)` among them; the
   ids of `get_kinematic_structure_entity_by_id` and `get_semantic_annotation_by_id` are
-  now `entity_id`. Tested against CRAM 846bd036ad (#156).
+  now `entity_id`. Since cram2/cognitive_robot_abstract_machine#1147 the same holds for
+  krrood_spatial_math, so `from_xyz_rpy`, `from_xyz_quaternion` and `from_rpy` get
+  their coordinates by name as well. Tested against CRAM 71ceb0afbc (#156).

@@ -261,7 +261,7 @@ def test_a_spot_on_a_surface_rests_the_object_on_it(demo, built):
     table = BodySpecification.box(name="table", scale=TABLE_SIZE).spawn(
         world=world,
         parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            *TABLE_POSITION, TABLE_SIZE.z / 2
+            x=TABLE_POSITION[0], y=TABLE_POSITION[1], z=TABLE_SIZE.z / 2
         ),
     )
     with world.modify_world():
@@ -309,7 +309,7 @@ def test_an_object_far_from_its_pose_fails_the_task(demo, built):
     milk = demo.bodies["milk"]
     milk.parent_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            5.0, 5.0, 0.0, reference_frame=world.root
+            x=5.0, y=5.0, z=0.0, reference_frame=world.root
         )
     )
     with pytest.raises(TaskFailed):

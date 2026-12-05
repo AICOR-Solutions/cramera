@@ -82,10 +82,13 @@ class SurfaceTargets:
                     spatial_object=point, target_frame=self.world.root
                 ).to_np()
                 yield Pose3Dimensional.from_xyz_quaternion(
-                    position[0],
-                    position[1],
-                    position[2] + lift,
-                    *orientation[:4],
+                    pos_x=position[0],
+                    pos_y=position[1],
+                    pos_z=position[2] + lift,
+                    quat_x=orientation[0],
+                    quat_y=orientation[1],
+                    quat_z=orientation[2],
+                    quat_w=orientation[3],
                     reference_frame=self.world.root,
                 )
 

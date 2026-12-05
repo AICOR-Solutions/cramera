@@ -148,7 +148,7 @@ class KitchenWorld:
                     parent=root,
                     child=table,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        1.0, 0.0, 0.75
+                        x=1.0, y=0.0, z=0.75
                     ),
                 )
             )
@@ -168,7 +168,7 @@ class KitchenWorld:
             )
         milk_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                1.0, 0.1, 0.9, reference_frame=root
+                x=1.0, y=0.1, z=0.9, reference_frame=root
             )
         )
         return cls(
@@ -526,7 +526,7 @@ class CollidingBoxes:
                         parent=root,
                         child=obstacles[name],
                         parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                            x, y, 0.0
+                            x=x, y=y, z=0.0
                         ),
                     )
                 )

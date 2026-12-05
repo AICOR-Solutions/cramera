@@ -196,7 +196,7 @@ class LaboratoryEnvironment(BundleEnvironment):
                 shapes=[
                     Box(
                         origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                            *panel.center
+                            x=panel.center[0], y=panel.center[1], z=panel.center[2]
                         ),
                         scale=Scale(x=panel.size[0], y=panel.size[1], z=panel.size[2]),
                     )
@@ -246,9 +246,9 @@ class LaboratoryEnvironment(BundleEnvironment):
             identifier
         ]
         return Pose3Dimensional.from_xyz_rpy(
-            position.x,
-            position.y,
-            position.z,
+            x=position.x,
+            y=position.y,
+            z=position.z,
             reference_frame=world.get_body_by_name(name=centrifuge.rotor_body),
         )
 
@@ -265,9 +265,9 @@ class LaboratoryEnvironment(BundleEnvironment):
             holder.identifier: holder.local_position for holder in refrigerator.slots
         }[identifier]
         return Pose3Dimensional.from_xyz_rpy(
-            position.x,
-            position.y,
-            position.z,
+            x=position.x,
+            y=position.y,
+            z=position.z,
             reference_frame=world.get_body_by_name(name=refrigerator.body),
         )
 
@@ -279,12 +279,12 @@ class LaboratoryEnvironment(BundleEnvironment):
         """
         pose = self.bench.slot(identifier).pose
         return Pose3Dimensional.from_xyz_quaternion(
-            pose.x,
-            pose.y,
-            pose.z,
-            pose.qx,
-            pose.qy,
-            pose.qz,
-            pose.qw,
+            pos_x=pose.x,
+            pos_y=pose.y,
+            pos_z=pose.z,
+            quat_x=pose.qx,
+            quat_y=pose.qy,
+            quat_z=pose.qz,
+            quat_w=pose.qw,
             reference_frame=world.root,
         )

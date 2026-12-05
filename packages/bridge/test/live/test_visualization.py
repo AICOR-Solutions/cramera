@@ -97,7 +97,7 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
     for step in range(3):
         kitchen.milk_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                1.0 + step, 0.0, 0.9, reference_frame=kitchen.root
+                x=1.0 + step, y=0.0, z=0.9, reference_frame=kitchen.root
             )
         )
         progress.after_tick(executor=small_plan.executor)

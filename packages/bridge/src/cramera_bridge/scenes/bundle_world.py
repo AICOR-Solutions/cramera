@@ -120,13 +120,13 @@ class PoseText:
         :return: The transformation.
         """
         return HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
-            self.pose.x,
-            self.pose.y,
-            self.pose.z,
-            self.pose.qx,
-            self.pose.qy,
-            self.pose.qz,
-            self.pose.qw,
+            pos_x=self.pose.x,
+            pos_y=self.pose.y,
+            pos_z=self.pose.z,
+            quat_x=self.pose.qx,
+            quat_y=self.pose.qy,
+            quat_z=self.pose.qz,
+            quat_w=self.pose.qw,
             reference_frame=reference_frame,
         )
 

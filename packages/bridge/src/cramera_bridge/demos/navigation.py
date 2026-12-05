@@ -82,7 +82,7 @@ class BarrierEnvironment(SceneEnvironment):
             name=NavigationBody.BARRIER,
             scale=self.barrier_size,
             parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                self.distance / 2, 0, self.barrier_size.z / 2
+                x=self.distance / 2, y=0, z=self.barrier_size.z / 2
             ),
         ).spawn(world=world)
 

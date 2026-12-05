@@ -51,7 +51,7 @@ def test_the_live_bundle_is_written_once_per_model(publisher, kitchen, locations
     written = scene_file.stat().st_mtime_ns
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            2.0, 0.0, 0.9, reference_frame=kitchen.root
+            x=2.0, y=0.0, z=0.9, reference_frame=kitchen.root
         )
     )
     assert publisher.live_scene().scene == ReservedSceneName.LIVE
@@ -66,7 +66,7 @@ def test_the_live_bundle_describes_the_free_objects_where_they_are(
 ):
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            1.5, -0.2, 0.9, yaw=0.3, reference_frame=kitchen.root
+            x=1.5, y=-0.2, z=0.9, yaw=0.3, reference_frame=kitchen.root
         )
     )
     scene = publisher.live_scene().scene
@@ -208,7 +208,7 @@ def test_highlights_name_objects_by_key_and_links_by_name(publisher, kitchen):
 
 def test_spatial_values_are_written_as_numbers(kitchen):
     value_format = SpatialValueFormat()
-    pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(1, 2, 3)
+    pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=1, y=2, z=3)
     assert value_format.accepts(pose) and not value_format.accepts(3)
     assert value_format.text(Point3Dimensional(1, 2, 3)) == "(1.00, 2.00, 3.00)"
     assert value_format.text(pose).startswith("(1.00, 2.00, 3.00)")

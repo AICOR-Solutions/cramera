@@ -210,7 +210,9 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
     """
 
     tool_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(0, math.pi / 2, -math.pi / 4)
+        default_factory=lambda: Quaternion.from_rpy(
+            roll=0, pitch=math.pi / 2, yaw=-math.pi / 4
+        )
     )
     """
     The tool's orientation relative to the upright vessel: from above, diagonal to the
@@ -352,11 +354,17 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         :return: The left gripper's grasp on the vessel.
         """
         grip = self.top_grip if grip is None else grip
+        orientation = grip.orientation.to_np()
         return self.grasp_at(
             context,
             Container(root=body),
             Pose3Dimensional.from_xyz_quaternion(
-                0, 0, grip.height, *grip.orientation.to_np(), reference_frame=body
+                pos_z=grip.height,
+                quat_x=orientation[0],
+                quat_y=orientation[1],
+                quat_z=orientation[2],
+                quat_w=orientation[3],
+                reference_frame=body,
             ),
         )
 

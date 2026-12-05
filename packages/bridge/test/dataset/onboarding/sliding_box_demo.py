@@ -118,7 +118,7 @@ class SlidingBoxWorld:
                     parent=root,
                     child=table,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        0.0, 0.0, TABLE_HEIGHT - 0.025
+                        x=0.0, y=0.0, z=TABLE_HEIGHT - 0.025
                     ),
                 )
             )
@@ -136,7 +136,7 @@ class SlidingBoxWorld:
         """
         self.box_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                0.0, 0.0, height, reference_frame=self.world.root
+                x=0.0, y=0.0, z=height, reference_frame=self.world.root
             )
         )
 

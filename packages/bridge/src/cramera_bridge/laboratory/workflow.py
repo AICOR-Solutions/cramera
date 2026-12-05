@@ -121,7 +121,7 @@ class Stand:
         :return: The base's pose at the stand.
         """
         return Pose3Dimensional.from_xyz_rpy(
-            self.x, self.y, yaw=self.heading, reference_frame=world.root
+            x=self.x, y=self.y, yaw=self.heading, reference_frame=world.root
         )
 
 
@@ -664,7 +664,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
     """
 
     door_handle_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(0, 0, math.pi / 2)
+        default_factory=lambda: Quaternion.from_rpy(roll=0, pitch=0, yaw=math.pi / 2)
     )
     """
     The tool's orientation at the refrigerator door's upright handle bar: level,
@@ -672,7 +672,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
     """
 
     lid_handle_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(math.pi / 2, 0, math.pi / 2)
+        default_factory=lambda: Quaternion.from_rpy(
+            roll=math.pi / 2, pitch=0, yaw=math.pi / 2
+        )
     )
     """
     The tool's orientation at the lid's handle bar: level, towards the lid's hinge, the
@@ -680,7 +682,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
     """
 
     lid_approach_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(math.pi, -math.pi / 2, 0)
+        default_factory=lambda: Quaternion.from_rpy(
+            roll=math.pi, pitch=-math.pi / 2, yaw=0
+        )
     )
     """
     The closed gripper's orientation on its way under the lid, relative to the lid,
@@ -689,7 +693,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
     lid_push_orientation: Quaternion = field(
         default_factory=lambda: Quaternion.from_rpy(
-            math.pi / 2, -math.radians(75), math.pi / 2
+            roll=math.pi / 2, pitch=-math.radians(75), yaw=math.pi / 2
         )
     )
     """
@@ -854,10 +858,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         bench and the tool leaning forwards by :attr:`loading_tilt`, and lifting it
         upright.
         """
-        top = RotationMatrix.from_rpy(0, math.pi / 2, -math.pi / 2)
+        top = RotationMatrix.from_rpy(roll=0, pitch=math.pi / 2, yaw=-math.pi / 2)
         return VesselGrip(
             orientation=(
-                RotationMatrix.from_rpy(self.loading_tilt, 0, 0).to_coordinate_change()
+                RotationMatrix.from_rpy(
+                    roll=self.loading_tilt, pitch=0, yaw=0
+                ).to_coordinate_change()
                 @ top
             ).quaternion,
             height=self.loading_grasp_height,
@@ -875,7 +881,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         across the bench, and lifting it upright.
         """
         return VesselGrip(
-            orientation=Quaternion.from_rpy(math.pi, 0, math.pi / 2),
+            orientation=Quaternion.from_rpy(roll=math.pi, pitch=0, yaw=math.pi / 2),
             height=self.storing_grasp_height,
             approach_clearance=self.laboratory.vessels.outer_radius
             + self.storing_approach_margin,
@@ -1020,10 +1026,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             context,
             handle,
             Pose3Dimensional.from_xyz_quaternion(
-                0,
-                0,
-                0,
-                *self.door_handle_orientation.to_np(),
+                quat_x=self.door_handle_orientation.to_np()[0],
+                quat_y=self.door_handle_orientation.to_np()[1],
+                quat_z=self.door_handle_orientation.to_np()[2],
+                quat_w=self.door_handle_orientation.to_np()[3],
                 reference_frame=handle.root,
             ),
         )
@@ -1067,10 +1073,13 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             target_frame=world.root,
         ).to_np()[:3, 3]
         in_front = Pose3Dimensional.from_xyz_quaternion(
-            holder[0],
-            stands.front.y + source[1] - RACK_STAND.y,
-            holder[2] + grip.lowering + grip.height,
-            *grip.orientation.to_np(),
+            pos_x=holder[0],
+            pos_y=stands.front.y + source[1] - RACK_STAND.y,
+            pos_z=holder[2] + grip.lowering + grip.height,
+            quat_x=grip.orientation.to_np()[0],
+            quat_y=grip.orientation.to_np()[1],
+            quat_z=grip.orientation.to_np()[2],
+            quat_w=grip.orientation.to_np()[3],
             reference_frame=world.root,
         )
         torso = context.robot.torso.active_connections[0]
@@ -1138,10 +1147,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             context,
             handle,
             Pose3Dimensional.from_xyz_quaternion(
-                0,
-                0,
-                0,
-                *self.lid_handle_orientation.to_np(),
+                quat_x=self.lid_handle_orientation.to_np()[0],
+                quat_y=self.lid_handle_orientation.to_np()[1],
+                quat_z=self.lid_handle_orientation.to_np()[2],
+                quat_w=self.lid_handle_orientation.to_np()[3],
                 reference_frame=handle.root,
             ),
         )
@@ -1252,7 +1261,14 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
         def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose3Dimensional:
             return Pose3Dimensional.from_xyz_quaternion(
-                point.x, point.y, point.z, *orientation.to_np(), reference_frame=lid
+                pos_x=point.x,
+                pos_y=point.y,
+                pos_z=point.z,
+                quat_x=orientation.to_np()[0],
+                quat_y=orientation.to_np()[1],
+                quat_z=orientation.to_np()[2],
+                quat_w=orientation.to_np()[3],
+                reference_frame=lid,
             )
 
         return [
@@ -1271,7 +1287,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             self.move_tool(
                 arm,
                 Pose3Dimensional.from_xyz_rpy(
-                    -self.back_off, reference_frame=gripper.tool_frame
+                    x=-self.back_off, reference_frame=gripper.tool_frame
                 ),
                 allow_gripper_collision=True,
             ),
@@ -1290,7 +1306,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             self.move_tool(
                 arm,
                 Pose3Dimensional.from_xyz_rpy(
-                    -self.back_off, reference_frame=gripper.tool_frame
+                    x=-self.back_off, reference_frame=gripper.tool_frame
                 ),
                 allow_gripper_collision=True,
             ),

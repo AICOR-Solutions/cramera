@@ -128,7 +128,7 @@ class BoxWorld:
                     parent=root,
                     child=box,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        2.0, 0.8, 0.8
+                        x=2.0, y=0.8, z=0.8
                     ),
                 )
             )
