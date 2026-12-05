@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing_extensions import List
 
-from cramera_bridge.database.native_plans import GeneratedMapping, NativePlans
+from cramera_bridge.database.native_plans import NativePlans
 from cramera_bridge.database.runs import PlanDatabase, RecordedPlan, SavedRun
 from cramera_bridge.documents import DocumentFile
 from cramera_bridge.exceptions import (
@@ -468,10 +468,12 @@ def test_the_plans_a_run_performed_are_stored_with_crams_mapping(
 
     saved = publisher.save_recording(RecordingSaveRequest(name="steps"))
 
-    mapping = importlib.import_module(GeneratedMapping.PLANS)
+    statecharts = importlib.import_module("cramph.orm.ormatic_interface")
     with Session(saved.database.engine()) as session:
         [plan] = session.scalars(select(RecordedPlan)).all()
-        stored = session.scalars(select(mapping.PlanMappingDAO.database_id)).all()
+        stored = session.scalars(
+            select(statecharts.StatechartMappingDAO.database_id)
+        ).all()
     assert (plan.run_identifier, plan.number) == (saved.identifier, 1)
     assert stored == [plan.stored_plan]
 
