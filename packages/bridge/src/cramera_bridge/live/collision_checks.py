@@ -183,9 +183,11 @@ class RuleDistances:
         :return: The distances of the rule the manager applies to the pair.
         """
         return cls(
-            violated=float(collision_manager.get_violated_distance(body_a, body_b)),
+            violated=float(
+                collision_manager.get_violated_distance(body_a=body_a, body_b=body_b)
+            ),
             buffer_zone=float(
-                collision_manager.get_buffer_zone_distance(body_a, body_b)
+                collision_manager.get_buffer_zone_distance(body_a=body_a, body_b=body_b)
             ),
         )
 
@@ -312,7 +314,7 @@ class CollisionCheckBoard(CollisionConsumer):
             if had_checks:
                 self.revision += 1
         self.world = world
-        world.collision_manager.add_collision_consumer(self)
+        world.collision_manager.add_collision_consumer(consumer=self)
 
     def stop(self) -> None:
         """
@@ -322,7 +324,7 @@ class CollisionCheckBoard(CollisionConsumer):
             return
         collision_manager = self.world.collision_manager
         if self in collision_manager.collision_consumers:
-            collision_manager.remove_collision_consumer(self)
+            collision_manager.remove_collision_consumer(consumer=self)
         self.world = None
 
     def is_watching(self) -> bool:

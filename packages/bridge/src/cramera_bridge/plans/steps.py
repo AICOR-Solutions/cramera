@@ -107,7 +107,7 @@ class StepArguments:
                 arguments[name] = converted[
                     configured[GripperConfigurationPart.GRIPPER]
                 ].default_configuration(
-                    converted[configured[GripperConfigurationPart.MOTION]]
+                    state_type=converted[configured[GripperConfigurationPart.MOTION]]
                 )
         for constraint in self.step.constraints:
             if constraint.switch is not None and self.is_switch(constraint.switch):
@@ -148,7 +148,7 @@ class StepArguments:
         """
         annotation_class = self.action.field_types[offered.name]
         for candidate in self.context.world.get_semantic_annotations_by_type(
-            annotation_class
+            semantic_annotation_type=annotation_class
         ):
             if str(candidate.name) == value:
                 return candidate
@@ -256,7 +256,14 @@ class StepArguments:
         :return: The native pose in the world's root frame.
         """
         return Pose3Dimensional.from_xyz_quaternion(
-            *planned.to_json(), reference_frame=self.context.world.root
+            pos_x=planned.x,
+            pos_y=planned.y,
+            pos_z=planned.z,
+            quat_x=planned.qx,
+            quat_y=planned.qy,
+            quat_z=planned.qz,
+            quat_w=planned.qw,
+            reference_frame=self.context.world.root,
         )
 
 

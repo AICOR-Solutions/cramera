@@ -129,7 +129,7 @@ class UploadedModel:
         :raises UnreadableModelFile: When the parser cannot read the file.
         """
         resolver = CompositePathResolver(
-            [
+            resolvers=[
                 FileUriResolver(base_directory=str(self.source.parent)),
                 PackageUriResolver(),
             ]
@@ -137,7 +137,9 @@ class UploadedModel:
         parser = PARSERS[self.model_format]
         try:
             return parser.from_file(
-                str(self.source.resolve()), prefix=self.name, path_resolver=resolver
+                file_path=str(self.source.resolve()),
+                prefix=self.name,
+                path_resolver=resolver,
             ).create_world()
         except PARSER_ERRORS as error:
             reason = " ".join(str(error).split())

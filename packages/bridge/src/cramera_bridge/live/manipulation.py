@@ -85,12 +85,18 @@ class ObjectMove:
         world_T_object[:3, :3] = Rotation.from_quat(target.quaternion).as_matrix()
         world_T_object[:3, 3] = target.position
         world_T_parent = world.compute_forward_kinematics_np(
-            world.root, connection.parent
+            root=world.root, tip=connection.parent
         )
         local = NumericPose.of_matrix(numpy.linalg.inv(world_T_parent) @ world_T_object)
         connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
-                *local.coordinates(),
+                pos_x=local.position[0],
+                pos_y=local.position[1],
+                pos_z=local.position[2],
+                quat_x=local.quaternion[0],
+                quat_y=local.quaternion[1],
+                quat_z=local.quaternion[2],
+                quat_w=local.quaternion[3],
                 reference_frame=connection.parent,
                 child_frame=self.body,
             )
@@ -238,7 +244,7 @@ class WorldSurfaces:
                     name=str(annotation.name),
                 )
                 for annotation in self.world.get_semantic_annotations_by_type(
-                    HasSupportingSurface
+                    semantic_annotation_type=HasSupportingSurface
                 )
             ]
         )

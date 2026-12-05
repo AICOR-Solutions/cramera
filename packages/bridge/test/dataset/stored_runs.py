@@ -212,21 +212,21 @@ def cabinet_world(drawers: Sequence[str] = (DRAWER,)) -> World:
     """
     world = World()
     with world.modify_world():
-        root = Body(name=PrefixedName("cabinet"))
-        world.add_body(root)
+        root = Body(name=PrefixedName(name="cabinet"))
+        world.add_body(body=root)
         for drawer in drawers:
-            drawer_body = Body(name=PrefixedName(drawer))
-            world.add_body(drawer_body)
+            drawer_body = Body(name=PrefixedName(name=drawer))
+            world.add_body(body=drawer_body)
             degree_of_freedom = DegreeOfFreedom(
-                name=PrefixedName(DRAWER),
+                name=PrefixedName(name=DRAWER),
                 limits=DegreeOfFreedomLimits.from_position_range_and_speed(
                     lower_position=0.0, upper_position=DRAWER_TRAVEL
                 ),
             )
-            world.add_degree_of_freedom(degree_of_freedom)
+            world.add_degree_of_freedom(dof=degree_of_freedom)
             world.add_connection(
-                ScrewAxisConnection(
-                    name=PrefixedName(drawer),
+                connection=ScrewAxisConnection(
+                    name=PrefixedName(name=drawer),
                     parent=root,
                     child=drawer_body,
                     screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(

@@ -101,13 +101,13 @@ class RobotPlacement:
         :param world: The world receiving the robot.
         :return: The placed robot.
         """
-        robot = self.specification().spawn(world)
+        robot = self.specification().spawn(world=world)
         described = robot.root.name.prefix
         connections = [body.parent_connection for body in robot.bodies]
         dofs = [dof for connection in connections for dof in connection.dofs]
         with world.modify_world():
             for entity in [*robot.bodies, *dofs]:
-                entity.update_name(self.namespaced(entity.name, described))
+                entity.update_name(name=self.namespaced(entity.name, described))
         # a connection serializes without an identity, which the world's record of a
         # renamed entity needs, so its name is set without being recorded
         for connection in connections:
@@ -126,7 +126,9 @@ class RobotPlacement:
             f"{described}{NAME_SEPARATOR}"
         ):
             return name
-        return PrefixedName(name.name, prefix=self.namespace + prefix[len(described) :])
+        return PrefixedName(
+            name=name.name, prefix=self.namespace + prefix[len(described) :]
+        )
 
     def resolve(self, world: World) -> AbstractRobot:
         """
@@ -136,7 +138,9 @@ class RobotPlacement:
         """
         robots = [
             robot
-            for robot in world.get_semantic_annotations_by_type(self.robot_type)
+            for robot in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=self.robot_type
+            )
             if robot.root.name.prefix == self.namespace
         ]
         if len(robots) != 1:
@@ -206,7 +210,7 @@ class RobotScene:
         with world.modify_world():
             for placement in self.placements:
                 placement.resolve(world).update_name(
-                    PrefixedName(placement.label, prefix=placement.namespace)
+                    name=PrefixedName(name=placement.label, prefix=placement.namespace)
                 )
         for placement in self.placements:
             placement.restore_joint_positions(world)

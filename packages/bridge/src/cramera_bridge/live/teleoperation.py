@@ -149,11 +149,13 @@ class ArmChain:
         self.degrees_of_freedom = [
             degree_of_freedom
             for connection in self.world.compute_chain_of_connections(
-                self.arm.root, tip
+                root=self.arm.root, tip=tip
             )
             for degree_of_freedom in connection.active_dofs
         ]
-        pose = self.world.compose_forward_kinematics_expression(self.arm.root, tip)
+        pose = self.world.compose_forward_kinematics_expression(
+            root=self.arm.root, tip=tip
+        )
         positions = [
             degree_of_freedom.variables.position
             for degree_of_freedom in self.degrees_of_freedom
@@ -315,7 +317,7 @@ class ServoedArm:
         """
         return NumericPose.of_matrix(
             self.world.compute_forward_kinematics_np(
-                self.arm.root, self.arm.end_effector.tool_frame
+                root=self.arm.root, tip=self.arm.end_effector.tool_frame
             )
         )
 
@@ -358,12 +360,12 @@ class ServoedArm:
         """
         end_effector = self.arm.end_effector
         if not (
-            end_effector.has_joint_state_of_type(GripperState.OPEN)
-            and end_effector.has_joint_state_of_type(GripperState.CLOSE)
+            end_effector.has_joint_state_of_type(state_type=GripperState.OPEN)
+            and end_effector.has_joint_state_of_type(state_type=GripperState.CLOSE)
         ):
             return False
-        opened = end_effector.get_joint_state_by_type(GripperState.OPEN)
-        closed = end_effector.get_joint_state_by_type(GripperState.CLOSE)
+        opened = end_effector.get_joint_state_by_type(state_type=GripperState.OPEN)
+        closed = end_effector.get_joint_state_by_type(state_type=GripperState.CLOSE)
         closed_values = {
             connection: value
             for connection, value in zip(closed.connections, closed.target_values)
