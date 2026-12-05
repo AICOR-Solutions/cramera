@@ -356,7 +356,7 @@ class PerceptionReporting(ExecutorExtension):
             if not isinstance(sibling, BodiesWhereExpected):
                 continue
             for expected in sibling.expected:
-                if region.contains(expected.position):
+                if region.contains(point=expected.position):
                     return sibling, expected
         return None
 
