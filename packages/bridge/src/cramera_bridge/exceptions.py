@@ -8,7 +8,6 @@ HTTP boundary answers them with their own status.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
 
@@ -1234,39 +1233,11 @@ class ArmOutsideItsWorkspace(PlanError):
         """
         :param arm: The arm outside its box as a sentence names it, such as ``the left
             arm``.
-        :return: What a person does about it, which is done by hand on the robot; what
-            follows it, such as a new validation, is left to the sentence it ends.
+        :return: What a person does about it, which is done on the robot itself, not
+            by a plan; what follows it, such as a new validation, is left to the
+            sentence it ends.
         """
-        return (
-            f"Move {arm} back into its box with the teach pendant (see "
-            f"{RealRobotGuideSection.ARM_BACK_INTO_ITS_BOX.reference()})"
-        )
-
-
-class RealRobotGuideSection(StrEnum):
-    """
-    The sections of the platform's guide to the real Tracy (:meth:`guide_path`) that a
-    message sends a person to, by their headings.
-    """
-
-    ARM_BACK_INTO_ITS_BOX = "Bringing an arm back into its box"
-    """
-    How to move an arm that rests outside its workspace box back inside, on the robot's
-    teach pendant.
-    """
-
-    @staticmethod
-    def guide_path() -> str:
-        """
-        :return: The guide's path, relative to the platform repository's root.
-        """
-        return "docs/real-tracy.md"
-
-    def reference(self) -> str:
-        """
-        :return: Where a person finds the section.
-        """
-        return f"“{self}” in {self.guide_path()}"
+        return f"Move {arm} back into its box with the robot's own controls"
 
 
 @dataclass
@@ -1521,6 +1492,25 @@ class RealRobotNotReady(DemoError):
 
     def message(self) -> str:
         return self.refusal
+
+
+@dataclass
+class RealRobotNotDescribed(DemoError):
+    """
+    A real robot the deployment does not say how to reach: no robot profile, a profile
+    without its ``realRobot`` block, or one naming what its robot lacks.
+    """
+
+    reason: str
+    """
+    What is not described.
+    """
+
+    def message(self) -> str:
+        return (
+            f"The real robot cannot be reached: {self.reason}. Nothing moved. Describe "
+            f"it in the robot profile's realRobot block."
+        )
 
 
 @dataclass

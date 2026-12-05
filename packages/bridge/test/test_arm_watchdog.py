@@ -20,15 +20,20 @@ pytest.importorskip("rclpy")
 from cramera_bridge.arm_watchdog import ArmCommandWatchdog, CommandStaleness
 from cramera_bridge.real_robot import (
     ArmWatchdogTopic,
-    GiskardScript,
     PreflightCheck,
     PreflightReport,
-    RealRobotPreflight,
     RequirementKind,
 )
 from cramera_bridge.ros_node import SpinningNode
 from semantic_digital_twin.robots.tracy import TracyVelocityCommandTopic
 from std_msgs.msg import Empty, Float64MultiArray
+
+from .dataset.real_robot import (
+    ARM_COMMANDS,
+    PROFILE_ENVIRONMENT,
+    VELOCITY,
+    tracy_preflight,
+)
 
 MOVING = [0.0] * 5 + [0.2]
 """
@@ -116,6 +121,7 @@ def watchdog_process() -> Iterator[subprocess.Popen]:
     process = subprocess.Popen(
         [sys.executable, "-m", "cramera_bridge.arm_watchdog"],
         start_new_session=True,
+        env={**os.environ, **PROFILE_ENVIRONMENT},
     )
     yield process
     os.killpg(process.pid, signal.SIGTERM)
@@ -174,7 +180,7 @@ def test_the_watchdog_commands_zero_velocities_once_a_moving_command_went_stale(
 
     zeros = [arrived for arrived, data in on_right if data == STILL]
     assert zeros, on_right
-    assert ArmCommandWatchdog().timeout < zeros[0] - sent < 1.0
+    assert ArmCommandWatchdog(commands=ARM_COMMANDS).timeout < zeros[0] - sent < 1.0
     assert all(data == STILL for _, data in on_right if _ > zeros[0])
     assert all(data == STILL for _, data in on_left)
 
@@ -218,10 +224,8 @@ def missing_watchdog(report: PreflightReport) -> list[PreflightCheck]:
 
 def test_a_real_run_is_not_ready_without_the_arm_watchdog():
     with SpinningNode("arm_watchdog_test").running() as node:
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.VELOCITY,
-            wait_seconds=0.2,
-            requires_arm_watchdog=True,
+        report = tracy_preflight(
+            VELOCITY, wait_seconds=0.2, requires_arm_watchdog=True
         ).check(node)
 
     assert missing_watchdog(report) == [
@@ -237,10 +241,8 @@ def test_a_real_run_finds_the_arm_watchdog_that_runs():
         watchdog_process(),
     ):
         wait_for_heartbeat(node)
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.VELOCITY,
-            wait_seconds=0.2,
-            requires_arm_watchdog=True,
+        report = tracy_preflight(
+            VELOCITY, wait_seconds=0.2, requires_arm_watchdog=True
         ).check(node)
 
     assert missing_watchdog(report) == []
@@ -248,9 +250,7 @@ def test_a_real_run_finds_the_arm_watchdog_that_runs():
 
 def test_the_check_before_the_platform_starts_leaves_the_arm_watchdog_out():
     with SpinningNode("arm_watchdog_test").running() as node:
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.VELOCITY, wait_seconds=0.2
-        ).check(node)
+        report = tracy_preflight(VELOCITY, wait_seconds=0.2).check(node)
 
     assert missing_watchdog(report) == []
 
@@ -258,9 +258,7 @@ def test_the_check_before_the_platform_starts_leaves_the_arm_watchdog_out():
 def test_a_run_refused_without_the_arm_watchdog_says_so_and_what_to_do():
     report = PreflightReport(
         [
-            PreflightCheck(
-                RequirementKind.GISKARD_SCRIPT, GiskardScript.VELOCITY.value, True
-            ),
+            PreflightCheck(RequirementKind.GISKARD_SCRIPT, VELOCITY.module, True),
             PreflightCheck(
                 RequirementKind.ARM_WATCHDOG, ArmWatchdogTopic.HEARTBEAT.value, False
             ),
@@ -270,7 +268,7 @@ def test_a_run_refused_without_the_arm_watchdog_says_so_and_what_to_do():
     assert report.refusal() == (
         "The real robot is not ready: the arm watchdog is not running (no heartbeat "
         "on cramera/arm_watchdog/heartbeat). Nothing moved. Restart the arm watchdog "
-        "with ./aicor start in the platform folder."
+        "(python -m cramera_bridge.arm_watchdog)."
     )
     assert report.to_text().splitlines()[-1] == (
         "The real robot is not ready: the arm watchdog is not running (no heartbeat "
@@ -289,6 +287,10 @@ def test_a_run_refused_for_a_missing_driver_says_to_start_it():
 
     assert report.refusal() == (
         "The real robot is not ready: no gripper action server "
-        "left_gripper/gripper_cmd. Nothing moved. Start what is missing "
-        "(see docs/real-tracy.md)."
+        "left_gripper/gripper_cmd. Nothing moved. Start what is missing."
+    )
+    assert report.refusal("the guide to the real Tracy") == (
+        "The real robot is not ready: no gripper action server "
+        "left_gripper/gripper_cmd. Nothing moved. Start what is missing. See the "
+        "guide to the real Tracy."
     )

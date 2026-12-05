@@ -20,6 +20,10 @@ from cramera_protocol.robot_profile import (
     GraspClosingAxis,
     PerceptionSettings,
     PerceptionSettingsKey,
+    ArmCommandTopic,
+    ArmCommandTopicKey,
+    RealRobotSettings,
+    RealRobotSettingsKey,
     RobotProfile,
     RobotProfileKey,
     RobotSync,
@@ -192,6 +196,58 @@ def test_a_profile_holds_its_arms_to_workspaces_and_velocity_limits():
 
 def test_a_profile_without_safety_limits_holds_its_runs_to_none(profile_file):
     assert RobotProfile.from_file(profile_file).safety is None
+
+
+# %% the real robot
+
+
+REAL_ROBOT = {
+    RealRobotSettingsKey.COMMANDING_GISKARD: "giskard_scripts.example_velocity",
+    RealRobotSettingsKey.SIMULATING_GISKARD: "giskard_scripts.example_standalone",
+    RealRobotSettingsKey.VELOCITY_COMMAND_TOPICS: [
+        {ArmCommandTopicKey.ARM: "left", ArmCommandTopicKey.TOPIC: "left/commands"},
+        {ArmCommandTopicKey.ARM: "right", ArmCommandTopicKey.TOPIC: "right/commands"},
+    ],
+    RealRobotSettingsKey.CAMERA_TOPICS: ["/camera/color/image_raw"],
+    RealRobotSettingsKey.GUIDE: "the site's guide to the real robot",
+}
+
+
+def test_a_profile_says_how_its_real_robot_is_reached():
+    profile = RobotProfile.from_json(
+        {
+            RobotProfileKey.ROBOT: "tracy",
+            RobotProfileKey.LABEL: "Tracy",
+            RobotProfileKey.REAL_ROBOT: REAL_ROBOT,
+        }
+    )
+    assert profile.real_robot == RealRobotSettings(
+        commanding_giskard="giskard_scripts.example_velocity",
+        simulating_giskard="giskard_scripts.example_standalone",
+        velocity_command_topics=[
+            ArmCommandTopic(arm="left", topic="left/commands"),
+            ArmCommandTopic(arm="right", topic="right/commands"),
+        ],
+        camera_topics=["/camera/color/image_raw"],
+        guide="the site's guide to the real robot",
+    )
+    assert RobotProfile.from_json(profile.to_json()) == profile
+
+
+def test_a_real_robot_without_a_simulating_giskard_camera_or_guide_needs_none():
+    settings = RealRobotSettings.from_json(
+        {
+            RealRobotSettingsKey.COMMANDING_GISKARD: "giskard_scripts.example_velocity",
+            RealRobotSettingsKey.VELOCITY_COMMAND_TOPICS: [],
+        }
+    )
+    assert settings.simulating_giskard is None
+    assert settings.camera_topics == []
+    assert settings.guide is None
+
+
+def test_a_profile_without_a_real_robot_reaches_none(profile_file):
+    assert RobotProfile.from_file(profile_file).real_robot is None
 
 
 # %% perception

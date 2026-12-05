@@ -50,14 +50,14 @@ from cramera_bridge.holding import (
 )
 from cramera_bridge.plans.containers import ContainerContents
 from cramera_bridge.real_robot import (
-    ArmHalt,
     ArmStandstill,
+    GiskardChoice,
     GiskardProcess,
-    GiskardScript,
     RealRobotPreflight,
     RunningGiskard,
     STOP_SIGNALS,
 )
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.plans.robokudo_answers import RoboKudoAnswers
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, RequiredTopic
@@ -572,11 +572,11 @@ class RealExecution(PlanExecution):
     The robot starts where it stands; nothing parks it before the first plan.
     """
 
-    giskard_script: GiskardScript = field(
-        default_factory=lambda: GiskardScript.from_environment(os.environ)
+    giskard_choice: GiskardChoice = field(
+        default_factory=lambda: GiskardChoice.from_environment(os.environ)
     )
     """
-    The script Giskard is started with.
+    Which of the robot's Giskards the run starts.
     """
 
     world_fetch_timeout: float = 60.0
@@ -646,28 +646,35 @@ class RealExecution(PlanExecution):
         ended; then every arm is commanded zero velocities once more, in case Giskard had
         to be killed.
 
-        A preflight that misses a driver the run needs refuses the run before Giskard
-        starts and before anything commands the arms, zero velocities included.
+        What reaches the robot is read from the robot profile and the robot's
+        description (:class:`RealRobotInterface`) before anything else. A preflight
+        that misses a driver the run needs refuses the run before Giskard starts and
+        before anything commands the arms, zero velocities included.
 
         :return: None while the robot is reached; the preflight's refusal otherwise.
+        :raises RealRobotNotDescribed: When the deployment does not say how the robot
+            is reached; nothing was started then.
         :raises RealRunTerminated: When SIGTERM ended the block.
         """
+        interface = RealRobotInterface.configured(os.environ)
         with ExitStack() as attached:
             for pid in RunningGiskard.end_left_behind():
                 print(f"Ended a Giskard an earlier run left behind (pid {pid}).")
             node = attached.enter_context(
                 SpinningNode(self.node_name, MultiThreadedExecutor).running()
             )
-            report = self.preflight().check(node)
+            report = self.preflight(interface).check(node)
             if not report.ready:
                 print(report.to_text(), flush=True)
-                yield report.refusal()
+                yield report.refusal(interface.guide)
                 return
             attached.enter_context(self.ended_by_termination())
-            halt = attached.enter_context(ArmHalt().ready(node))
+            halt = attached.enter_context(interface.halt().ready(node))
             attached.callback(halt.command)
             standstill = attached.enter_context(ArmStandstill(halt).holding())
-            attached.enter_context(GiskardProcess(self.giskard_script).running())
+            attached.enter_context(
+                GiskardProcess(interface.giskard(self.giskard_choice)).running()
+            )
             world = fetch_world_from_service(
                 node=node, timeout_seconds=self.world_fetch_timeout
             )
@@ -688,14 +695,15 @@ class RealExecution(PlanExecution):
         """
         return cls(required_topics=list(document.required_topics))
 
-    def preflight(self) -> RealRobotPreflight:
+    def preflight(self, interface: RealRobotInterface) -> RealRobotPreflight:
         """
+        :param interface: How the robot is reached.
         :return: The check of the drivers before the run reaches the robot: those
             every run moving the real arms needs, the arm watchdog among them, and the
             topics of :attr:`required_topics`.
         """
-        return RealRobotPreflight(
-            self.giskard_script,
+        return interface.preflight(
+            self.giskard_choice,
             requires_arm_watchdog=True,
             required_topics=self.required_topics,
         )

@@ -495,6 +495,116 @@ class PerceptionSettings(JsonDocument):
     """
 
 
+class ArmCommandTopicKey(StrEnum):
+    """
+    The keys of an arm's velocity command topic.
+    """
+
+    ARM = "arm"
+    """
+    The arm the topic commands.
+    """
+
+    TOPIC = "topic"
+    """
+    The topic.
+    """
+
+
+@dataclass(kw_only=True)
+class ArmCommandTopic(JsonDocument):
+    """
+    The topic an arm's velocity controller takes its joint velocity commands on.
+    """
+
+    arm: str = document_field(ArmCommandTopicKey.ARM)
+    """
+    The arm, by the name a step gives its side, such as ``left``.
+    """
+
+    topic: str = document_field(ArmCommandTopicKey.TOPIC)
+    """
+    The topic.
+    """
+
+
+class RealRobotSettingsKey(StrEnum):
+    """
+    The keys of how a deployment reaches its real robot.
+    """
+
+    COMMANDING_GISKARD = "commandingGiskard"
+    """
+    The Giskard that commands the real robot.
+    """
+
+    SIMULATING_GISKARD = "simulatingGiskard"
+    """
+    The Giskard that simulates the robot's arms instead.
+    """
+
+    VELOCITY_COMMAND_TOPICS = "velocityCommandTopics"
+    """
+    The topics the arms' velocity controllers take their commands on.
+    """
+
+    CAMERA_TOPICS = "cameraTopics"
+    """
+    The topics the perception reads the camera's images from.
+    """
+
+    GUIDE = "guide"
+    """
+    Where a person reads how to bring the real robot up.
+    """
+
+
+@dataclass(kw_only=True)
+class RealRobotSettings(JsonDocument):
+    """
+    How a deployment reaches its real robot beyond what the robot's description says:
+    the description names the topics the arms' and grippers' drivers publish and serve,
+    and how many joints each arm has; these name the Giskard a run starts, the arms'
+    velocity command topics a halt and the arm watchdog send zero velocities on, and
+    what the site adds, such as its camera.
+    """
+
+    commanding_giskard: str = document_field(RealRobotSettingsKey.COMMANDING_GISKARD)
+    """
+    The module run as the main module of the Giskard that commands the real robot's
+    controllers, reading its drivers.
+    """
+
+    simulating_giskard: Optional[str] = document_field(
+        RealRobotSettingsKey.SIMULATING_GISKARD, default=None
+    )
+    """
+    The module run as the main module of a Giskard that simulates the arms instead of
+    commanding them and needs no driver, for a rehearsal; None offers none.
+    """
+
+    velocity_command_topics: List[ArmCommandTopic] = document_field(
+        RealRobotSettingsKey.VELOCITY_COMMAND_TOPICS, default_factory=list
+    )
+    """
+    The topic each arm's velocity controller takes its commands on.
+    """
+
+    camera_topics: List[str] = document_field(
+        RealRobotSettingsKey.CAMERA_TOPICS, default_factory=list
+    )
+    """
+    The topics the perception reads the camera's images from, which a real run needs
+    published.
+    """
+
+    guide: Optional[str] = document_field(RealRobotSettingsKey.GUIDE, default=None)
+    """
+    Where a person reads how to bring the real robot up and recover it, as a message
+    names it, such as a document's path; None names none.
+    """
+
+
 class RobotProfileKey(StrEnum):
     """
     The keys of a robot profile.
@@ -568,6 +678,11 @@ class RobotProfileKey(StrEnum):
     PERCEPTION = "perception"
     """
     How the robot's perception is asked.
+    """
+
+    REAL_ROBOT = "realRobot"
+    """
+    How the deployment reaches the real robot.
     """
 
     BASE_IN_PHYSICS = "baseInPhysics"
@@ -685,6 +800,13 @@ class RobotProfile(JsonDocument):
     )
     """
     How the robot's perception is asked.
+    """
+
+    real_robot: Optional[RealRobotSettings] = document_field(
+        RobotProfileKey.REAL_ROBOT, default=None
+    )
+    """
+    How the deployment reaches the real robot; None reaches none, so no run moves it.
     """
 
     base_in_physics: Optional[BaseInPhysics] = document_field(

@@ -3506,7 +3506,7 @@ test('a plan builder silent for a while is asked less often, says to start the p
   await passSeconds(5);
   assert.match(headline(root), /^The plan builder does not answer \(Failed to fetch\); retrying\.$/);
   await passSeconds(15);
-  assert.match(headline(root), /Start it with \.\/aicor start\./);
+  assert.match(headline(root), /Is the viewer still running\? Start it again\./);
   assert.ok(asked.runs <= 8, `asked for the run ${asked.runs} times in 20 s`);
   assert.ok(asked.postures <= 10, `asked for the posture ${asked.postures} times in 20 s`);
   api.runStatus = runStatus;

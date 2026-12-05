@@ -15,6 +15,7 @@ order copies when its robots are the same.
 
 from __future__ import annotations
 
+import os
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -28,7 +29,7 @@ from cramera_bridge.plans.motion_preview import MotionPreview
 from cramera_bridge.plans.order_command import OrderCommand
 from cramera_bridge.plans.robot_perception import RobotPerception
 from cramera_bridge.plans.workspace import RobotAnnotations
-from cramera_bridge.real_robot import ReportedPosture
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_protocol.validation import (
     GroundedStepDocument,
     ValidatedGrounding,
@@ -145,7 +146,7 @@ class PlanValidator:
         """
         world = demo.build_world()
         if self.order.reads_robot_posture:
-            ReportedPosture().apply(world)
+            RealRobotInterface.configured(os.environ).reported_posture().apply(world)
         return world
 
 

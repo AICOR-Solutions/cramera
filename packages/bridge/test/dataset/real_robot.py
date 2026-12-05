@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import Event, Timer
 
 from control_msgs.action import ParallelGripperCommand
@@ -19,9 +20,93 @@ from sensor_msgs.msg import Image, JointState
 from typing_extensions import Iterator
 
 from coraplex.perception import ROBOKUDO_QUERY_ACTION_NAME
+from cramera_bridge.real_robot import ArmCommand, GiskardScript, RealRobotPreflight
+from cramera_protocol.robot_profile import RobotProfileVariable
 from robokudo_msgs.action import Query
 from robokudo_msgs.msg import ObjectDesignator
-from semantic_digital_twin.robots.tracy import TracyParallelGripperCommandTopic
+from semantic_digital_twin.robots.tracy import (
+    TracyParallelGripperCommandTopic,
+    TracyTopic,
+    TracyVelocityCommandTopic,
+)
+
+# %% how a deployment reaches Tracy
+
+PROFILE = Path(__file__).parent / "robot_profiles" / "real_tracy.json"
+"""
+A profile of Tracy that says how the real Tracy is reached, as the values below.
+"""
+
+PROFILE_ENVIRONMENT = {RobotProfileVariable.PROFILE.value: str(PROFILE)}
+"""
+The environment of a deployment configured with :data:`PROFILE`.
+"""
+
+TRACY_GISKARD = "giskardpy.middleware.ros2.scripts.iai_robots.tracy"
+"""
+The package of giskardpy's scripts running a Giskard for Tracy.
+"""
+
+VELOCITY = GiskardScript(
+    module=f"{TRACY_GISKARD}.tracy_velocity", commands_the_real_robot=True
+)
+"""
+The Giskard commanding the real Tracy's velocity controllers.
+"""
+
+STANDALONE = GiskardScript(
+    module=f"{TRACY_GISKARD}.tracy_standalone", commands_the_real_robot=False
+)
+"""
+The Giskard simulating Tracy's arms, needing no driver.
+"""
+
+ARM_COMMANDS = tuple(
+    ArmCommand(topic=topic.value, joints=6) for topic in TracyVelocityCommandTopic
+)
+"""
+The velocity command of each of Tracy's arms.
+"""
+
+JOINT_STATE_TOPICS = (
+    TracyTopic.LEFT_ARM_JOINT_STATES.value,
+    TracyTopic.RIGHT_ARM_JOINT_STATES.value,
+)
+"""
+The topics Tracy's arms publish their joint states on.
+"""
+
+GRIPPER_ACTION_SERVERS = tuple(
+    topic.value for topic in TracyParallelGripperCommandTopic
+)
+"""
+The actions Tracy's grippers' drivers serve.
+"""
+
+CAMERA_TOPICS = (
+    "/camera/color/image_raw",
+    "/camera/depth/image_raw",
+    "/camera/color/camera_info",
+)
+"""
+The topics the camera of :data:`PROFILE` publishes the images RoboKudo reads on.
+"""
+
+
+def tracy_preflight(giskard_script: GiskardScript, **settings) -> RealRobotPreflight:
+    """
+    :param giskard_script: The Giskard the run starts.
+    :param settings: Further settings of the preflight.
+    :return: The preflight of a run on the real Tracy.
+    """
+    return RealRobotPreflight(
+        giskard_script=giskard_script,
+        joint_state_topics=JOINT_STATE_TOPICS,
+        gripper_action_servers=GRIPPER_ACTION_SERVERS,
+        camera_topics=CAMERA_TOPICS,
+        **settings,
+    )
+
 
 # %% grippers
 

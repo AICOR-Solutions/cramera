@@ -72,14 +72,14 @@ export class FlowRequest {
 
 /**
  * How long, in milliseconds, the plan builder may not answer before the status says that
- * the platform may have stopped and how to start it.
+ * the viewer may have stopped and to start it again.
  */
 export const UNANSWERED_ADVICE_AFTER = 10000;
 
 /**
  * What the status adds once the plan builder did not answer for a while.
  */
-const START_ADVICE = 'Is the platform running? Start it with ./aicor start.';
+const START_ADVICE = 'Is the viewer still running? Start it again.';
 
 /**
  * What decides the status: the page's state at one moment.

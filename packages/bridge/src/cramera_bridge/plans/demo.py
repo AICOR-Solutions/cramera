@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -30,7 +31,7 @@ from cramera_bridge.execution import StartingPosture
 from cramera_bridge.holding import HeldObjects
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.performing import PlanPerformance, TaskContext
-from cramera_bridge.real_robot import ReportedPosture
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.robot_task import NAME_PART_SEPARATOR, RobotTaskDemo
 from cramera_bridge.scenes.multi_robot import RobotPlacement, RobotScene
 from cramera_bridge.plans.actions import ActionDiscovery, DiscoveredActions
@@ -622,7 +623,9 @@ class PlannedTaskDemo(RobotTaskDemo):
             safety=self.document.safety,
         )
         if self.execution.reported_world() is not None:
-            ReportedPosture().apply(grounding.copied_context.world)
+            RealRobotInterface.configured(os.environ).reported_posture().apply(
+                grounding.copied_context.world
+            )
         grounded = grounding.ground(steps)
         self.run_log.note(f"Grounded the plan in {time.monotonic() - started:.1f} s.")
         for grounded_step in grounded:

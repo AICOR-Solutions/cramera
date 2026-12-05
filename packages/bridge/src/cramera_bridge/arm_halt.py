@@ -14,10 +14,14 @@ commands best effort, so their acknowledgement alone confirms little.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 
-from cramera_bridge.real_robot import ArmHalt, JointStateMessages, RealRobotPreflight
+from typing_extensions import Sequence
+
+from cramera_bridge.real_robot import JointStateMessages
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.plan_builder import ArmHaltLine
 
@@ -37,14 +41,16 @@ The highest joint velocity, in radians per second, a joint standing still may re
 """
 
 
-def stands_still(node, timeout: float = STANDSTILL_TIMEOUT) -> bool:
+def stands_still(
+    node, topics: Sequence[str], timeout: float = STANDSTILL_TIMEOUT
+) -> bool:
     """
     :param node: A spinning node.
+    :param topics: The topics the arms' drivers publish their joint states on.
     :param timeout: How long, in seconds, to wait.
     :return: Whether every arm's driver reported every joint below
         :data:`STANDSTILL_TOLERANCE` within `timeout`.
     """
-    topics = RealRobotPreflight.joint_state_topics
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         received = JointStateMessages(topics).receive(node, deadline - time.monotonic())
@@ -64,14 +70,17 @@ def main() -> None:
     Wait until the input closes, halt the arms and end with whether they were
     commanded zero velocities and report standing still.
     """
+    interface = RealRobotInterface.configured(os.environ)
     with (
         SpinningNode("cramera_arm_halt").running() as node,
-        ArmHalt().ready(node) as halt,
+        interface.halt().ready(node) as halt,
     ):
         print(ArmHaltLine.READY.value, flush=True)
         sys.stdin.read()
         halted = (
-            halt.discovered(DISCOVERY_TIMEOUT) and halt.command() and stands_still(node)
+            halt.discovered(DISCOVERY_TIMEOUT)
+            and halt.command()
+            and stands_still(node, interface.joint_state_topics)
         )
         controllers = halt.controllers()
     if halted:

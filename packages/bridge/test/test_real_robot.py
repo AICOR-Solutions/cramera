@@ -37,17 +37,15 @@ from cramera_bridge.plans.validating import PlanValidator
 from cramera_bridge.real_robot import (
     ArmHalt,
     ArmStandstill,
-    GiskardScript,
+    GiskardChoice,
     GiskardProcess,
-    OrbbecCameraTopic,
     PreflightCheck,
-    RealRobotPreflight,
     RealRobotVariable,
     ReportedPosture,
     RequirementKind,
     RunningGiskard,
-    main,
 )
+from cramera_bridge.real_robot_interface import RealRobotInterface, main
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.plan_builder import (
@@ -80,14 +78,21 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64MultiArray
 
 from .dataset.real_robot import (
+    ARM_COMMANDS,
+    CAMERA_TOPICS,
+    JOINT_STATE_TOPICS,
+    PROFILE_ENVIRONMENT,
+    STANDALONE,
+    VELOCITY,
     GripperDriverStandIn,
     JointStatePublisherStandIn,
     tracy_gripper_drivers,
+    tracy_preflight,
 )
 from .test_execution import PARKED_TRACY_PLAN, needs_tracy
 
 pytestmark = pytest.mark.skipif(
-    not GiskardProcess(GiskardScript.STANDALONE).is_installed,
+    not GiskardProcess(STANDALONE).is_installed,
     reason="giskardpy's Tracy scripts are not installed",
 )
 
@@ -111,9 +116,7 @@ def missing_requirements(report) -> set:
 
 
 def test_the_preflight_names_every_driver_the_real_run_misses(node):
-    report = RealRobotPreflight(
-        giskard_script=GiskardScript.VELOCITY, wait_seconds=0.2
-    ).check(node)
+    report = tracy_preflight(VELOCITY, wait_seconds=0.2).check(node)
 
     assert not report.ready
     assert missing_requirements(report) == {
@@ -129,16 +132,14 @@ def test_the_preflight_names_every_driver_the_real_run_misses(node):
             (RequirementKind.GRIPPER_ACTION_SERVER, topic.value)
             for topic in TracyParallelGripperCommandTopic
         ),
-        *((RequirementKind.CAMERA_TOPIC, topic.value) for topic in OrbbecCameraTopic),
+        *((RequirementKind.CAMERA_TOPIC, topic) for topic in CAMERA_TOPICS),
     }
 
 
 def test_a_gripper_without_its_action_server_is_reported_missing(node):
     left = TracyParallelGripperCommandTopic.LEFT_GRIPPER
     server = GripperDriverStandIn(left.value).serve(node)
-    report = RealRobotPreflight(
-        giskard_script=GiskardScript.STANDALONE, wait_seconds=1.0
-    ).check(node)
+    report = tracy_preflight(STANDALONE, wait_seconds=1.0).check(node)
     server.destroy()
 
     assert missing_requirements(report) == {
@@ -151,9 +152,7 @@ def test_a_gripper_without_its_action_server_is_reported_missing(node):
 
 def test_a_preflight_finding_everything_is_ready(node):
     with tracy_gripper_drivers(node):
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.STANDALONE, wait_seconds=1.0
-        ).check(node)
+        report = tracy_preflight(STANDALONE, wait_seconds=1.0).check(node)
 
     assert report.ready
     assert report.missing == []
@@ -165,8 +164,8 @@ def test_a_topic_a_step_needs_on_the_real_robot_is_reported_missing(node):
     """
     required = RequiredTopic(topic="left_arm/wrist_wrench", required_by="Insert")
     with tracy_gripper_drivers(node):
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.STANDALONE,
+        report = tracy_preflight(
+            STANDALONE,
             wait_seconds=1.0,
             required_topics=[required],
         ).check(node)
@@ -182,8 +181,8 @@ def test_a_topic_a_step_needs_found_published_lets_the_run_start(node):
     required = RequiredTopic(topic="left_arm/wrist_wrench", required_by="Insert")
     publisher = node.create_publisher(WrenchStamped, required.topic, 10)
     with tracy_gripper_drivers(node):
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.STANDALONE,
+        report = tracy_preflight(
+            STANDALONE,
             wait_seconds=1.0,
             required_topics=[required],
         ).check(node)
@@ -197,7 +196,8 @@ def test_a_real_run_checks_the_topics_its_plans_steps_need():
     execution = RealExecution.from_document(
         DemoDocument(plan=PlanDocument(name="x"), required_topics=required)
     )
-    assert execution.preflight().required_topics == required
+    interface = RealRobotInterface.configured(PROFILE_ENVIRONMENT)
+    assert execution.preflight(interface).required_topics == required
 
 
 def test_gripper_servers_discovered_while_the_preflight_waits_are_found(node):
@@ -206,7 +206,7 @@ def test_gripper_servers_discovered_while_the_preflight_waits_are_found(node):
         3.0, lambda: serving.enter_context(tracy_gripper_drivers(node))
     )
     discovered_later.start()
-    report = RealRobotPreflight(giskard_script=GiskardScript.STANDALONE).check(node)
+    report = tracy_preflight(STANDALONE).check(node)
     discovered_later.join()
     serving.close()
 
@@ -264,7 +264,7 @@ def wait_until_giskard_serves(node) -> None:
     """
     Wait until a Giskard serves its command action, as one that runs a goal does.
     """
-    action = RealRobotPreflight.giskard_command_action
+    action = tracy_preflight(STANDALONE).giskard_command_action
     deadline = time.monotonic() + 60
     while action not in dict(get_action_names_and_types(node)):
         assert time.monotonic() < deadline, "Giskard never served its action"
@@ -379,17 +379,15 @@ def test_a_giskard_a_killed_run_left_behind_is_ended_and_a_foreign_one_kept():
 def test_the_preflight_names_the_giskard_still_running_with_its_process(node):
     with (
         tracy_gripper_drivers(node),
-        GiskardProcess(GiskardScript.STANDALONE).running() as giskard,
+        GiskardProcess(STANDALONE).running() as giskard,
     ):
         wait_until_giskard_serves(node)
-        report = RealRobotPreflight(
-            giskard_script=GiskardScript.STANDALONE, wait_seconds=1.0
-        ).check(node)
+        report = tracy_preflight(STANDALONE, wait_seconds=1.0).check(node)
 
     assert not report.ready
     assert report.to_text().splitlines()[-1] == (
         "The real robot is not ready: another Giskard is still running "
-        f"(pid {giskard.pid}, started by this platform)."
+        f"(pid {giskard.pid}, started by a cramera run)."
     )
 
 
@@ -445,7 +443,7 @@ def reported_positions(world: World) -> dict:
 def test_the_world_takes_the_joint_positions_the_real_robot_reports(
     standing_robot, tracy_plan_world
 ):
-    ReportedPosture().apply(tracy_plan_world)
+    ReportedPosture(joint_state_topics=JOINT_STATE_TOPICS).apply(tracy_plan_world)
 
     assert reported_positions(tracy_plan_world) == pytest.approx(
         {
@@ -459,13 +457,16 @@ def test_the_world_takes_the_joint_positions_the_real_robot_reports(
 @needs_tracy
 def test_a_robot_whose_drivers_stay_silent_has_no_reported_posture(tracy_plan_world):
     with pytest.raises(JointStatesNotReceived) as raised:
-        ReportedPosture(wait_seconds=0.2).apply(tracy_plan_world)
-    assert raised.value.topics == list(ReportedPosture().joint_state_topics)
+        ReportedPosture(joint_state_topics=JOINT_STATE_TOPICS, wait_seconds=0.2).apply(
+            tracy_plan_world
+        )
+    assert raised.value.topics == list(JOINT_STATE_TOPICS)
 
 
 def test_the_mirror_reports_the_joint_positions_the_drivers_publish(standing_robot):
     mirror = subprocess.Popen(
         [sys.executable, "-m", PostureMirror.__module__],
+        env={**os.environ, **PROFILE_ENVIRONMENT},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -487,7 +488,7 @@ def test_the_mirror_reports_the_joint_positions_the_drivers_publish(standing_rob
 
 def test_the_mirror_says_how_long_ago_each_arm_reported():
     now = [10.0]
-    mirror = PostureMirror(clock=lambda: now[0])
+    mirror = PostureMirror(joint_state_topics=JOINT_STATE_TOPICS, clock=lambda: now[0])
     mirror.keep(
         TracyTopic.LEFT_ARM_JOINT_STATES,
         JointState(name=["left_shoulder_pan_joint"], position=[0.3]),
@@ -504,7 +505,7 @@ def test_the_mirror_says_how_long_ago_each_arm_reported():
 
 
 def test_the_mirror_writes_its_arms_before_any_driver_reported():
-    mirror = PostureMirror(interval=0.01)
+    mirror = PostureMirror(joint_state_topics=JOINT_STATE_TOPICS, interval=0.01)
     output = io.StringIO()
     stopped = threading.Event()
     threading.Timer(0.05, stopped.set).start()
@@ -518,7 +519,11 @@ def test_the_mirror_writes_its_arms_before_any_driver_reported():
 
 
 @needs_tracy
-def test_a_validation_for_the_real_robot_starts_where_it_stands(standing_robot):
+def test_a_validation_for_the_real_robot_starts_where_it_stands(
+    standing_robot, monkeypatch
+):
+    for variable, value in PROFILE_ENVIRONMENT.items():
+        monkeypatch.setenv(variable, value)
     plan = PlanDocument.from_json(PARKED_TRACY_PLAN)
     order = ValidationOrder(demo=DemoDocument(plan=plan), reads_robot_posture=True)
     demo = PlannedTaskDemo.of_document(order.demo, port=0)
@@ -595,9 +600,12 @@ The safety limits of Tracy's profile.
 @pytest.fixture
 def giskard_simulating_the_arms(monkeypatch) -> None:
     """
-    Have real runs start a Giskard that simulates Tracy's arms, as no driver runs.
+    Have real runs start a Giskard that simulates Tracy's arms, as no driver runs,
+    in a deployment configured with Tracy's profile.
     """
-    monkeypatch.setenv(RealRobotVariable.GISKARD_SCRIPT, GiskardScript.STANDALONE)
+    monkeypatch.setenv(RealRobotVariable.GISKARD, GiskardChoice.SIMULATING)
+    for name, value in PROFILE_ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
 
 
 @needs_tracy
@@ -763,6 +771,7 @@ def started_arm_halt() -> subprocess.Popen:
     """
     halt = subprocess.Popen(
         [sys.executable, "-m", "cramera_bridge.arm_halt"],
+        env={**os.environ, **PROFILE_ENVIRONMENT},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -841,7 +850,7 @@ def held_arms(node) -> Iterator[ArmStandstill]:
     :return: A standstill holding the arms through `node` while the block runs.
     """
     with (
-        ArmHalt().ready(node) as halt,
+        ArmHalt(commands=ARM_COMMANDS).ready(node) as halt,
         ArmStandstill(halt, hold_period=HOLD_PERIOD).holding() as standstill,
     ):
         yield standstill
