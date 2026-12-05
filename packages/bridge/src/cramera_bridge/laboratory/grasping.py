@@ -328,7 +328,7 @@ class PadContact:
         copied = deepcopy(self.world)
         search = PadContact(
             world=copied,
-            end_effector=copied.get_semantic_annotation_by_id(self.end_effector.id),
+            end_effector=copied.get_semantic_annotation_by_id(entity_id=self.end_effector.id),
             body=copied.get_kinematic_structure_entity_by_id(entity_id=self.body.id),
             clearance=self.clearance,
             largest_difference=self.largest_difference,
