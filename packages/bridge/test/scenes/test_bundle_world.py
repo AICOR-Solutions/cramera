@@ -96,7 +96,9 @@ def test_every_prim_annotates_the_body_of_its_link(world, annotated_bundle):
     prims = BundleContents.of_directory(annotated_bundle).semantics.prims
     annotations = {
         annotation.prim_path: annotation
-        for annotation in world.get_semantic_annotations_by_type(semantic_annotation_type=UsdPrimAnnotation)
+        for annotation in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=UsdPrimAnnotation
+        )
     }
     assert annotations.keys() == prims.keys()
     for path, entry in prims.items():
@@ -162,7 +164,11 @@ def test_a_bundle_is_found_by_name_in_the_catalog(annotated_bundle):
 
 def test_the_summary_counts_joints_and_annotations(world):
     text = WorldSummary(world).text()
-    prims = len(world.get_semantic_annotations_by_type(semantic_annotation_type=UsdPrimAnnotation))
+    prims = len(
+        world.get_semantic_annotations_by_type(
+            semantic_annotation_type=UsdPrimAnnotation
+        )
+    )
     assert f"Movable joints: {WorldSummary(world).movable_joint_count()}" in text
     assert f"Prim annotations: {prims}" in text
 

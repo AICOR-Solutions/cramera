@@ -8,7 +8,6 @@ import numpy as np
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.base import Action
-from cramera_bridge.geometry import xyz_quaternion
 from cramera_bridge.laboratory.grasping import (
     PadContactClosing,
     VesselGraspingAction,
@@ -76,11 +75,13 @@ def test_the_grasp_candidate_preserves_the_calibrated_tool_pose(transfer_plan):
     reach = pickup.children[0].children[0]
     approach = reach.children[0].goal_pose
     grasp = reach.children[-1].goal_pose
+    orientation = demo.tool_orientation.to_np()
     expected = Pose3Dimensional.from_xyz_quaternion(
-        **xyz_quaternion(0,
-        0,
-        demo.laboratory.vessels.grasp_height,
-        *demo.tool_orientation.to_np()),
+        pos_z=demo.laboratory.vessels.grasp_height,
+        quat_x=orientation[0],
+        quat_y=orientation[1],
+        quat_z=orientation[2],
+        quat_w=orientation[3],
         reference_frame=demo.observation.body,
     )
     np.testing.assert_allclose(grasp.to_np(), expected.to_np(), atol=1e-12)

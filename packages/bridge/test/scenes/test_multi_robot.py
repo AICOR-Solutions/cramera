@@ -28,7 +28,9 @@ def placement(namespace: str, x: float, **joint_positions) -> RobotPlacement:
         namespace=namespace,
         label=f"{namespace} robot",
         robot_type=PR2,
-        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=x, y=0.0, z=0.0),
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=x, y=0.0, z=0.0
+        ),
         joint_positions=joint_positions,
     )
 

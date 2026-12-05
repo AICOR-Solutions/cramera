@@ -68,10 +68,16 @@ def test_an_environment_without_prims_gets_annotations_named_after_their_bodies(
 ):
     world = environment_world(tmp_path)
     assert [
-        str(handle.name) for handle in world.get_semantic_annotations_by_type(semantic_annotation_type=Handle)
+        str(handle.name)
+        for handle in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=Handle
+        )
     ] == ["handle_cab1_drawer_top"]
     assert [
-        str(drawer.name) for drawer in world.get_semantic_annotations_by_type(semantic_annotation_type=Drawer)
+        str(drawer.name)
+        for drawer in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=Drawer
+        )
     ] == ["cabinet1_drawer_top"]
 
 

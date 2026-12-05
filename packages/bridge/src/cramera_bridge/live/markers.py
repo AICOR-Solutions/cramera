@@ -301,7 +301,10 @@ class ColorChannels:
         """
         return PublishedColor(
             Color.from_rgba(
-                red=self.message.r, green=self.message.g, blue=self.message.b, opacity=self.message.a
+                red=self.message.r,
+                green=self.message.g,
+                blue=self.message.b,
+                opacity=self.message.a,
             )
         )
 

@@ -153,7 +153,9 @@ class ArmChain:
             )
             for degree_of_freedom in connection.active_dofs
         ]
-        pose = self.world.compose_forward_kinematics_expression(root=self.arm.root, tip=tip)
+        pose = self.world.compose_forward_kinematics_expression(
+            root=self.arm.root, tip=tip
+        )
         positions = [
             degree_of_freedom.variables.position
             for degree_of_freedom in self.degrees_of_freedom

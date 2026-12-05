@@ -89,7 +89,9 @@ def test_a_new_free_object_changes_the_signature(publisher, kitchen):
     before = WorldSignature(publisher.model, None).digest()
     with kitchen.world.modify_world():
         kitchen.world.remove_connection(connection=kitchen.cup.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kinematic_structure_entity=kitchen.cup)
+        kitchen.world.remove_kinematic_structure_entity(
+            kinematic_structure_entity=kitchen.cup
+        )
     assert WorldSignature(publisher.model, None).digest() != before
 
 
@@ -97,7 +99,9 @@ def test_a_model_change_changes_the_signature(publisher, kitchen):
     before = WorldSignature(publisher.model, None).digest()
     with kitchen.world.modify_world():
         kitchen.world.remove_connection(connection=kitchen.table.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kinematic_structure_entity=kitchen.table)
+        kitchen.world.remove_kinematic_structure_entity(
+            kinematic_structure_entity=kitchen.table
+        )
     assert WorldSignature(publisher.model, None).digest() != before
 
 
@@ -122,7 +126,9 @@ def test_the_live_presets_suit_the_world(publisher):
 
 def test_a_new_annotation_adds_its_question(publisher, kitchen):
     with kitchen.world.modify_world():
-        kitchen.world.add_semantic_annotation(semantic_annotation=Table(root=kitchen.table))
+        kitchen.world.add_semantic_annotation(
+            semantic_annotation=Table(root=kitchen.table)
+        )
     texts = [preset.text for preset in publisher.presets().presets]
     assert WorldQuestion.SURFACES.value in texts
 

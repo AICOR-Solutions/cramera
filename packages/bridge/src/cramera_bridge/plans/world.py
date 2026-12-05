@@ -95,7 +95,9 @@ class PlannedGraspable(IsGraspable):
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(semantic_annotation_type=cls)
+            for annotation in body._world.get_semantic_annotations_by_type(
+                semantic_annotation_type=cls
+            )
             if annotation.root is body
         ]
         return annotation

@@ -113,7 +113,10 @@ class BoxWorld:
         root = Body(name=PrefixedName(name="map"))
         shapes = ShapeCollection(
             shapes=[
-                Box(scale=Scale(x=0.2, y=0.4, z=0.4), color=Color.from_rgba(red=0.8, green=0.1, blue=0.1))
+                Box(
+                    scale=Scale(x=0.2, y=0.4, z=0.4),
+                    color=Color.from_rgba(red=0.8, green=0.1, blue=0.1),
+                )
             ]
         )
         box = Body(name=PrefixedName(name="box"), visual=shapes, collision=shapes)
@@ -179,7 +182,10 @@ class RobotBeforeABox:
         robot = RobotWorld.build()
         shapes = ShapeCollection(
             shapes=[
-                Box(scale=Scale(x=0.4, y=0.4, z=0.4), color=Color.from_rgba(red=0.1, green=0.4, blue=0.8))
+                Box(
+                    scale=Scale(x=0.4, y=0.4, z=0.4),
+                    color=Color.from_rgba(red=0.1, green=0.4, blue=0.8),
+                )
             ]
         )
         box = Body(name=PrefixedName(name="box"), visual=shapes, collision=shapes)

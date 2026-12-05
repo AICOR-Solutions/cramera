@@ -10,7 +10,7 @@ from enum import StrEnum
 
 from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from cramera_bridge.exceptions import TaskFailed
-from cramera_bridge.geometry import NumericPose, xyz
+from cramera_bridge.geometry import NumericPose
 from cramera_bridge.performing import TaskContext
 from cramera_bridge.robot_task import RobotTaskDemo
 from cramera_bridge.scenes.environment import SceneEnvironment
@@ -34,11 +34,6 @@ How far, in metres, the robot's base may end up from its target.
 TARGET_DISTANCE = 3.0
 """
 How far the target lies along the world's x axis, in metres.
-"""
-
-BARRIER_SIZE = (0.6, 0.8, 1.0)
-"""
-The barrier's extent along x, y and z, in metres.
 """
 
 # %% environment
@@ -77,9 +72,9 @@ class BarrierEnvironment(SceneEnvironment):
     How far the target lies along the world's x axis, in metres.
     """
 
-    barrier_size: Scale = field(default_factory=lambda: Scale(**xyz(BARRIER_SIZE)))
+    barrier_size: Scale = field(default_factory=lambda: Scale(x=0.6, y=0.8, z=1.0))
     """
-    The box's size in metres.
+    The box's extent along x, y and z, in metres.
     """
 
     def populate(self, world: World) -> None:

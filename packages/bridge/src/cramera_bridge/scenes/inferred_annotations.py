@@ -56,7 +56,9 @@ class InferredAnnotations:
                     kept.append(annotation)
                     continue
                 if annotation.root.id not in bodies:
-                    self.world.remove_semantic_annotation(semantic_annotation=annotation)
+                    self.world.remove_semantic_annotation(
+                        semantic_annotation=annotation
+                    )
                     continue
                 annotation.name = PrefixedName(
                     name=annotation.root.name.name, prefix=annotation.name.prefix

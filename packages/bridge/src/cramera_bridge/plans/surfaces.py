@@ -9,7 +9,6 @@ from dataclasses import dataclass
 
 from typing_extensions import Iterator, List, Optional
 
-from cramera_bridge.geometry import xyz_quaternion
 from cramera_bridge.plans.workspace import SurfaceAnnotations
 from cramera_bridge.exceptions import SurfaceNotInWorld
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
@@ -61,7 +60,9 @@ class SurfaceTargets:
         annotation = SurfaceAnnotations().named(self.surface_type)
         surfaces = [
             surface
-            for surface in self.world.get_semantic_annotations_by_type(semantic_annotation_type=annotation)
+            for surface in self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=annotation
+            )
             if self.surface_name is None or str(surface.name) == self.surface_name
         ]
         if not surfaces:
@@ -77,12 +78,17 @@ class SurfaceTargets:
         orientation = self.body.global_pose.orientation.to_np()
         for surface in self.surfaces():
             for point in surface.sample_points_from_surface(amount=SAMPLES_PER_SURFACE):
-                position = self.world.transform(spatial_object=point, target_frame=self.world.root).to_np()
+                position = self.world.transform(
+                    spatial_object=point, target_frame=self.world.root
+                ).to_np()
                 yield Pose3Dimensional.from_xyz_quaternion(
-                    **xyz_quaternion(position[0],
-                    position[1],
-                    position[2] + lift,
-                    *orientation[:4]),
+                    pos_x=position[0],
+                    pos_y=position[1],
+                    pos_z=position[2] + lift,
+                    quat_x=orientation[0],
+                    quat_y=orientation[1],
+                    quat_z=orientation[2],
+                    quat_w=orientation[3],
                     reference_frame=self.world.root,
                 )
 

@@ -264,7 +264,10 @@ class PadContact:
         Where the glass lies around its axis, from its collision shapes.
         """
         points = np.concatenate(
-            [shape.mesh_in_frame(target_frame=self.body).vertices for shape in self.body.collision]
+            [
+                shape.mesh_in_frame(target_frame=self.body).vertices
+                for shape in self.body.collision
+            ]
         )
         return GlassExtent(
             radius=float(np.max(np.hypot(points[:, 0], points[:, 1]))),
@@ -311,7 +314,9 @@ class PadContact:
         for pad in self.pads:
             points = np.concatenate(
                 [
-                    shape.mesh_in_frame(target_frame=self.end_effector.tool_frame).vertices
+                    shape.mesh_in_frame(
+                        target_frame=self.end_effector.tool_frame
+                    ).vertices
                     for shape in pad.collision
                 ]
             )
@@ -328,14 +333,18 @@ class PadContact:
         copied = deepcopy(self.world)
         search = PadContact(
             world=copied,
-            end_effector=copied.get_semantic_annotation_by_id(entity_id=self.end_effector.id),
+            end_effector=copied.get_semantic_annotation_by_id(
+                entity_id=self.end_effector.id
+            ),
             body=copied.get_kinematic_structure_entity_by_id(entity_id=self.body.id),
             clearance=self.clearance,
             largest_difference=self.largest_difference,
             query_distance=self.query_distance,
             joint_tolerance=self.joint_tolerance,
         )
-        return JointState.from_mapping(mapping={self.connection: search.stop_position()})
+        return JointState.from_mapping(
+            mapping={self.connection: search.stop_position()}
+        )
 
     def state_position(self, state: GripperState) -> float:
         """
@@ -386,7 +395,9 @@ class PadContact:
         for body in self.end_effector.bodies_with_collision:
             if body in self.pads:
                 continue
-            contact = detector.check_collision_between_bodies(body_a=body, body_b=self.body)
+            contact = detector.check_collision_between_bodies(
+                body_a=body, body_b=self.body
+            )
             if contact is not None and contact.distance < 0:
                 raise GraspGeometryError(GraspProblem.INTERSECTS)
         return opened
@@ -437,11 +448,15 @@ class CalibratedVesselApproach:
     ) -> Pose3Dimensional:
         target = tool_goal.reference_frame
         world = target._world
-        world_T_tool = world.transform(spatial_object=tool_goal, target_frame=world.root)
+        world_T_tool = world.transform(
+            spatial_object=tool_goal, target_frame=world.root
+        )
         world_T_lift = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=self.retreat_distance, reference_frame=world.root
         )
-        return world.transform(spatial_object=world_T_lift @ world_T_tool, target_frame=target)
+        return world.transform(
+            spatial_object=world_T_lift @ world_T_tool, target_frame=target
+        )
 
 
 @dataclass(eq=False, repr=False, kw_only=True)

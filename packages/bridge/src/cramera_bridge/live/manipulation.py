@@ -17,7 +17,7 @@ from scipy.spatial.transform import Rotation
 from typing_extensions import TYPE_CHECKING, Dict, List
 
 from cramera_bridge.exceptions import ObjectNotMovable, UnknownJoint, UnknownObject
-from cramera_bridge.geometry import NumericPose, xyz_quaternion
+from cramera_bridge.geometry import NumericPose
 from cramera_bridge.names import ANNOTATION_NAMES
 from cramera_bridge.live.transforms import TransformTracker
 from cramera_bridge.live.world_model import WorldModelView
@@ -90,7 +90,13 @@ class ObjectMove:
         local = NumericPose.of_matrix(numpy.linalg.inv(world_T_parent) @ world_T_object)
         connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
-                **xyz_quaternion(*local.coordinates()),
+                pos_x=local.position[0],
+                pos_y=local.position[1],
+                pos_z=local.position[2],
+                quat_x=local.quaternion[0],
+                quat_y=local.quaternion[1],
+                quat_z=local.quaternion[2],
+                quat_w=local.quaternion[3],
                 reference_frame=connection.parent,
                 child_frame=self.body,
             )

@@ -128,7 +128,9 @@ class RobotPlacement:
             f"{described}{NAME_SEPARATOR}"
         ):
             return name
-        return PrefixedName(name=name.name, prefix=self.namespace + prefix[len(described) :])
+        return PrefixedName(
+            name=name.name, prefix=self.namespace + prefix[len(described) :]
+        )
 
     def resolve(self, world: World) -> AbstractRobot:
         """
@@ -138,7 +140,9 @@ class RobotPlacement:
         """
         robots = [
             robot
-            for robot in world.get_semantic_annotations_by_type(semantic_annotation_type=self.robot_type)
+            for robot in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=self.robot_type
+            )
             if robot.root.name.prefix == self.namespace
         ]
         if len(robots) != 1:

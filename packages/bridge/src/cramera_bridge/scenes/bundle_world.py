@@ -443,7 +443,11 @@ class WorldSummary:
         """
         :return: How many prim annotations the world holds.
         """
-        return len(self.world.get_semantic_annotations_by_type(semantic_annotation_type=UsdPrimAnnotation))
+        return len(
+            self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=UsdPrimAnnotation
+            )
+        )
 
     def text(self) -> str:
         """

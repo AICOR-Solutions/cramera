@@ -44,7 +44,6 @@ from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.world_entity import Body
 
-from cramera_bridge.geometry import xyz_quaternion
 from cramera_bridge.exceptions import TaskFailed
 from cramera_bridge.laboratory.grasping import PadContact
 from cramera_bridge.laboratory.handling import (
@@ -414,7 +413,9 @@ class VesselPlacing:
         :param world: The world holding the vessel.
         :return: The distance between the vessel's bottom and its target, in metres.
         """
-        desired = world.transform(spatial_object=self.target, target_frame=world.root).to_np()
+        desired = world.transform(
+            spatial_object=self.target, target_frame=world.root
+        ).to_np()
         return float(
             np.linalg.norm(self.vessel.global_pose.to_np()[:3, 3] - desired[:3, 3])
         )
@@ -671,7 +672,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
     """
 
     lid_handle_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(roll=math.pi / 2, pitch=0, yaw=math.pi / 2)
+        default_factory=lambda: Quaternion.from_rpy(
+            roll=math.pi / 2, pitch=0, yaw=math.pi / 2
+        )
     )
     """
     The tool's orientation at the lid's handle bar: level, towards the lid's hinge, the
@@ -679,7 +682,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
     """
 
     lid_approach_orientation: Quaternion = field(
-        default_factory=lambda: Quaternion.from_rpy(roll=math.pi, pitch=-math.pi / 2, yaw=0)
+        default_factory=lambda: Quaternion.from_rpy(
+            roll=math.pi, pitch=-math.pi / 2, yaw=0
+        )
     )
     """
     The closed gripper's orientation on its way under the lid, relative to the lid,
@@ -813,9 +818,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         shoulder = context.robot.left_arm.active_connections[0].child
         return float(
-            context.world.compute_forward_kinematics_np(root=context.robot.root, tip=shoulder)[
-                1, 3
-            ]
+            context.world.compute_forward_kinematics_np(
+                root=context.robot.root, tip=shoulder
+            )[1, 3]
         )
 
     def storing_stands(self, context: TaskContext, move: VesselMove) -> StoringStands:
@@ -828,10 +833,12 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         world = context.world
         shoulder = self.shoulder_offset(context)
         source = world.transform(
-            spatial_object=self.laboratory.slot_pose(move.source, world), target_frame=world.root
+            spatial_object=self.laboratory.slot_pose(move.source, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         holder = world.transform(
-            spatial_object=move.target.pose(self.laboratory, world), target_frame=world.root
+            spatial_object=move.target.pose(self.laboratory, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         reach = source[1] - RACK_STAND.y
         pick = Stand(float(source[0]) + shoulder, RACK_STAND.y)
@@ -854,7 +861,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         top = RotationMatrix.from_rpy(roll=0, pitch=math.pi / 2, yaw=-math.pi / 2)
         return VesselGrip(
             orientation=(
-                RotationMatrix.from_rpy(roll=self.loading_tilt, pitch=0, yaw=0).to_coordinate_change()
+                RotationMatrix.from_rpy(
+                    roll=self.loading_tilt, pitch=0, yaw=0
+                ).to_coordinate_change()
                 @ top
             ).quaternion,
             height=self.loading_grasp_height,
@@ -934,7 +943,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
                 world.collision_manager.add_default_rule(
                     rule=AvoidCollisionBetweenGroups(
                         body_group_a=links,
-                        body_group_b=[world.get_body_by_name(name=name) for name in names],
+                        body_group_b=[
+                            world.get_body_by_name(name=name) for name in names
+                        ],
                         buffer_zone_distance=clearance,
                         violated_distance=0.0,
                     )
@@ -1015,10 +1026,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             context,
             handle,
             Pose3Dimensional.from_xyz_quaternion(
-                **xyz_quaternion(0,
-                0,
-                0,
-                *self.door_handle_orientation.to_np()),
+                quat_x=self.door_handle_orientation.to_np()[0],
+                quat_y=self.door_handle_orientation.to_np()[1],
+                quat_z=self.door_handle_orientation.to_np()[2],
+                quat_w=self.door_handle_orientation.to_np()[3],
                 reference_frame=handle.root,
             ),
         )
@@ -1054,16 +1065,21 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         grasp = self.grasp(context, vessel, grip)
         stands = self.storing_stands(context, move)
         holder = world.transform(
-            spatial_object=move.target.pose(self.laboratory, world), target_frame=world.root
+            spatial_object=move.target.pose(self.laboratory, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         source = world.transform(
-            spatial_object=self.laboratory.slot_pose(move.source, world), target_frame=world.root
+            spatial_object=self.laboratory.slot_pose(move.source, world),
+            target_frame=world.root,
         ).to_np()[:3, 3]
         in_front = Pose3Dimensional.from_xyz_quaternion(
-            **xyz_quaternion(holder[0],
-            stands.front.y + source[1] - RACK_STAND.y,
-            holder[2] + grip.lowering + grip.height,
-            *grip.orientation.to_np()),
+            pos_x=holder[0],
+            pos_y=stands.front.y + source[1] - RACK_STAND.y,
+            pos_z=holder[2] + grip.lowering + grip.height,
+            quat_x=grip.orientation.to_np()[0],
+            quat_y=grip.orientation.to_np()[1],
+            quat_z=grip.orientation.to_np()[2],
+            quat_w=grip.orientation.to_np()[3],
             reference_frame=world.root,
         )
         torso = context.robot.torso.active_connections[0]
@@ -1131,10 +1147,10 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             context,
             handle,
             Pose3Dimensional.from_xyz_quaternion(
-                **xyz_quaternion(0,
-                0,
-                0,
-                *self.lid_handle_orientation.to_np()),
+                quat_x=self.lid_handle_orientation.to_np()[0],
+                quat_y=self.lid_handle_orientation.to_np()[1],
+                quat_z=self.lid_handle_orientation.to_np()[2],
+                quat_w=self.lid_handle_orientation.to_np()[3],
                 reference_frame=handle.root,
             ),
         )
@@ -1168,7 +1184,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         """
         return next(
             handle
-            for handle in world.get_semantic_annotations_by_type(semantic_annotation_type=Handle)
+            for handle in world.get_semantic_annotations_by_type(
+                semantic_annotation_type=Handle
+            )
             if handle.root.name.name == name.value
         )
 
@@ -1243,7 +1261,14 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
 
         def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose3Dimensional:
             return Pose3Dimensional.from_xyz_quaternion(
-                **xyz_quaternion(point.x, point.y, point.z, *orientation.to_np()), reference_frame=lid
+                pos_x=point.x,
+                pos_y=point.y,
+                pos_z=point.z,
+                quat_x=orientation.to_np()[0],
+                quat_y=orientation.to_np()[1],
+                quat_z=orientation.to_np()[2],
+                quat_w=orientation.to_np()[3],
+                reference_frame=lid,
             )
 
         return [

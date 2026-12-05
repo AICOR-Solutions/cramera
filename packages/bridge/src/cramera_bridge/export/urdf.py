@@ -533,7 +533,9 @@ class UrdfDocument:
             else:
                 self.add_root_joint(
                     body,
-                    self.world.compute_forward_kinematics_np(root=self.world.root, tip=body),
+                    self.world.compute_forward_kinematics_np(
+                        root=self.world.root, tip=body
+                    ),
                 )
         urdf = self.assets.bundle_root / f"{name}{URDF_SUFFIX}"
         self.assets.require_inside(urdf)

@@ -526,7 +526,14 @@ class StepArguments:
         :return: The native pose in the world's root frame.
         """
         return Pose3Dimensional.from_xyz_quaternion(
-            **xyz_quaternion(*planned.to_json()), reference_frame=self.context.world.root
+            pos_x=planned.x,
+            pos_y=planned.y,
+            pos_z=planned.z,
+            quat_x=planned.qx,
+            quat_y=planned.qy,
+            quat_z=planned.qz,
+            quat_w=planned.qw,
+            reference_frame=self.context.world.root,
         )
 
 

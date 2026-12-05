@@ -97,14 +97,18 @@ def fix_to_table(kitchen) -> None:
 def test_a_fixed_body_annotated_as_something_to_take_hold_of_is_an_object(kitchen):
     fix_to_table(kitchen)
     with kitchen.world.modify_world():
-        kitchen.world.add_semantic_annotation(semantic_annotation=Milk(root=kitchen.milk))
+        kitchen.world.add_semantic_annotation(
+            semantic_annotation=Milk(root=kitchen.milk)
+        )
     assert kitchen.milk in WorldObjects(kitchen.world).objects()
 
 
 def test_a_part_of_something_else_is_no_object_though_it_offers_grasps(kitchen):
     fix_to_table(kitchen)
     with kitchen.world.modify_world():
-        kitchen.world.add_semantic_annotation(semantic_annotation=Handle(root=kitchen.milk))
+        kitchen.world.add_semantic_annotation(
+            semantic_annotation=Handle(root=kitchen.milk)
+        )
     assert kitchen.milk not in WorldObjects(kitchen.world).objects()
 
 

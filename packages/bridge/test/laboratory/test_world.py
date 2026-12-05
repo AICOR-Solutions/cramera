@@ -49,7 +49,9 @@ def test_every_free_object_stands_at_its_spawn_with_collision_shapes(
 def test_every_handle_is_annotated(world):
     handles = {
         handle.root.name.name
-        for handle in world.get_semantic_annotations_by_type(semantic_annotation_type=Handle)
+        for handle in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=Handle
+        )
     }
     assert handles == {handle.value for handle in LaboratoryHandle}
 

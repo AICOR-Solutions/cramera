@@ -183,7 +183,9 @@ class RuleDistances:
         :return: The distances of the rule the manager applies to the pair.
         """
         return cls(
-            violated=float(collision_manager.get_violated_distance(body_a=body_a, body_b=body_b)),
+            violated=float(
+                collision_manager.get_violated_distance(body_a=body_a, body_b=body_b)
+            ),
             buffer_zone=float(
                 collision_manager.get_buffer_zone_distance(body_a=body_a, body_b=body_b)
             ),

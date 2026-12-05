@@ -36,7 +36,6 @@ from semantic_digital_twin.world_description.geometry import Box, Scale
 from semantic_digital_twin.world_description.shape_collection import ShapeCollection
 from semantic_digital_twin.world_description.world_entity import Body
 
-from cramera_bridge.geometry import xyz
 from cramera_bridge.scenes.bundle_world import BundleEnvironment, PoseText
 from cramera_protocol.laboratory.cabinet import CabinetStructure
 from cramera_protocol.bundle.scene import ObjectDescription
@@ -165,11 +164,16 @@ class LaboratoryEnvironment(BundleEnvironment):
             file_path=str(path),
             prefix="",
             path_resolver=CompositePathResolver(
-                resolvers=[FileUriResolver(base_directory=str(path.parent)), PackageUriResolver()]
+                resolvers=[
+                    FileUriResolver(base_directory=str(path.parent)),
+                    PackageUriResolver(),
+                ]
             ),
         ).create_world()
         root = model.root.id
-        world.merge_world_at_pose(other=model, pose=PoseText(description.spawn).native(world.root))
+        world.merge_world_at_pose(
+            other=model, pose=PoseText(description.spawn).native(world.root)
+        )
         return world.get_kinematic_structure_entity_by_id(entity_id=root)
 
     def annotate_handles(self, world: World) -> None:
@@ -191,8 +195,10 @@ class LaboratoryEnvironment(BundleEnvironment):
             shapes=ShapeCollection(
                 shapes=[
                     Box(
-                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(**xyz(panel.center)),
-                        scale=Scale(**xyz(panel.size)),
+                        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                            x=panel.center[0], y=panel.center[1], z=panel.center[2]
+                        ),
+                        scale=Scale(x=panel.size[0], y=panel.size[1], z=panel.size[2]),
                     )
                     for panel in cabinet.panels()
                 ]

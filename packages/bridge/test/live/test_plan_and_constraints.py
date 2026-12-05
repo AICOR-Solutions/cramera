@@ -156,7 +156,9 @@ def test_a_goal_set_only_when_its_node_starts_is_named_so():
     cup = Body(name=PrefixedName(name="cup"))
     with world.modify_world():
         world.add_connection(
-            connection=Connection6DoF.create_with_dofs(world=world, parent=world.root, child=cup)
+            connection=Connection6DoF.create_with_dofs(
+                world=world, parent=world.root, child=cup
+            )
         )
         world.add_semantic_annotation(semantic_annotation=PlannedGraspable(root=cup))
     place = PlaceAction(

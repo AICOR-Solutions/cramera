@@ -238,7 +238,9 @@ def test_bodies_sharing_a_name_get_distinct_links(kitchen, tmp_path):
     twin = Body(name=PrefixedName(name="milk", prefix="kitchen"))
     with kitchen.world.modify_world():
         kitchen.world.add_connection(
-            connection=type(kitchen.table.parent_connection)(parent=kitchen.table, child=twin)
+            connection=type(kitchen.table.parent_connection)(
+                parent=kitchen.table, child=twin
+            )
         )
     report = document(kitchen.world, tmp_path).write([kitchen.milk, twin], "milks")
     assert len(set(report.links)) == 3
@@ -395,7 +397,9 @@ def test_joints_away_from_their_child_keep_the_child_where_the_world_has_it(
     parsed_connections = {
         connection.name.name: connection for connection in parsed.connections
     }
-    for connection in world.get_connections_by_type(connection_type=ActiveConnection1DOF):
+    for connection in world.get_connections_by_type(
+        connection_type=ActiveConnection1DOF
+    ):
         limits = connection.dof.limits
         position = limits.lower.position + joint_fraction * (
             limits.upper.position - limits.lower.position
