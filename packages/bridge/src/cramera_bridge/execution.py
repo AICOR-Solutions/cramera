@@ -130,13 +130,19 @@ class StartingPosture:
         :param world: The world before the run starts, the arms and torsos of every
             robot but those of :attr:`posed_namespaces` put in :attr:`posture`.
         """
-        for robot in world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot):
+        for robot in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=AbstractRobot
+        ):
             if robot.root.name.prefix in self.posed_namespaces:
                 continue
             parts = [*robot.all_arms, robot.get_torso_if_specified()]
             for part in parts:
-                if part is not None and part.has_joint_state_of_type(state_type=self.posture):
-                    part.get_joint_state_by_type(state_type=self.posture).apply_to(world=world)
+                if part is not None and part.has_joint_state_of_type(
+                    state_type=self.posture
+                ):
+                    part.get_joint_state_by_type(state_type=self.posture).apply_to(
+                        world=world
+                    )
         world.notify_state_change()
 
 
@@ -433,11 +439,15 @@ class PhysicalExecution(PlanExecution):
         HeldObjects(world).let_friction_hold()
         AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(world)
         ContainerContents(world).let_contact_carry()
-        ContactParameters.create_for_grasped_object().apply_tobodies=(
-            body
-            for graspable in world.get_semantic_annotations_by_type(semantic_annotation_type=IsGraspable)
-            if isinstance(graspable.root.parent_connection, Connection6DoF)
-            for body in ObjectBodies(graspable.root).with_collision()
+        ContactParameters.create_for_grasped_object().apply_to(
+            bodies=(
+                body
+                for graspable in world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=IsGraspable
+                )
+                if isinstance(graspable.root.parent_connection, Connection6DoF)
+                for body in ObjectBodies(graspable.root).with_collision()
+            )
         )
 
     def executor(
