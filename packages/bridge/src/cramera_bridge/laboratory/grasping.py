@@ -37,7 +37,10 @@ from krrood_spatial_math.spatial_types import (
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
-from semantic_digital_twin.world_description.world_entity import Body
+from semantic_digital_twin.world_description.world_entity import (
+    Body,
+    KinematicStructureEntity,
+)
 
 from cramera.exceptions import ViewerError
 from cramera_bridge.laboratory.mobility import HeldBaseReachAction
@@ -412,6 +415,39 @@ class CalibratedVesselApproach:
     approach starts :attr:`approach_clearance` from the grasp, whatever the vessel's
     bounding box, and the lift raises the tool frame itself.
     """
+
+    @property
+    def controlled_root(self) -> KinematicStructureEntity:
+        """
+        :return: The world's root, which the tool goals at a vessel are expressed in.
+
+        CRAM expresses the goals of a robot whose base it holds relative to the robot's
+        root and binds them when they start. The held base still gives by up to a
+        millimetre while the arm reaches, which carries such a goal away from the glass
+        by more than the pads' clearance allows. Relative to the world the goal stays at
+        the glass, and the arm makes up for what the base gives.
+        """
+        return self.world.root
+
+    def reattach(
+        self,
+        *,
+        branch_root: KinematicStructureEntity,
+        new_parent: KinematicStructureEntity,
+    ) -> List[StatechartNode]:
+        """
+        :param branch_root: The root of the branch to move.
+        :param new_parent: The entity the branch is moved under.
+        :return: CRAM's reattaching, the base held meanwhile.
+
+        No tool goal runs in the tick the vessel changes its parent, so nothing else
+        holds the base then, and collision avoidance pushes it a centimetre away each
+        time a vessel is taken or let go.
+        """
+        return [
+            Parallel(nodes=[step, *self.keep_base_still()])
+            for step in super().reattach(branch_root=branch_root, new_parent=new_parent)
+        ]
 
     def position_goal(
         self,

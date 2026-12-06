@@ -21,6 +21,7 @@ from cramph.world_modification_nodes import MoveBranch
 from giskardpy.motion_statechart.tasks.cartesian_tasks import (
     CartesianPose,
     CartesianPosition,
+    HoldPose,
 )
 from krrood_spatial_math.spatial_types import Pose3Dimensional
 
@@ -52,7 +53,7 @@ def test_the_fingers_close_to_the_glass_after_the_approach_then_take_the_vessel(
 ):
     demo, plan = transfer_plan
     pickup, _ = plan.nodes
-    grasping, attach, _ = pickup.children
+    grasping, attaching, _ = pickup.children
     assert isinstance(grasping, VesselGraspingAction)
     reach, closing = grasping.children
     assert isinstance(reach, VesselReachAction)
@@ -61,12 +62,29 @@ def test_the_fingers_close_to_the_glass_after_the_approach_then_take_the_vessel(
     assert isinstance(contact, PadContactClosing)
     assert contact.contact.body is demo.observation.body
     assert isinstance(tool, CartesianPose)
+    assert isinstance(attaching, Parallel)
+    attach, base_hold = attaching.children
     assert isinstance(attach, MoveBranch)
     assert attach.branch_root is demo.observation.body
     assert (
         attach.new_parent
         is demo.observation.context.robot.left_arm.end_effector.tool_frame
     )
+    assert isinstance(base_hold, HoldPose)
+    assert base_hold.kinematic_chain.tip is demo.observation.context.robot.root
+
+
+def test_the_tool_goals_at_the_vessel_are_bound_in_the_world_not_the_base(
+    transfer_plan,
+):
+    demo, plan = transfer_plan
+    world = demo.observation.context.world
+    pickup, placing = plan.nodes
+    reach = pickup.children[0].children[0]
+    goals = [node for node in reach.children if isinstance(node, CartesianPose)]
+    goals += [node for node in placing.children if isinstance(node, CartesianPose)]
+    assert len(goals) >= 3
+    assert all(goal.kinematic_chain.root is world.root for goal in goals)
 
 
 def test_the_grasp_candidate_preserves_the_calibrated_tool_pose(transfer_plan):
