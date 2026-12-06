@@ -448,10 +448,10 @@ def test_the_plans_a_run_performed_are_stored_with_crams_mapping(
 
     saved = publisher.save_recording(RecordingSaveRequest(name="steps"))
 
-    mapping = importlib.import_module(GeneratedMapping.PLANS)
+    mapping = importlib.import_module(GeneratedMapping.STATECHARTS)
     with Session(saved.database.engine()) as session:
         [plan] = session.scalars(select(RecordedPlan)).all()
-        stored = session.scalars(select(mapping.PlanMappingDAO.database_id)).all()
+        stored = session.scalars(select(mapping.StatechartMappingDAO.database_id)).all()
     assert (plan.run_identifier, plan.number) == (saved.identifier, 1)
     assert stored == [plan.stored_plan]
 

@@ -357,7 +357,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         orientation = grip.orientation.to_np()
         return self.grasp_at(
             context,
-            Container(root=body),
+            self.container_of(context, body),
             Pose3Dimensional.from_xyz_quaternion(
                 pos_z=grip.height,
                 quat_x=orientation[0],
@@ -367,6 +367,26 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
                 reference_frame=body,
             ),
         )
+
+    @staticmethod
+    def container_of(context: TaskContext, body: Body) -> Container:
+        """
+        :param context: The world and the robot.
+        :param body: A vessel.
+        :return: The vessel's annotation as a container, added to the world when it has
+            none: CRAM stores a plan with the world's entities named by their id, so a
+            grasp on an annotation the world does not hold could not be read back.
+        """
+        world = context.world
+        for annotation in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=Container
+        ):
+            if annotation.root is body:
+                return annotation
+        container = Container(root=body)
+        with world.modify_world():
+            world.add_semantic_annotation(semantic_annotation=container)
+        return container
 
     @staticmethod
     def grasp_at(

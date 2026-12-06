@@ -489,9 +489,19 @@ class PadContactClosing(JointPositionList):
     variable of the statechart.
     """
 
-    contact: PadContact
+    end_effector: EndEffector
     """
-    Finds where the fingers stop at the glass.
+    The gripper whose fingers close.
+    """
+
+    body: Body
+    """
+    The glass.
+    """
+
+    clearance: float = 0.00025
+    """
+    The clearance each pad keeps from the glass, in metres.
     """
 
     goal_state: JointState = field(init=False)
@@ -503,6 +513,22 @@ class PadContactClosing(JointPositionList):
     """
     Where the shared finger joint stops, set when the closing starts.
     """
+
+    @property
+    def contact(self) -> PadContact:
+        """
+        Finds where the fingers stop at the glass, in the world the glass is in.
+
+        The node holds the gripper and the glass and not the search itself, which holds
+        their world: CRAM stores a plan's nodes with their fields, the entities of the
+        world by their id, and a world is not stored as a field.
+        """
+        return PadContact(
+            world=self.body._world,
+            end_effector=self.end_effector,
+            body=self.body,
+            clearance=self.clearance,
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -562,12 +588,9 @@ class VesselGraspingAction(CalibratedVesselApproach, GraspingAction):
             ),
             self.closing_step(
                 closing_goal=PadContactClosing(
-                    contact=PadContact(
-                        world=self.world,
-                        end_effector=gripper,
-                        body=self.grasp_candidate.graspable.root,
-                        clearance=self.contact_clearance,
-                    ),
+                    end_effector=gripper,
+                    body=self.grasp_candidate.graspable.root,
+                    clearance=self.contact_clearance,
                     threshold=self.finger_position_threshold,
                     **(
                         {}
