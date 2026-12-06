@@ -491,6 +491,14 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- A recording holds a frame for every tick in which a plan node started or ended, however
+  recent the last frame is. An action that ends within a tick or two, as CRAM's
+  `NavigateAction` does since it sets the odometry, ran between two frames and was
+  recorded without the frames it ran in, so the timeline could not jump to it.
+- The plan builder's end-to-end scenario reads the apartment from iai_maps'
+  `iai_apartment` package, where CRAM reads it since it dropped its own copy from
+  `coraplex/resources/worlds`, and is skipped where the package is not built; the plan
+  builder's README names that path.
 - **A laboratory run's plan is stored with CRAM's mapping and read back.** In a
   workspace with CRAM's generated database mapping, saving a laboratory run failed with
   "Class 'PyDAG' cannot be serialized": the node closing the fingers held the search for
