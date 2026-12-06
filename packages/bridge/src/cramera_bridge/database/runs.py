@@ -315,8 +315,8 @@ class RecordedPlan(RunTable):
 
     stored_plan: Mapped[int]
     """
-    The ``database_id`` of the plan's row in the ``PlanMappingDAO`` table CRAM's own
-    mapping writes.
+    The ``database_id`` of the plan's row in the ``StatechartMappingDAO`` table CRAM's
+    own mapping writes.
     """
 
 
