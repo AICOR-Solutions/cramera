@@ -584,10 +584,9 @@ export class Application {
     );
     this.#view = new SceneView(this.#elements.stage);
     this.#view.scene.add(this.#lighting.group);
-    this.#view.showInInset(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
-    this.#robotCamera = new RobotCameraView(this.#view);
+    this.#robotCamera = new RobotCameraView(this.#view, [this.#lighting.group]);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
