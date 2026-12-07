@@ -10,9 +10,9 @@ from dataclasses import dataclass
 
 from typing_extensions import TYPE_CHECKING, Dict, List, Optional
 
+from cramera_bridge.cameras import SeenDistances
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose, POSE_PRECISION
-from cramera_bridge.live.perception_images import WorldModelCamera
 from cramera_protocol.bundle.scene import PartRole, PartSide, RobotCamera, RobotPart
 from cramera_protocol.geometry import Pose
 from cramera_protocol.live_messages import RobotInstance
@@ -132,8 +132,8 @@ class RobotParts:
                 vertical_field_of_view=round(
                     float(camera.field_of_view.vertical_angle), POSE_PRECISION
                 ),
-                near=WorldModelCamera.nearest_surface(camera),
-                far=WorldModelCamera.farthest_surface(camera),
+                near=SeenDistances.nearest_surface(camera),
+                far=SeenDistances.farthest_surface(camera),
                 default=camera.default_camera,
             )
             for camera in self.cameras()

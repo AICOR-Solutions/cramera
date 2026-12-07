@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 import { FrameAxes } from '../../src/cramera/web/scene/frame-axes.js';
 import { RobotCameraView, chooseLens, lensAspect } from '../../src/cramera/web/scene/robot-camera.js';
-import { INSET, OVERLAY_LAYER, hiddenFromInset, insetHolds, insetPlacement } from '../../src/cramera/web/scene/scene-view.js';
+import { INSET, INSET_HELD_EVENTS, InsetEventGuard, OVERLAY_LAYER, hiddenFromInset, insetHolds, insetPlacement } from '../../src/cramera/web/scene/scene-view.js';
 import { RobotCameraKey } from '../../src/cramera/web/protocol.js';
 
 /**
@@ -162,4 +162,45 @@ test('the inset hides the visible children it does not show', () => {
   const [content, markers, hiddenAlready] = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
   hiddenAlready.visible = false;
   assert.deepEqual(hiddenFromInset([content, markers, hiddenAlready], new Set([content])), [markers]);
+});
+
+/**
+ * @param {string} type The kind of event.
+ * @param {number} clientX Its distance from the page's left.
+ * @returns {Event} An event at that distance from the page's left.
+ */
+function eventAt(type, clientX) {
+  return Object.assign(new Event(type), { clientX, clientY: 0 });
+}
+
+/**
+ * @returns {{canvas: EventTarget, guard: InsetEventGuard, reached: Array<string>}} A canvas
+ *   with an inset right of x 100, whose later listener, such as the view's controls,
+ *   notes every event that reaches it.
+ */
+function canvasBehindAGuard() {
+  const canvas = new EventTarget();
+  const guard = new InsetEventGuard(canvas, (clientX) => clientX > 100);
+  const reached = [];
+  for (const type of INSET_HELD_EVENTS) canvas.addEventListener(type, (event) => reached.push(event.type));
+  return { canvas, guard, reached };
+}
+
+test('a press, wheel turn or double click on the inset neither turns the view nor picks', () => {
+  const { canvas, reached } = canvasBehindAGuard();
+  for (const type of INSET_HELD_EVENTS) canvas.dispatchEvent(eventAt(type, 150));
+  assert.deepEqual(reached, []);
+});
+
+test('a press, wheel turn or double click beside the inset reaches the view', () => {
+  const { canvas, reached } = canvasBehindAGuard();
+  for (const type of INSET_HELD_EVENTS) canvas.dispatchEvent(eventAt(type, 50));
+  assert.deepEqual(reached, [...INSET_HELD_EVENTS]);
+});
+
+test('once the view is disposed, the inset holds back no event', () => {
+  const { canvas, guard, reached } = canvasBehindAGuard();
+  guard.dispose();
+  canvas.dispatchEvent(eventAt('pointerdown', 150));
+  assert.deepEqual(reached, ['pointerdown']);
 });

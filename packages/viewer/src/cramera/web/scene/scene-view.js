@@ -65,6 +65,11 @@ export const OVERLAY_LAYER = 1;
  */
 const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
 
+/**
+ * The events on the view that turn, zoom or pick, which the inset keeps for itself.
+ */
+export const INSET_HELD_EVENTS = Object.freeze(['pointerdown', 'wheel', 'dblclick']);
+
 // %% inset
 
 /**
@@ -100,6 +105,45 @@ export function insetHolds(area, canvas, clientX, clientY) {
  */
 export function hiddenFromInset(children, shown) {
   return children.filter((child) => child.visible && !shown.has(child));
+}
+
+/**
+ * Keeps the presses, wheel turns and double clicks on the inset from the view's controls
+ * and picking: the inset shows another camera's view, so what lies behind it is not
+ * what was pointed at.
+ */
+export class InsetEventGuard {
+  /**
+   * The canvas whose events are held.
+   * @type {EventTarget}
+   */
+  #canvas;
+
+  /**
+   * Stops an event on the inset before any other listener of the canvas.
+   * @type {function(Event): void}
+   */
+  #hold;
+
+  /**
+   * @param {EventTarget} canvas The view's canvas.
+   * @param {function(number, number): boolean} contains Whether the inset is drawn at a
+   *   point of the page, given its distances from the page's left and top.
+   */
+  constructor(canvas, contains) {
+    this.#canvas = canvas;
+    this.#hold = (event) => {
+      if (contains(event.clientX, event.clientY)) event.stopImmediatePropagation();
+    };
+    for (const type of INSET_HELD_EVENTS) canvas.addEventListener(type, this.#hold, { capture: true });
+  }
+
+  /**
+   * Let every event reach the view again.
+   */
+  dispose() {
+    for (const type of INSET_HELD_EVENTS) this.#canvas.removeEventListener(type, this.#hold, { capture: true });
+  }
 }
 
 // %% errors
@@ -215,6 +259,12 @@ export class SceneView {
   #insetChildren;
 
   /**
+   * Keeps the events on the inset from the controls and picking.
+   * @type {InsetEventGuard}
+   */
+  #insetGuard;
+
+  /**
    * @param {HTMLElement} container The element the canvas fills.
    * @throws {WebGlUnavailable} When the browser has no WebGL.
    */
@@ -233,6 +283,7 @@ export class SceneView {
     this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA.FIELD_OF_VIEW, 1, DEFAULT_CAMERA.NEAR, DEFAULT_CAMERA.FAR);
     this.camera.up.set(0, 0, 1);
     this.camera.layers.enable(OVERLAY_LAYER);
+    this.#insetGuard = new InsetEventGuard(canvas, (clientX, clientY) => this.insetContains(clientX, clientY));
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.zoomToCursor = true;
@@ -501,6 +552,7 @@ export class SceneView {
     this.setAmbientOcclusion(false);
     this.#background?.dispose();
     this.#resizeObserver.disconnect();
+    this.#insetGuard.dispose();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

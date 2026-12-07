@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from cramera_bridge.cameras import FARTHEST_SURFACE, NEAREST_SURFACE
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.live.world_model import WorldModelView
@@ -81,7 +82,7 @@ def test_a_camera_that_names_no_usable_range_shows_what_the_world_model_camera_t
     robot_world,
 ):
     [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
-    assert (lens.near, lens.far) == (0.2, 10.0)
+    assert (lens.near, lens.far) == (NEAREST_SURFACE, FARTHEST_SURFACE)
 
 
 def test_a_camera_stands_where_its_optical_frame_is_in_the_world(robot_world):
