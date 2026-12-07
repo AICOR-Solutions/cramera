@@ -20,6 +20,7 @@ from cramera_bridge.export.assets import (
     FileWork,
     MaterialLibrary,
     MeshFormat,
+    existing_mesh_file,
 )
 from cramera_bridge.export.textures import SurfaceFile, TexturedSurface
 from cramera_bridge.export.urdf import ModelReport, UrdfDocument
@@ -323,8 +324,8 @@ class ObjectFiles:
         if not shapes:
             return description
         for shape in shapes:
-            if isinstance(shape, Mesh) and not Path(shape.filename).is_file():
-                raise MissingMeshFile(Path(shape.filename))
+            if isinstance(shape, Mesh) and existing_mesh_file(shape) is None:
+                raise MissingMeshFile(shape.filename)
         description.color = PublishedColor(shapes[0].color).hexadecimal()
         description.height = self.height_of(shapes)
         surfaces = [TexturedSurface.of(shape) for shape in shapes]
@@ -389,7 +390,7 @@ class ObjectFiles:
         :param key: The object's key.
         :param description: The description receiving the mesh and material library.
         """
-        source = Path(mesh.filename)
+        source = existing_mesh_file(mesh) or Path(mesh.filename)
         assets = BundledAssets(bundle_root=self.output_directory, work=self.work)
         destination = self.object_directory(key) / source.name
         assets.copy_mesh(source, destination)

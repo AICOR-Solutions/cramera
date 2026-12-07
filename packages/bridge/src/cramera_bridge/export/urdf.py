@@ -18,7 +18,12 @@ from typing_extensions import Dict, Iterable, List, Optional, Sequence
 from uuid import UUID
 
 from cramera_bridge.exceptions import UnrepresentableJointLimits, UrdfSourceNotFound
-from cramera_bridge.export.assets import BundledAssets, MeshFormat, MeshReference
+from cramera_bridge.export.assets import (
+    BundledAssets,
+    MeshFormat,
+    MeshReference,
+    existing_mesh_file,
+)
 from cramera_bridge.export.textures import SurfaceFile, TexturedSurface
 from cramera_bridge.names import class_path
 from krrood.patterns.classproperty import classproperty
@@ -662,7 +667,7 @@ class UrdfDocument:
         :param geometry: The geometry element.
         :param mesh: The mesh shape.
         """
-        source = Path(mesh.filename)
+        source = existing_mesh_file(mesh) or Path(mesh.filename)
         destination = self.assets.folder_for(source, self.mesh_directory) / source.name
         self.assets.copy_mesh(source, destination)
         ElementTree.SubElement(

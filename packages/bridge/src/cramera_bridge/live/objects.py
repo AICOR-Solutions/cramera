@@ -15,6 +15,7 @@ from typing_extensions import Dict, List, Optional
 
 from cramera.confinement import ConfinedDirectory
 from cramera_bridge.exceptions import MissingMeshFile, UnknownMesh, UnsupportedShape
+from cramera_bridge.export.assets import existing_mesh_file
 from cramera_bridge.geometry import (
     SIZE_PRECISION,
     NumericPose,
@@ -184,12 +185,12 @@ class ShapePublication:
 
     def served_mesh(self) -> ServedMesh:
         """
-        :return: The mesh file of a mesh shape.
+        :return: The mesh file of a mesh shape, a ``package://`` reference resolved.
         :raises MissingMeshFile: When the file does not exist.
         """
-        path = Path(self.shape.filename)
-        if not self.shape.filename or not path.is_file():
-            raise MissingMeshFile(path)
+        path = existing_mesh_file(self.shape)
+        if path is None:
+            raise MissingMeshFile(self.shape.filename)
         return ServedMesh(path.resolve())
 
 
