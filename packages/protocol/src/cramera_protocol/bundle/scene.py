@@ -186,6 +186,47 @@ class RobotKey(StrEnum):
     The robot's display name.
     """
 
+    CAMERAS = "cameras"
+    """
+    The robot's cameras.
+    """
+
+
+class RobotCameraKey(StrEnum):
+    """
+    The keys of one camera of a robot.
+    """
+
+    NAME = "name"
+    """
+    The camera's name.
+    """
+
+    HORIZONTAL_FIELD_OF_VIEW = "horizontalFieldOfView"
+    """
+    How wide the camera sees.
+    """
+
+    VERTICAL_FIELD_OF_VIEW = "verticalFieldOfView"
+    """
+    How high the camera sees.
+    """
+
+    NEAR = "near"
+    """
+    The nearest distance the camera shows.
+    """
+
+    FAR = "far"
+    """
+    The farthest distance the camera shows.
+    """
+
+    DEFAULT = "default"
+    """
+    Whether the robot looks through this camera unless asked otherwise.
+    """
+
 
 class PartKey(StrEnum):
     """
@@ -283,6 +324,48 @@ class RobotPart(JsonDocument):
 
 
 @dataclass(kw_only=True)
+class RobotCamera(JsonDocument):
+    """
+    One camera of a robot: the lens it sees through from its optical frame, whose x axis
+    points right, y axis down and z axis into the scene.
+    """
+
+    name: str = document_field(RobotCameraKey.NAME)
+    """
+    The camera's annotation name, the key of its pose in a live state.
+    """
+
+    horizontal_field_of_view: float = document_field(
+        RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW
+    )
+    """
+    The angle the camera sees across, in radians.
+    """
+
+    vertical_field_of_view: float = document_field(
+        RobotCameraKey.VERTICAL_FIELD_OF_VIEW
+    )
+    """
+    The angle the camera sees from top to bottom, in radians.
+    """
+
+    near: float = document_field(RobotCameraKey.NEAR)
+    """
+    The nearest distance the camera shows, in metres.
+    """
+
+    far: float = document_field(RobotCameraKey.FAR)
+    """
+    The farthest distance the camera shows, in metres.
+    """
+
+    default: bool = document_field(RobotCameraKey.DEFAULT, default=False)
+    """
+    Whether the robot looks through this camera unless asked otherwise.
+    """
+
+
+@dataclass(kw_only=True)
 class RobotDescription(JsonDocument):
     """
     The robot of a scene.
@@ -323,6 +406,11 @@ class RobotDescription(JsonDocument):
     label: Optional[str] = document_field(RobotKey.LABEL, default=None)
     """
     The robot's display name.
+    """
+
+    cameras: List[RobotCamera] = document_field(RobotKey.CAMERAS, default_factory=list)
+    """
+    The robot's cameras.
     """
 
 

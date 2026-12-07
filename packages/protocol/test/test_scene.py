@@ -19,6 +19,10 @@ from cramera_protocol.bundle.scene import (
     PlanNode,
     PlanNodeKey,
     PlanNodeKind,
+    RobotCamera,
+    RobotCameraKey,
+    RobotDescription,
+    RobotKey,
     SceneDescription,
     SceneKey,
 )
@@ -156,6 +160,28 @@ def test_a_plan_node_that_never_ran_has_no_frames(read_json):
     )
     assert (place.start, place.end) == (None, None)
     assert PlanNodeKey.START not in place.to_json()
+
+
+def test_a_robot_names_the_lens_of_each_camera():
+    kinect = RobotCamera(
+        name="PR2KinectV1",
+        horizontal_field_of_view=0.99483,
+        vertical_field_of_view=0.75049,
+        near=0.2,
+        far=10.0,
+        default=True,
+    )
+    robot = RobotDescription(
+        name="pr2", prefix="", base_body="pr2/base_footprint", cameras=[kinect]
+    )
+    data = robot.to_json()
+    assert data[RobotKey.CAMERAS][0][RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW] == 0.99483
+    assert RobotDescription.from_json(data) == robot
+
+
+def test_a_robot_from_before_cameras_has_none(read_json):
+    data = read_json("recorded_warehouse_scene.json")
+    assert SceneDescription.from_json(data).robot.cameras == []
 
 
 def test_each_plan_root_names_the_robot_that_performed_it(read_json):

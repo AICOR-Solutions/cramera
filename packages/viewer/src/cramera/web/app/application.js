@@ -21,6 +21,7 @@ import {
   PageState,
   RecordingState,
   RecordingStatusKey,
+  RobotKey,
   SceneKey,
   ViewerEvent,
   ViewerRoute,
@@ -45,6 +46,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
+import { RobotCameraView } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -322,6 +324,12 @@ export class Application {
   #axes = null;
 
   /**
+   * The view through the robot's camera, once the 3D view exists.
+   * @type {RobotCameraView|null}
+   */
+  #robotCamera = null;
+
+  /**
    * The live publisher's debug markers, once the 3D view exists.
    * @type {DebugMarkers|null}
    */
@@ -576,8 +584,10 @@ export class Application {
     );
     this.#view = new SceneView(this.#elements.stage);
     this.#view.scene.add(this.#lighting.group);
+    this.#view.showInInset(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
+    this.#robotCamera = new RobotCameraView(this.#view);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
@@ -650,6 +660,8 @@ export class Application {
     this.#layers.showObjects(loaded.objects.named().map(({ key, name }) => new LayerObject(key, name)));
     this.#labels.show(loaded.objects.named().map(({ key, name }) => ({ name, frame: loaded.objects.holderOf(key) })));
     this.#axes.show(framesOf(loaded));
+    this.#robotCamera.setLenses(loaded.description[SceneKey.ROBOT]?.[RobotKey.CAMERAS] ?? []);
+    this.#robotCamera.place(loaded.frames.cameraPoses(0));
     this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
     this.#collisions.showFrame(0);
     this.#follow.reset(loaded.robotPosition());
@@ -868,6 +880,7 @@ export class Application {
     if (!this.#scene) return;
     this.#scene.showState(state);
     this.#markers.place(state[LiveStateKey.MARKERS_VERSION], state[LiveStateKey.MARKER_POSES] ?? {});
+    this.#robotCamera.place(state[LiveStateKey.CAMERA_POSES] ?? {});
     this.#follow.follow(this.#scene.robotPosition());
     this.#picking.update();
     this.#highlights.update();
@@ -1001,6 +1014,7 @@ export class Application {
     const frame = this.#clock.frame;
     this.#scene.showFrame(frame);
     this.#collisions.showFrame(frame);
+    this.#robotCamera.place(this.#scene.frames.cameraPoses(frame));
     const segment = this.#scene.frames.segmentAt(frame);
     this.#timeline.update(segment);
     const robot = this.#scene.robotPosition();
@@ -1021,6 +1035,7 @@ export class Application {
       this.#elements.layers,
       [
         new ViewSwitch('Objects', () => this.#objectsShown, (shown) => this.#showObjects(shown)),
+        new ViewSwitch('Robot camera', () => this.#robotCamera.shown, (shown) => this.#robotCamera.setShown(shown)),
         new ViewSwitch('TF frames', () => this.#axes.shown, (shown) => this.#axes.setShown(shown)),
         new ViewSwitch('ROS markers', () => this.#markers.shown, (shown) => this.#markers.setShown(shown)),
         new ViewSwitch('Collision checks', () => this.#collisions.shown, (shown) => this.#collisions.setShown(shown)),
