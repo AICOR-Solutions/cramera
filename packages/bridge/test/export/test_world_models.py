@@ -78,6 +78,13 @@ def test_the_selected_robot_carries_its_parts(robot_world, robot_bundle):
     assert robot_bundle.robot.parts == {part.name: part.links for part in parts}
 
 
+def test_the_selected_robot_carries_its_cameras(robot_world, robot_bundle):
+    assert (
+        robot_bundle.robot.cameras
+        == RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    )
+
+
 def test_the_bundle_names_the_class_of_each_entity(robot_world, robot_bundle):
     classes = robot_bundle.classes
     [robot_model] = [model for model in robot_bundle.models if model.robot]

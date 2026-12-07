@@ -47,6 +47,61 @@ const GROUND_SHADOW_OPACITY = 0.22;
  */
 const LONGEST_STEP = 0.1;
 
+/**
+ * Where the inset view, such as the robot's camera, is drawn: in the bottom right
+ * corner, above the Pop out button, a share of the view's width and height but no wider
+ * than its widest, in CSS pixels.
+ */
+export const INSET = Object.freeze({ WIDTH_SHARE: 0.3, HEIGHT_SHARE: 0.45, WIDEST: 480, MARGIN: 12, BOTTOM: 48, BORDER: 2 });
+
+/**
+ * The layer of what the viewer draws inside the content to help people, such as axis
+ * triads on links, which the view's camera sees and the inset's camera does not.
+ */
+export const OVERLAY_LAYER = 1;
+
+/**
+ * The colours of the inset's frame and of what its camera sees nothing at.
+ */
+const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
+
+// %% inset
+
+/**
+ * @param {number} width The view's width, in CSS pixels.
+ * @param {number} height The view's height, in CSS pixels.
+ * @param {number} aspect How much wider than high the inset's camera sees.
+ * @returns {{x: number, y: number, width: number, height: number}} Where the inset is
+ *   drawn, in CSS pixels from the view's bottom left.
+ */
+export function insetPlacement(width, height, aspect) {
+  const insetWidth = Math.min(width * INSET.WIDTH_SHARE, height * INSET.HEIGHT_SHARE * aspect, INSET.WIDEST);
+  return { x: width - insetWidth - INSET.MARGIN, y: INSET.BOTTOM, width: insetWidth, height: insetWidth / aspect };
+}
+
+/**
+ * @param {{x: number, y: number, width: number, height: number}} area Where the inset
+ *   is drawn, from the view's bottom left.
+ * @param {{left: number, bottom: number}} canvas Where the view's canvas is on the page.
+ * @param {number} clientX A point's distance from the page's left, in CSS pixels.
+ * @param {number} clientY Its distance from the page's top.
+ * @returns {boolean} Whether the inset is drawn at that point.
+ */
+export function insetHolds(area, canvas, clientX, clientY) {
+  const x = clientX - canvas.left;
+  const y = canvas.bottom - clientY;
+  return x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height;
+}
+
+/**
+ * @param {Array<THREE.Object3D>} children The children of a scene.
+ * @param {Set<THREE.Object3D>} shown The children the inset shows.
+ * @returns {Array<THREE.Object3D>} The visible children the inset hides while it is drawn.
+ */
+export function hiddenFromInset(children, shown) {
+  return children.filter((child) => child.visible && !shown.has(child));
+}
+
 // %% errors
 
 /**
@@ -146,6 +201,20 @@ export class SceneView {
   #background = null;
 
   /**
+   * The camera drawn in the inset after each frame, or null for no inset.
+   * @type {THREE.Camera|null}
+   */
+  #insetCamera = null;
+
+  /**
+   * The children of the scene the inset shows: the ground, the content and the lights;
+   * the others, such as markers, collision checks and highlight boxes, help people and
+   * stay out of what a robot's camera sees.
+   * @type {Set<THREE.Object3D>}
+   */
+  #insetChildren;
+
+  /**
    * @param {HTMLElement} container The element the canvas fills.
    * @throws {WebGlUnavailable} When the browser has no WebGL.
    */
@@ -163,6 +232,7 @@ export class SceneView {
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
     this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA.FIELD_OF_VIEW, 1, DEFAULT_CAMERA.NEAR, DEFAULT_CAMERA.FAR);
     this.camera.up.set(0, 0, 1);
+    this.camera.layers.enable(OVERLAY_LAYER);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.zoomToCursor = true;
@@ -173,6 +243,7 @@ export class SceneView {
     );
     this.ground.receiveShadow = true;
     this.scene.add(this.ground, this.content);
+    this.#insetChildren = new Set([this.ground, this.content]);
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(container);
     this.#resize();
@@ -193,6 +264,7 @@ export class SceneView {
         this.#needsRender = false;
         if (this.#composer) this.#composer.render();
         else this.renderer.render(this.scene, this.camera);
+        this.#renderInset();
         for (const listener of this.#renderListeners) listener();
       }
       this.#animationFrame = requestAnimationFrame(loop);
@@ -221,6 +293,75 @@ export class SceneView {
    */
   requestRender() {
     this.#needsRender = true;
+  }
+
+  /**
+   * @param {THREE.PerspectiveCamera|null} camera A second camera to draw in a corner of
+   *   the view, such as the robot's, or null for none.
+   */
+  setInset(camera) {
+    this.#insetCamera = camera;
+    this.requestRender();
+  }
+
+  /**
+   * @param {THREE.Object3D} child A child of the scene the inset shows too, such as
+   *   the group of its lights.
+   */
+  showInInset(child) {
+    this.#insetChildren.add(child);
+  }
+
+  /**
+   * @returns {{x: number, y: number, width: number, height: number}|null} Where the
+   *   inset is drawn, in CSS pixels from the bottom left, or null without an inset.
+   */
+  insetArea() {
+    if (!this.#insetCamera) return null;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    return insetPlacement(size.x, size.y, this.#insetCamera.aspect);
+  }
+
+  /**
+   * @param {number} clientX A point's distance from the page's left, in CSS pixels.
+   * @param {number} clientY Its distance from the page's top.
+   * @returns {boolean} Whether the inset is drawn at that point.
+   */
+  insetContains(clientX, clientY) {
+    const area = this.insetArea();
+    return area !== null && insetHolds(area, this.renderer.domElement.getBoundingClientRect(), clientX, clientY);
+  }
+
+  /**
+   * Draw the inset camera's view, framed, over the frame drawn last.
+   */
+  #renderInset() {
+    const area = this.insetArea();
+    if (!area) return;
+    const renderer = this.renderer;
+    const clearColor = renderer.getClearColor(new THREE.Color());
+    const clearAlpha = renderer.getClearAlpha();
+    const updatesShadows = renderer.shadowMap.autoUpdate;
+    const { x, y, width, height } = area;
+    const border = INSET.BORDER;
+    renderer.setScissorTest(true);
+    renderer.setScissor(x - border, y - border, width + 2 * border, height + 2 * border);
+    renderer.setClearColor(INSET_COLORS.BORDER, 1);
+    renderer.clear();
+    renderer.setScissor(x, y, width, height);
+    renderer.setViewport(x, y, width, height);
+    renderer.setClearColor(INSET_COLORS.BACKGROUND, 1);
+    const hidden = hiddenFromInset(this.scene.children, this.#insetChildren);
+    for (const child of hidden) child.visible = false;
+    // the shadows were cast for the frame just drawn and stay the same
+    renderer.shadowMap.autoUpdate = false;
+    renderer.render(this.scene, this.#insetCamera);
+    renderer.shadowMap.autoUpdate = updatesShadows;
+    for (const child of hidden) child.visible = true;
+    const size = renderer.getSize(new THREE.Vector2());
+    renderer.setViewport(0, 0, size.x, size.y);
+    renderer.setScissorTest(false);
+    renderer.setClearColor(clearColor, clearAlpha);
   }
 
   /**

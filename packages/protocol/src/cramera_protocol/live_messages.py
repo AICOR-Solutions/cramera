@@ -154,6 +154,11 @@ class LiveStateKey(StrEnum):
     The version of the collision checks.
     """
 
+    CAMERA_POSES = "cameraPoses"
+    """
+    The poses of the robot's cameras.
+    """
+
 
 @dataclass(kw_only=True)
 class LiveState(JsonDocument):
@@ -209,6 +214,14 @@ class LiveState(JsonDocument):
     )
     """
     The version of the collision checks; a reader fetches them when it changes.
+    """
+
+    camera_poses: Dict[str, Pose] = document_field(
+        LiveStateKey.CAMERA_POSES, default_factory=dict
+    )
+    """
+    The pose in the world of the optical frame of every camera of the selected robot, by
+    the camera's name, as :class:`~cramera_protocol.bundle.scene.RobotCamera` names it.
     """
 
 

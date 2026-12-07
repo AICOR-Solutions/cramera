@@ -241,7 +241,8 @@ class WorldModels:
         :param robot: A robot of the world.
         :return: The robot with its arms and end effectors.
         """
-        parts = RobotParts(self.world, robot).descriptions()
+        robot_parts = RobotParts(self.world, robot)
+        parts = robot_parts.descriptions()
         return RobotDescription(
             name=RobotRoster(self.world).model_name(robot),
             prefix="",
@@ -250,6 +251,7 @@ class WorldModels:
             part_annotations=parts,
             identifier=RobotRoster.identifier(robot),
             label=RobotRoster.label(robot),
+            cameras=robot_parts.camera_descriptions(),
         )
 
 

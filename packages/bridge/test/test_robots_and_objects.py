@@ -7,6 +7,9 @@ from __future__ import annotations
 import pytest
 
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
+from cramera_bridge.geometry import NumericPose
+from cramera_bridge.live.world_model import WorldModelView
+from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_bridge.world_objects import WorldObjects
 from cramera_protocol.bundle.scene import PartRole, PartSide
@@ -56,6 +59,53 @@ def test_an_arm_is_found_by_name(robot_world):
     assert parts.arm_named(str(left.name)) is left
     with pytest.raises(UnknownArm):
         parts.arm_named("tail")
+
+
+# %% cameras
+
+
+def test_a_robot_s_camera_names_the_lens_of_its_annotation(robot_world):
+    [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    camera = robot_world.robot.get_default_camera()
+    assert lens.name == str(camera.name)
+    assert lens.default
+    assert lens.horizontal_field_of_view == pytest.approx(
+        float(camera.field_of_view.horizontal_angle)
+    )
+    assert lens.vertical_field_of_view == pytest.approx(
+        float(camera.field_of_view.vertical_angle)
+    )
+
+
+def test_a_camera_that_names_no_usable_range_shows_what_the_world_model_camera_traces(
+    robot_world,
+):
+    [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    assert (lens.near, lens.far) == (0.2, 10.0)
+
+
+def test_a_camera_stands_where_its_optical_frame_is_in_the_world(robot_world):
+    parts = RobotParts(robot_world.world, robot_world.robot)
+    camera = robot_world.robot.get_default_camera()
+    expected = NumericPose.of_entity(robot_world.world, camera.root).published()
+    assert parts.camera_poses() == {str(camera.name): expected}
+
+
+def test_the_state_places_the_selected_robot_s_cameras(robot_world):
+    state = WorldStatePublisher().refresh(
+        WorldModelView.of_world(robot_world.world), robot_world.robot, markers_version=0
+    )
+    assert (
+        state.camera_poses
+        == RobotParts(robot_world.world, robot_world.robot).camera_poses()
+    )
+
+
+def test_a_state_without_a_selected_robot_places_no_camera(robot_world):
+    state = WorldStatePublisher().refresh(
+        WorldModelView.of_world(robot_world.world), None, markers_version=0
+    )
+    assert state.camera_poses == {}
 
 
 # %% objects

@@ -12,9 +12,12 @@ from typing_extensions import TYPE_CHECKING, Dict, List, Optional
 
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose, POSE_PRECISION
-from cramera_protocol.bundle.scene import PartRole, PartSide, RobotPart
+from cramera_bridge.live.perception_images import WorldModelCamera
+from cramera_protocol.bundle.scene import PartRole, PartSide, RobotCamera, RobotPart
+from cramera_protocol.geometry import Pose
 from cramera_protocol.live_messages import RobotInstance
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
+from semantic_digital_twin.robots.robot_parts import RobotCamera as CramRobotCamera
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 
 if TYPE_CHECKING:
@@ -104,6 +107,47 @@ class RobotParts:
                 )
             )
         return parts
+
+    def cameras(self) -> List[CramRobotCamera]:
+        """
+        :return: The cameras the robot's annotation names as its parts.
+        """
+        return [
+            sensor
+            for sensor in self.robot.all_sensors
+            if isinstance(sensor, CramRobotCamera)
+        ]
+
+    def camera_descriptions(self) -> List[RobotCamera]:
+        """
+        :return: Every camera with the lens it sees through, clipped to the distances
+            the world model camera traces.
+        """
+        return [
+            RobotCamera(
+                name=str(camera.name),
+                horizontal_field_of_view=round(
+                    float(camera.field_of_view.horizontal_angle), POSE_PRECISION
+                ),
+                vertical_field_of_view=round(
+                    float(camera.field_of_view.vertical_angle), POSE_PRECISION
+                ),
+                near=WorldModelCamera.nearest_surface(camera),
+                far=WorldModelCamera.farthest_surface(camera),
+                default=camera.default_camera,
+            )
+            for camera in self.cameras()
+        ]
+
+    def camera_poses(self) -> Dict[str, Pose]:
+        """
+        :return: The pose in the world of every camera's optical frame, by the camera's
+            name.
+        """
+        return {
+            str(camera.name): NumericPose.of_entity(self.world, camera.root).published()
+            for camera in self.cameras()
+        }
 
     @staticmethod
     def link_names(part: SemanticAnnotation) -> List[str]:
