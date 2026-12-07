@@ -141,8 +141,6 @@ export class ScenePicking {
     const pressed = this.#pressed;
     this.#pressed = null;
     if (!pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > CLICK_TOLERANCE) return;
-    // the inset shows another camera's view: what lies behind it is not what was clicked
-    if (this.#view.insetContains(event.clientX, event.clientY)) return;
     this.select(this.#hit(event)?.object ?? null);
   }
 
@@ -152,7 +150,6 @@ export class ScenePicking {
    * @param {MouseEvent} event The double click.
    */
   #focusOn(event) {
-    if (this.#view.insetContains(event.clientX, event.clientY)) return;
     const hit = this.#hit(event);
     if (!hit) return;
     this.select(hit.object);
