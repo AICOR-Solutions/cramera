@@ -4,8 +4,18 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { FrameAxes } from '../../src/cramera/web/scene/frame-axes.js';
-import { RobotCameraView, chooseLens, lensAspect } from '../../src/cramera/web/scene/robot-camera.js';
-import { INSET, INSET_HELD_EVENTS, InsetEventGuard, OVERLAY_LAYER, hiddenFromInset, insetHolds, insetPlacement } from '../../src/cramera/web/scene/scene-view.js';
+import {
+  INSET,
+  INSET_HELD_EVENTS,
+  InsetEventGuard,
+  RobotCameraView,
+  chooseLens,
+  hiddenFromInset,
+  insetHolds,
+  insetPlacement,
+  lensAspect,
+} from '../../src/cramera/web/scene/robot-camera.js';
+import { OVERLAY_LAYER } from '../../src/cramera/web/scene/scene-view.js';
 import { RobotCameraKey } from '../../src/cramera/web/protocol.js';
 
 /**
@@ -25,14 +35,23 @@ function lens(fields = {}) {
 }
 
 /**
- * @returns {{inset: THREE.Camera|null, setInset: function(THREE.Camera|null): void}} A
- *   3D view that remembers its inset.
+ * @returns {Object} A 3D view with a ground, content and a canvas, that notes how often
+ *   it is asked to render and which listeners draw after its frames.
  */
 function fakeView() {
   return {
-    inset: null,
-    setInset(camera) {
-      this.inset = camera;
+    ground: new THREE.Object3D(),
+    content: new THREE.Group(),
+    renderer: { domElement: new EventTarget() },
+    scene: new THREE.Scene(),
+    renderListeners: new Set(),
+    renderRequests: 0,
+    requestRender() {
+      this.renderRequests += 1;
+    },
+    onRender(listener) {
+      this.renderListeners.add(listener);
+      return () => this.renderListeners.delete(listener);
     },
   };
 }
@@ -92,11 +111,21 @@ test('the view is drawn only once it is shown and placed', () => {
   const view = new RobotCameraView(sceneView);
   view.setLenses([lens()]);
   view.setShown(true);
-  assert.equal(sceneView.inset, null);
+  assert.equal(view.drawn, false);
+  const requests = sceneView.renderRequests;
   view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
-  assert.equal(sceneView.inset, view.camera);
+  assert.equal(view.drawn, true);
+  assert.ok(sceneView.renderRequests > requests);
   view.setShown(false);
-  assert.equal(sceneView.inset, null);
+  assert.equal(view.drawn, false);
+});
+
+test('the view draws after each frame of the 3D view until it is disposed', () => {
+  const sceneView = fakeView();
+  const view = new RobotCameraView(sceneView);
+  assert.equal(sceneView.renderListeners.size, 1);
+  view.dispose();
+  assert.equal(sceneView.renderListeners.size, 0);
 });
 
 test('a state without the lens pose leaves the camera where it was', () => {
@@ -114,10 +143,10 @@ test('a new scene is not drawn until its robot camera is placed', () => {
   view.setLenses([lens()]);
   view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
   view.setLenses([lens()]);
-  assert.equal(sceneView.inset, null);
+  assert.equal(view.drawn, false);
   view.setLenses([]);
   view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
-  assert.equal(sceneView.inset, null);
+  assert.equal(view.drawn, false);
 });
 
 // %% what the robot sees
