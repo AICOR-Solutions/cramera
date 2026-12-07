@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from http import HTTPStatus
 
+import pytest
+
 from cramera.http.messages import HttpMethod
 from cramera_bridge.documents import DocumentFile
 from cramera_bridge.geometry import NumericPose, PublishedColor
@@ -59,6 +61,32 @@ def test_the_live_bundle_is_written_once_per_model(publisher, kitchen, locations
     description = DocumentFile(scene_file).read(SceneDescription)
     assert description.bundle_signature == publisher.info().bundle_signature
     assert description.world_bound is True
+
+
+def another_versions_scene(scene: dict) -> str:
+    """
+    :param scene: A written ``scene.json``.
+    :return: The same scene as another version of cramera writes it, with a key this
+        version does not know in a part that keeps no unknown keys.
+    """
+    objects = [{**entry, "keyOfAnotherVersion": 1} for entry in scene["objects"]]
+    return json.dumps({**scene, "objects": objects})
+
+
+@pytest.mark.parametrize("valid_json", [True, False], ids=["unknown key", "no JSON"])
+def test_a_live_bundle_that_cannot_be_read_is_written_again(
+    publisher, locations, valid_json
+):
+    scene_file = locations.local_scenes / ReservedSceneName.LIVE / BundleFile.SCENE
+    publisher.live_scene()
+    scene = json.loads(scene_file.read_text(encoding="utf-8"))
+    assert scene["objects"]
+    scene_file.write_text(
+        another_versions_scene(scene) if valid_json else "{", encoding="utf-8"
+    )
+    assert publisher.live_scene().scene == ReservedSceneName.LIVE
+    description = DocumentFile(scene_file).read(SceneDescription)
+    assert description.bundle_signature == publisher.info().bundle_signature
 
 
 def test_the_live_bundle_describes_the_free_objects_where_they_are(
