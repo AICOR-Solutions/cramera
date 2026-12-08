@@ -16,6 +16,11 @@ import { applyPose } from './poses.js';
 const OPTICAL_TO_CAMERA = Object.freeze(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
 
 /**
+ * The world's up, which the inset's image keeps up.
+ */
+const WORLD_UP = Object.freeze(new THREE.Vector3(0, 0, 1));
+
+/**
  * Where the inset is drawn unless a person placed it: in the bottom right corner, above
  * the Pop out button, a share of the view's width and height but no wider than its
  * widest; how narrow a person can make it and how near its edge a corner is grabbed; in
@@ -103,6 +108,21 @@ export function chooseLens(lenses) {
  */
 export function lensAspect(lens) {
   return Math.tan(lens[RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW] / 2) / Math.tan(lens[RobotCameraKey.VERTICAL_FIELD_OF_VIEW] / 2);
+}
+
+/**
+ * @param {THREE.Quaternion} orientation A three.js camera's orientation in the world.
+ * @returns {number} The quarter turns, 0 to 3 and counterclockwise as the camera looks,
+ *   to roll the camera about its line of sight so that its image's top lies nearest
+ *   the world's up: none for a camera mounted upright, one or three for one mounted on
+ *   its side, such as the Stretch's, whose images come turned.
+ */
+export function uprightTurns(orientation) {
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(orientation).dot(WORLD_UP);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation).dot(WORLD_UP);
+  // how far up the image's top lies after each quarter turn
+  const tops = [up, -right, -up, right];
+  return tops.indexOf(Math.max(...tops));
 }
 
 // %% inset
@@ -317,6 +337,14 @@ export class RobotCameraView {
   #placed = false;
 
   /**
+   * The quarter turns the camera is rolled about its line of sight, so that the image
+   * stays upright however the lens is mounted: taken at its first pose and kept, so the
+   * image does not flip while the robot looks down.
+   * @type {number}
+   */
+  #turns = 0;
+
+  /**
    * The 3D view the robot's view is drawn in.
    * @type {import('./scene-view.js').SceneView}
    */
@@ -446,14 +474,31 @@ export class RobotCameraView {
   setLenses(lenses) {
     this.#lens = chooseLens(lenses);
     this.#placed = false;
-    if (this.#lens) {
-      this.camera.fov = THREE.MathUtils.radToDeg(this.#lens[RobotCameraKey.VERTICAL_FIELD_OF_VIEW]);
-      this.camera.aspect = lensAspect(this.#lens);
-      this.camera.near = this.#lens[RobotCameraKey.NEAR];
-      this.camera.far = this.#lens[RobotCameraKey.FAR];
-      this.camera.updateProjectionMatrix();
-    }
+    this.#turns = 0;
+    this.#fitLens();
     this.#view.requestRender();
+  }
+
+  /**
+   * @returns {number} The quarter turns the image is rolled to stay upright.
+   */
+  get turns() {
+    return this.#turns;
+  }
+
+  /**
+   * Give the camera the lens's angles and distances; turned a quarter, its image is as
+   * high as the lens's is wide.
+   */
+  #fitLens() {
+    if (!this.#lens) return;
+    const sideways = this.#turns % 2 === 1;
+    const high = sideways ? RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW : RobotCameraKey.VERTICAL_FIELD_OF_VIEW;
+    this.camera.fov = THREE.MathUtils.radToDeg(this.#lens[high]);
+    this.camera.aspect = sideways ? 1 / lensAspect(this.#lens) : lensAspect(this.#lens);
+    this.camera.near = this.#lens[RobotCameraKey.NEAR];
+    this.camera.far = this.#lens[RobotCameraKey.FAR];
+    this.camera.updateProjectionMatrix();
   }
 
   /**
@@ -465,6 +510,11 @@ export class RobotCameraView {
     if (!pose) return;
     applyPose(this.camera, pose);
     this.camera.quaternion.multiply(OPTICAL_TO_CAMERA);
+    if (!this.#placed) {
+      this.#turns = uprightTurns(this.camera.quaternion);
+      this.#fitLens();
+    }
+    this.camera.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (this.#turns * Math.PI) / 2));
     this.camera.updateMatrixWorld();
     this.#placed = true;
     this.#view.requestRender();
