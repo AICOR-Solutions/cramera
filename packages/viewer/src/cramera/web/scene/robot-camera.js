@@ -86,11 +86,6 @@ export const InsetSide = Object.freeze({ LEFT: 'left', RIGHT: 'right', TOP: 'top
  */
 const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
 
-/**
- * The events on the view that turn, zoom or pick, which the inset keeps for itself.
- */
-export const INSET_HELD_EVENTS = Object.freeze(['pointerdown', 'wheel', 'dblclick']);
-
 // %% lenses
 
 /**
@@ -243,70 +238,12 @@ export function resizeInset(area, grip, x, y, aspect) {
 }
 
 /**
- * @param {{x: number, y: number, width: number, height: number}} area Where the inset
- *   is drawn, from the view's bottom left.
- * @param {{left: number, bottom: number}} canvas Where the view's canvas is on the page.
- * @param {number} clientX A point's distance from the page's left, in CSS pixels.
- * @param {number} clientY Its distance from the page's top.
- * @returns {boolean} Whether the inset is drawn at that point.
- */
-export function insetHolds(area, canvas, clientX, clientY) {
-  const x = clientX - canvas.left;
-  const y = canvas.bottom - clientY;
-  return x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height;
-}
-
-/**
  * @param {Array<THREE.Object3D>} children The children of a scene.
  * @param {Set<THREE.Object3D>} shown The children the inset shows.
  * @returns {Array<THREE.Object3D>} The visible children the inset hides while it is drawn.
  */
 export function hiddenFromInset(children, shown) {
   return children.filter((child) => child.visible && !shown.has(child));
-}
-
-/**
- * Keeps the presses, wheel turns and double clicks on the inset from the view's controls
- * and picking, and hands them to the inset, which they move and scale: the inset shows
- * another camera's view, so what lies behind it is not what was pointed at. Its
- * listeners capture, so at the canvas they run before the controls' and picking's,
- * which do not, even though they are added later.
- */
-export class InsetEventGuard {
-  /**
-   * The canvas whose events are held.
-   * @type {EventTarget}
-   */
-  #canvas;
-
-  /**
-   * Stops an event on the inset before any other listener of the canvas.
-   * @type {function(Event): void}
-   */
-  #hold;
-
-  /**
-   * @param {EventTarget} canvas The view's canvas.
-   * @param {function(number, number): boolean} contains Whether the inset is drawn at a
-   *   point of the page, given its distances from the page's left and top.
-   * @param {function(Event): void} handle Called with each event held.
-   */
-  constructor(canvas, contains, handle = () => {}) {
-    this.#canvas = canvas;
-    this.#hold = (event) => {
-      if (!contains(event.clientX, event.clientY)) return;
-      event.stopImmediatePropagation();
-      handle(event);
-    };
-    for (const type of INSET_HELD_EVENTS) canvas.addEventListener(type, this.#hold, { capture: true });
-  }
-
-  /**
-   * Let every event reach the view again.
-   */
-  dispose() {
-    for (const type of INSET_HELD_EVENTS) this.#canvas.removeEventListener(type, this.#hold, { capture: true });
-  }
 }
 
 // %% view
@@ -365,12 +302,6 @@ export class RobotCameraView {
   #stopDrawing;
 
   /**
-   * Keeps the events on the inset from the view's controls and picking.
-   * @type {InsetEventGuard}
-   */
-  #guard;
-
-  /**
    * Where a person placed the inset, or null for its corner.
    * @type {InsetChoice|null}
    */
@@ -401,10 +332,10 @@ export class RobotCameraView {
   #drop = null;
 
   /**
-   * The canvas's listeners for the pointer over it, to remove them again.
-   * @type {Array<[string, function(PointerEvent): void, Object]>}
+   * The canvas's listeners, to remove them again.
+   * @type {Array<[string, function(Event): void, Object]>}
    */
-  #pointerListeners;
+  #listeners;
 
   /**
    * @param {import('./scene-view.js').SceneView} view The 3D view to draw in.
@@ -419,16 +350,19 @@ export class RobotCameraView {
     this.#choice = this.#stored();
     this.#seen = new Set([view.ground, view.content, ...lights]);
     this.#stopDrawing = view.onRender(() => this.#draw());
-    const canvas = view.renderer.domElement;
-    this.#guard = new InsetEventGuard(canvas, (clientX, clientY) => this.#contains(clientX, clientY), (event) => this.#handle(event));
+    // capturing, the listeners run at the canvas before the controls' and picking's,
+    // which do not, even though they are added later
     const capture = { capture: true };
-    this.#pointerListeners = [
+    this.#listeners = [
+      ['pointerdown', (event) => this.#press(event), capture],
+      ['wheel', (event) => this.#hold(event), capture],
+      ['dblclick', (event) => this.#hold(event) && this.choose(null), capture],
       ['pointermove', (event) => (this.#drag ? this.#drag(event) : this.#hint(event)), capture],
       ['pointerup', (event) => this.#drop?.(event), capture],
       ['pointercancel', (event) => this.#drop?.(event), capture],
       ['pointerleave', () => this.#hint(null), {}],
     ];
-    for (const [type, listener, options] of this.#pointerListeners) canvas.addEventListener(type, listener, options);
+    for (const [type, listener, options] of this.#listeners) view.renderer.domElement.addEventListener(type, listener, options);
   }
 
   /**
@@ -533,9 +467,8 @@ export class RobotCameraView {
    */
   dispose() {
     this.#stopDrawing();
-    this.#guard.dispose();
     const canvas = this.#view.renderer.domElement;
-    for (const [type, listener, options] of this.#pointerListeners) canvas.removeEventListener(type, listener, options);
+    for (const [type, listener, options] of this.#listeners) canvas.removeEventListener(type, listener, options);
   }
 
   /**
@@ -566,25 +499,39 @@ export class RobotCameraView {
   }
 
   /**
-   * Move, scale or put back the inset, as an event held from the view asks; a wheel
-   * turn on it does nothing.
-   * @param {Event} event A press, wheel turn or double click on the inset.
+   * @param {{clientX: number, clientY: number}} event A pointer event.
+   * @returns {string|null} The `InsetGrip` a press there takes, or null off the inset.
    */
-  #handle(event) {
-    if (event.type === 'pointerdown' && event.button === 0) this.#grab(event);
-    else if (event.type === 'dblclick') this.choose(null);
+  #gripAt(event) {
+    const area = this.#area();
+    const point = area && this.#pointOf(event);
+    return point ? insetGrip(area, point.x, point.y) : null;
+  }
+
+  /**
+   * Keep a press, wheel turn or double click on the inset from the view's controls and
+   * picking: the inset shows another camera's view, so what lies behind it is not what
+   * was pointed at.
+   * @param {Event} event The event on the canvas.
+   * @returns {string|null} The `InsetGrip` it is on, or null off the inset, where it goes
+   *   on to the view.
+   */
+  #hold(event) {
+    const grip = this.#gripAt(event);
+    if (grip) event.stopImmediatePropagation();
+    return grip;
   }
 
   /**
    * Move the inset, or scale it by a corner, until the pointer goes up.
-   * @param {PointerEvent} event The press on the inset.
+   * @param {PointerEvent} event A press on the canvas.
    */
-  #grab(event) {
+  #press(event) {
+    const grip = this.#hold(event);
+    if (!grip || event.button !== 0) return;
+    event.preventDefault();
     const area = this.#area();
     const start = this.#pointOf(event);
-    const grip = insetGrip(area, start.x, start.y);
-    if (!grip) return;
-    event.preventDefault();
     this.#view.renderer.domElement.setPointerCapture?.(event.pointerId);
     const aspect = this.camera.aspect;
     this.#drag = (moving) => {
@@ -624,9 +571,7 @@ export class RobotCameraView {
    */
   #hint(event) {
     if (this.#drag) return;
-    const area = event && this.#area();
-    const point = area && this.#pointOf(event);
-    const grip = point ? insetGrip(area, point.x, point.y) : null;
+    const grip = event && this.#gripAt(event);
     if (!grip && !this.#hinting) return;
     const canvas = this.#view.renderer.domElement;
     canvas.style.cursor = grip ? GRIP_CURSORS[grip] : '';
@@ -642,16 +587,6 @@ export class RobotCameraView {
     if (!this.drawn) return null;
     const size = this.#size();
     return insetPlacement(size.x, size.y, this.camera.aspect, this.#choice);
-  }
-
-  /**
-   * @param {number} clientX A point's distance from the page's left, in CSS pixels.
-   * @param {number} clientY Its distance from the page's top.
-   * @returns {boolean} Whether the inset is drawn at that point.
-   */
-  #contains(clientX, clientY) {
-    const area = this.#area();
-    return area !== null && insetHolds(area, this.#view.renderer.domElement.getBoundingClientRect(), clientX, clientY);
   }
 
   /**
