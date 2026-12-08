@@ -116,7 +116,8 @@ class RobotAnnotation:
                 continue
             found.add(candidate)
             pending.extend(
-                attribute.field.type for attribute in introspector.discover(candidate)
+                attribute.field.type
+                for attribute in introspector.discover(owner_cls=candidate)
             )
         return found
 

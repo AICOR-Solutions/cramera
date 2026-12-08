@@ -316,7 +316,7 @@ class MeshReference:
             file is not installed.
         """
         try:
-            resolved = Path(PackageUriResolver().resolve(self.uri))
+            resolved = Path(PackageUriResolver().resolve(uri=self.uri))
         except ParsingError:
             return None
         return resolved if resolved.is_file() else None

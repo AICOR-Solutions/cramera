@@ -141,7 +141,7 @@ class PlanPerformance:
         :return: A new executor with a context of its own.
         """
         return self.executor_type(
-            context.take_statechart_context(),
+            context=context.take_statechart_context(),
             collision_avoidance=self.collision_avoidance,
             extensions=[*self.extensions, *extensions],
         )

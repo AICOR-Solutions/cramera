@@ -235,7 +235,7 @@ def test_a_query_asked_on_another_thread_is_answered_without_a_step():
         backend = stepped.resolving(EntityQueryLanguageBackend())
         thread = threading.Thread(
             target=lambda: found.extend(
-                backend.evaluate(an(entity(variable(Cup, CUPS))))
+                backend.evaluate(expression=an(entity(variable(Cup, CUPS))))
             )
         )
         thread.start()
