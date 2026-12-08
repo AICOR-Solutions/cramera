@@ -113,8 +113,8 @@ class PageStorageKey(StrEnum):
 
     ROBOT_CAMERA = "cramera.robot-camera"
     """
-    Where a person placed the robot camera's inset in the 3D view and how wide they
-    made it.
+    Where a person placed the robot camera's inset in the 3D view and how wide they made
+    it.
     """
 
     VIEW = "cramera.view"

@@ -6,9 +6,7 @@ import * as THREE from 'three';
 import { FrameAxes } from '../../src/cramera/web/scene/frame-axes.js';
 import {
   INSET,
-  INSET_HELD_EVENTS,
   INSET_HINT,
-  InsetEventGuard,
   InsetGrip,
   InsetSide,
   RobotCameraView,
@@ -17,7 +15,6 @@ import {
   hiddenFromInset,
   insetChoiceOf,
   insetGrip,
-  insetHolds,
   insetPlacement,
   lensAspect,
   resizeInset,
@@ -227,69 +224,10 @@ test('the inset narrows with a narrow view and stays low in a flat one', () => {
   assert.ok(Math.abs(flat.height - 300 * INSET.HEIGHT_SHARE) < 1e-9);
 });
 
-test('a point of the page is on the inset when it lies within its area', () => {
-  const area = { x: 100, y: 50, width: 200, height: 150 };
-  const canvas = { left: 10, bottom: 500 };
-  assert.ok(insetHolds(area, canvas, 10 + 150, 500 - 100));
-  assert.ok(!insetHolds(area, canvas, 10 + 50, 500 - 100));
-  assert.ok(!insetHolds(area, canvas, 10 + 150, 500 - 10));
-  assert.ok(!insetHolds(area, canvas, 10 + 150, 500 - 250));
-});
-
 test('the inset hides the visible children it does not show', () => {
   const [content, markers, hiddenAlready] = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
   hiddenAlready.visible = false;
   assert.deepEqual(hiddenFromInset([content, markers, hiddenAlready], new Set([content])), [markers]);
-});
-
-/**
- * @param {string} type The kind of event.
- * @param {number} clientX Its distance from the page's left.
- * @returns {Event} An event at that distance from the page's left.
- */
-function eventAt(type, clientX) {
-  return Object.assign(new Event(type), { clientX, clientY: 0 });
-}
-
-/**
- * @returns {{canvas: EventTarget, guard: InsetEventGuard, reached: Array<string>}} A canvas
- *   with an inset right of x 100, whose later listener, such as the view's controls,
- *   notes every event that reaches it.
- */
-function canvasBehindAGuard() {
-  const canvas = new EventTarget();
-  const guard = new InsetEventGuard(canvas, (clientX) => clientX > 100);
-  const reached = [];
-  for (const type of INSET_HELD_EVENTS) canvas.addEventListener(type, (event) => reached.push(event.type));
-  return { canvas, guard, reached };
-}
-
-test('a press, wheel turn or double click on the inset neither turns the view nor picks', () => {
-  const { canvas, reached } = canvasBehindAGuard();
-  for (const type of INSET_HELD_EVENTS) canvas.dispatchEvent(eventAt(type, 150));
-  assert.deepEqual(reached, []);
-});
-
-test('a press, wheel turn or double click beside the inset reaches the view', () => {
-  const { canvas, reached } = canvasBehindAGuard();
-  for (const type of INSET_HELD_EVENTS) canvas.dispatchEvent(eventAt(type, 50));
-  assert.deepEqual(reached, [...INSET_HELD_EVENTS]);
-});
-
-test('once the view is disposed, the inset holds back no event', () => {
-  const { canvas, guard, reached } = canvasBehindAGuard();
-  guard.dispose();
-  canvas.dispatchEvent(eventAt('pointerdown', 150));
-  assert.deepEqual(reached, ['pointerdown']);
-});
-
-test('a held event is handed to the inset', () => {
-  const canvas = new EventTarget();
-  const handled = [];
-  new InsetEventGuard(canvas, (clientX) => clientX > 100, (event) => handled.push(event.type));
-  canvas.dispatchEvent(eventAt('wheel', 150));
-  canvas.dispatchEvent(eventAt('wheel', 50));
-  assert.deepEqual(handled, ['wheel']);
 });
 
 // %% placing the inset
@@ -458,6 +396,52 @@ test('dragging a corner scales the inset, a double click puts it back', () => {
   canvas.dispatchEvent(pointerAt('dblclick', grown.x + 50, grown.y + 50));
   assert.equal(view.choice, null);
   assert.equal(storage.getItem(PageStorageKey.ROBOT_CAMERA), null);
+});
+
+/**
+ * The events on the view that turn, zoom or pick.
+ */
+const VIEW_EVENTS = ['pointerdown', 'wheel', 'dblclick'];
+
+/**
+ * @param {Object} sceneView A 3D view.
+ * @returns {Array<string>} The events that reach a later listener of its canvas, such as
+ *   the view's controls, as they come.
+ */
+function reachingTheView(sceneView) {
+  const reached = [];
+  for (const type of VIEW_EVENTS) sceneView.renderer.domElement.addEventListener(type, (event) => reached.push(event.type));
+  return reached;
+}
+
+test('a press, wheel turn or double click on the inset neither turns the view nor picks', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const reached = reachingTheView(sceneView);
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  for (const type of VIEW_EVENTS) sceneView.renderer.domElement.dispatchEvent(pointerAt(type, area.x + 50, area.y + 50));
+  assert.deepEqual(reached, []);
+});
+
+test('a press, wheel turn or double click beside the inset reaches the view', () => {
+  const sceneView = sizedView();
+  drawnView(sceneView);
+  const reached = reachingTheView(sceneView);
+  for (const type of VIEW_EVENTS) sceneView.renderer.domElement.dispatchEvent(pointerAt(type, 10, 10));
+  assert.deepEqual(reached, VIEW_EVENTS);
+});
+
+test('a hidden or disposed inset holds back no event', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const reached = reachingTheView(sceneView);
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  view.setShown(false);
+  sceneView.renderer.domElement.dispatchEvent(pointerAt('pointerdown', area.x + 50, area.y + 50));
+  view.setShown(true);
+  view.dispose();
+  sceneView.renderer.domElement.dispatchEvent(pointerAt('pointerdown', area.x + 50, area.y + 50));
+  assert.deepEqual(reached, ['pointerdown', 'pointerdown']);
 });
 
 test('a wheel turn on the inset leaves it as it is', () => {
