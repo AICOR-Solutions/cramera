@@ -1,7 +1,8 @@
 /**
- * The view through the robot's camera: the lens the robot's description names, placed
- * at the pose every live state gives the camera's optical frame, and drawn as an inset
- * in a corner of the 3D view after each of its frames.
+ * The view through the robot's cameras: each lens the robot's description names that a
+ * person chose, the default one unless they chose otherwise, placed at the pose every
+ * live state gives the camera's optical frame, and drawn as an inset in a corner of the
+ * 3D view after each of its frames.
  */
 
 import * as THREE from 'three';
@@ -86,6 +87,13 @@ export const InsetSide = Object.freeze({ LEFT: 'left', RIGHT: 'right', TOP: 'top
  */
 const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
 
+/**
+ * The robot camera view that last set each canvas's pointer and tooltip, so that the
+ * insets of several cameras on one canvas do not clear each other's.
+ * @type {WeakMap<EventTarget, RobotCameraView>}
+ */
+const HINTING = new WeakMap();
+
 // %% lenses
 
 /**
@@ -95,6 +103,24 @@ const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
  */
 export function chooseLens(lenses) {
   return lenses.find((lens) => lens[RobotCameraKey.DEFAULT]) ?? lenses[0] ?? null;
+}
+
+/**
+ * @param {Array<Object>} lenses The robot's cameras.
+ * @returns {Array<Object>} The same cameras, the one it looks through unless asked
+ *   otherwise first.
+ */
+export function defaultFirst(lenses) {
+  const chosen = chooseLens(lenses);
+  return chosen ? [chosen, ...lenses.filter((lens) => lens !== chosen)] : [];
+}
+
+/**
+ * @param {string} name A camera's name.
+ * @returns {string} The key the browser keeps where a person placed its inset under.
+ */
+export function insetStorageKey(name) {
+  return `${PageStorageKey.ROBOT_CAMERA}.${name}`;
 }
 
 /**
@@ -142,10 +168,7 @@ function clamp(value, least, most) {
  *   the view, else in the bottom right corner.
  */
 export function insetPlacement(width, height, aspect, chosen = null) {
-  if (!chosen) {
-    const insetWidth = Math.min(width * INSET.WIDTH_SHARE, height * INSET.HEIGHT_SHARE * aspect, INSET.WIDEST);
-    return { x: width - insetWidth - INSET.MARGIN, y: INSET.BOTTOM, width: insetWidth, height: insetWidth / aspect };
-  }
+  if (!chosen) return insetRow(width, height, [aspect])[0];
   const border = INSET.BORDER;
   const widest = Math.min(width, height * aspect) - 2 * border;
   const insetWidth = clamp(chosen.width, INSET.NARROWEST, widest);
@@ -158,6 +181,29 @@ export function insetPlacement(width, height, aspect, chosen = null) {
     width: insetWidth,
     height: insetHeight,
   };
+}
+
+/**
+ * @param {number} width The view's width, in CSS pixels.
+ * @param {number} height The view's height, in CSS pixels.
+ * @param {Array<number>} aspects How much wider than high each inset's camera sees.
+ * @returns {Array<{x: number, y: number, width: number, height: number}>} Where insets
+ *   no person placed are drawn, in CSS pixels from the view's bottom left: side by side
+ *   from the bottom right corner leftwards, each as wide as one alone, narrowed alike
+ *   where the row would not fit the view.
+ */
+export function insetRow(width, height, aspects) {
+  const widths = aspects.map((aspect) => Math.min(width * INSET.WIDTH_SHARE, height * INSET.HEIGHT_SHARE * aspect, INSET.WIDEST));
+  const room = width - INSET.MARGIN * (aspects.length + 1);
+  const scale = Math.min(1, room / widths.reduce((sum, each) => sum + each, 0));
+  let right = width - INSET.MARGIN;
+  return widths.map((each, index) => {
+    const insetWidth = each * scale;
+    right -= insetWidth;
+    const area = { x: right, y: INSET.BOTTOM, width: insetWidth, height: insetWidth / aspects[index] };
+    right -= INSET.MARGIN;
+    return area;
+  });
 }
 
 /**
@@ -314,10 +360,17 @@ export class RobotCameraView {
   #storage;
 
   /**
-   * Whether the inset set the canvas's pointer and tooltip, which it clears again.
-   * @type {boolean}
+   * The key the browser keeps the placement under.
+   * @type {string}
    */
-  #hinting = false;
+  #storageKey;
+
+  /**
+   * Where the inset is drawn while no person placed it, among the insets of the robot's
+   * other cameras, or null for where it stands alone.
+   * @type {function(RobotCameraView): ({x: number, y: number, width: number, height: number}|null)|null}
+   */
+  #row;
 
   /**
    * Follows the pointer while a person moves or scales the inset, else null.
@@ -343,10 +396,16 @@ export class RobotCameraView {
    *   it, which the robot's camera sees too.
    * @param {Storage|null} storage The browser's local storage, which keeps where a
    *   person placed the inset, or null.
+   * @param {Object} [options]
+   * @param {string} [options.storageKey] The key the placement is kept under.
+   * @param {function(RobotCameraView): Object|null} [options.row] Where the inset is
+   *   drawn while no person placed it, among the insets of the robot's other cameras.
    */
-  constructor(view, lights = [], storage = null) {
+  constructor(view, lights = [], storage = null, { storageKey = PageStorageKey.ROBOT_CAMERA, row = null } = {}) {
     this.#view = view;
     this.#storage = storage;
+    this.#storageKey = storageKey;
+    this.#row = row;
     this.#choice = this.#stored();
     this.#seen = new Set([view.ground, view.content, ...lights]);
     this.#stopDrawing = view.onRender(() => this.#draw());
@@ -379,8 +438,8 @@ export class RobotCameraView {
   choose(choice) {
     this.#choice = choice;
     try {
-      if (choice) this.#storage?.setItem(PageStorageKey.ROBOT_CAMERA, JSON.stringify(choice));
-      else this.#storage?.removeItem(PageStorageKey.ROBOT_CAMERA);
+      if (choice) this.#storage?.setItem(this.#storageKey, JSON.stringify(choice));
+      else this.#storage?.removeItem(this.#storageKey);
     } catch {
       // Storage refused (private window, blocked site data): the placement lasts this page.
     }
@@ -406,7 +465,15 @@ export class RobotCameraView {
    * @param {Array<Object>} lenses The robot's cameras.
    */
   setLenses(lenses) {
-    this.#lens = chooseLens(lenses);
+    this.setLens(chooseLens(lenses));
+  }
+
+  /**
+   * Look through one of the robot's cameras, until it is placed at a pose.
+   * @param {Object|null} lens The camera, or null for none.
+   */
+  setLens(lens) {
+    this.#lens = lens;
     this.#placed = false;
     this.#turns = 0;
     this.#fitLens();
@@ -469,6 +536,7 @@ export class RobotCameraView {
     this.#stopDrawing();
     const canvas = this.#view.renderer.domElement;
     for (const [type, listener, options] of this.#listeners) canvas.removeEventListener(type, listener, options);
+    if (HINTING.get(canvas) === this) this.#hint(null);
   }
 
   /**
@@ -476,7 +544,7 @@ export class RobotCameraView {
    */
   #stored() {
     try {
-      return insetChoiceOf(JSON.parse(this.#storage?.getItem(PageStorageKey.ROBOT_CAMERA) ?? 'null'));
+      return insetChoiceOf(JSON.parse(this.#storage?.getItem(this.#storageKey) ?? 'null'));
     } catch {
       return null;
     }
@@ -570,13 +638,15 @@ export class RobotCameraView {
    *   left it.
    */
   #hint(event) {
-    if (this.#drag) return;
-    const grip = event && this.#gripAt(event);
-    if (!grip && !this.#hinting) return;
     const canvas = this.#view.renderer.domElement;
+    const hinting = HINTING.get(canvas);
+    if (this.#drag || hinting?.#drag) return;
+    const grip = event && this.#gripAt(event);
+    if (!grip && hinting !== this) return;
     canvas.style.cursor = grip ? GRIP_CURSORS[grip] : '';
     canvas.title = grip ? INSET_HINT : '';
-    this.#hinting = Boolean(grip);
+    if (grip) HINTING.set(canvas, this);
+    else HINTING.delete(canvas);
   }
 
   /**
@@ -585,6 +655,7 @@ export class RobotCameraView {
    */
   #area() {
     if (!this.drawn) return null;
+    if (!this.#choice && this.#row) return this.#row(this);
     const size = this.#size();
     return insetPlacement(size.x, size.y, this.camera.aspect, this.#choice);
   }
@@ -619,5 +690,181 @@ export class RobotCameraView {
     renderer.setViewport(0, 0, size.x, size.y);
     renderer.setScissorTest(false);
     renderer.setClearColor(clearColor, clearAlpha);
+  }
+}
+
+// %% cameras
+
+export class RobotCameras {
+  /**
+   * The 3D view the insets are drawn in.
+   * @type {import('./scene-view.js').SceneView}
+   */
+  #view;
+
+  /**
+   * The children of the view's scene that light it.
+   * @type {Array<THREE.Object3D>}
+   */
+  #lights;
+
+  /**
+   * The browser's local storage, or null.
+   * @type {Storage|null}
+   */
+  #storage;
+
+  /**
+   * The robot's cameras, the one it looks through unless asked otherwise first.
+   * @type {Array<Object>}
+   */
+  #lenses = [];
+
+  /**
+   * The names of the cameras a person chose to look through.
+   * @type {Set<string>}
+   */
+  #chosen = new Set();
+
+  /**
+   * The view through each chosen camera, by the camera's name.
+   * @type {Map<string, RobotCameraView>}
+   */
+  #insets = new Map();
+
+  /**
+   * Whether the insets are shown.
+   * @type {boolean}
+   */
+  #shown = false;
+
+  /**
+   * The poses the cameras were placed at last, where a camera chosen later starts.
+   * @type {Object<string, Array<number>>}
+   */
+  #poses = {};
+
+  /**
+   * @param {import('./scene-view.js').SceneView} view The 3D view to draw in.
+   * @param {Array<THREE.Object3D>} lights The children of the view's scene that light
+   *   it, which the robot's cameras see too.
+   * @param {Storage|null} storage The browser's local storage, which keeps where a
+   *   person placed each inset, or null.
+   */
+  constructor(view, lights = [], storage = null) {
+    this.#view = view;
+    this.#lights = lights;
+    this.#storage = storage;
+  }
+
+  /**
+   * @returns {boolean} Whether the insets are shown when they can be.
+   */
+  get shown() {
+    return this.#shown;
+  }
+
+  /**
+   * @returns {Array<Object>} The robot's cameras, the default one first.
+   */
+  get lenses() {
+    return this.#lenses;
+  }
+
+  /**
+   * @param {string} name A camera's name.
+   * @returns {RobotCameraView|null} The view through it while it is chosen, else null.
+   */
+  viewOf(name) {
+    return this.#insets.get(name) ?? null;
+  }
+
+  /**
+   * @param {boolean} shown Whether to draw the chosen cameras' insets.
+   */
+  setShown(shown) {
+    this.#shown = shown;
+    for (const inset of this.#insets.values()) inset.setShown(shown);
+  }
+
+  /**
+   * Look through a scene's robot's cameras: those chosen before that it has too, else
+   * its default one.
+   * @param {Array<Object>} lenses The robot's cameras.
+   */
+  setLenses(lenses) {
+    this.#lenses = defaultFirst(lenses);
+    this.#poses = {};
+    const names = this.#lenses.map((lens) => lens[RobotCameraKey.NAME]);
+    const kept = names.filter((name) => this.#chosen.has(name));
+    this.#chosen = new Set(kept.length ? kept : names.slice(0, 1));
+    for (const inset of this.#insets.values()) inset.dispose();
+    this.#insets.clear();
+    for (const name of this.#chosen) this.#open(name);
+  }
+
+  /**
+   * @param {string} name A camera's name.
+   * @returns {boolean} Whether a person chose to look through it.
+   */
+  isChosen(name) {
+    return this.#chosen.has(name);
+  }
+
+  /**
+   * Look through one of the robot's cameras too, or no longer.
+   * @param {string} name The camera's name.
+   * @param {boolean} chosen Whether to look through it.
+   */
+  choose(name, chosen) {
+    if (chosen === this.#chosen.has(name)) return;
+    if (chosen) {
+      this.#chosen.add(name);
+      this.#open(name);
+    } else {
+      this.#chosen.delete(name);
+      this.#insets.get(name)?.dispose();
+      this.#insets.delete(name);
+    }
+    this.#view.requestRender();
+  }
+
+  /**
+   * @param {Object<string, Array<number>>} poses The world pose of each camera's
+   *   optical frame by the camera's name.
+   */
+  place(poses) {
+    this.#poses = poses;
+    for (const inset of this.#insets.values()) inset.place(poses);
+  }
+
+  /**
+   * Draw the inset of a chosen camera, at the pose it was placed at last.
+   * @param {string} name The camera's name.
+   */
+  #open(name) {
+    const lens = this.#lenses.find((each) => each[RobotCameraKey.NAME] === name);
+    if (!lens) return;
+    const inset = new RobotCameraView(this.#view, this.#lights, this.#storage, {
+      storageKey: insetStorageKey(name),
+      row: (view) => this.#rowArea(view),
+    });
+    inset.setLens(lens);
+    inset.place(this.#poses);
+    inset.setShown(this.#shown);
+    this.#insets.set(name, inset);
+  }
+
+  /**
+   * @param {RobotCameraView} inset A chosen camera's view that no person placed.
+   * @returns {{x: number, y: number, width: number, height: number}} Where it is drawn:
+   *   in the row of the drawn insets no person placed, in the order of the cameras.
+   */
+  #rowArea(inset) {
+    const row = this.#lenses
+      .map((lens) => this.#insets.get(lens[RobotCameraKey.NAME]))
+      .filter((each) => each && each.drawn && !each.choice);
+    const size = this.#view.renderer.getSize(new THREE.Vector2());
+    return insetRow(size.x, size.y, row.map((each) => each.camera.aspect))[row.indexOf(inset)];
   }
 }

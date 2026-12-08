@@ -83,6 +83,29 @@ test('layer switches show and change their state', () => {
   assert.equal(input.checked, false);
 });
 
+test('a switch offers its choices below it while it is on', () => {
+  let shown = false;
+  const chosen = new Set(['main']);
+  const choiceOf = (name) => new ViewSwitch(name, () => chosen.has(name), (on) => (on ? chosen.add(name) : chosen.delete(name)));
+  const cameras = new ViewSwitch('Robot camera', () => shown, (on) => { shown = on; });
+  const panel = new LayersPanel(new FakeDocument().createElement('div'), [cameras], () => {});
+  const [, row, choices] = panel.element.children;
+  panel.showChoices(cameras, [choiceOf('main'), choiceOf('hand')]);
+  assert.deepEqual(choices.children.map((label) => label.children[1].textContent), ['main', 'hand']);
+  assert.equal(choices.hidden, true);
+  row.children[0].checked = true;
+  row.children[0].dispatch('change');
+  assert.equal(choices.hidden, false);
+  const [main, hand] = choices.children.map((label) => label.children[0]);
+  assert.equal(main.checked, true);
+  assert.equal(hand.checked, false);
+  hand.checked = true;
+  hand.dispatch('change');
+  assert.deepEqual([...chosen], ['main', 'hand']);
+  panel.showChoices(cameras, [choiceOf('main')]);
+  assert.deepEqual(choices.children, []);
+});
+
 test('the layers fold down to their title and open again', () => {
   const panel = new LayersPanel(new FakeDocument().createElement('div'), [], () => {});
   const fold = panel.element.children[0].children[1];
