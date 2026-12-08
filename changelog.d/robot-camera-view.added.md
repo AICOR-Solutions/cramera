@@ -12,4 +12,4 @@
   as its images are wide. Dragging the inset moves it, dragging a corner scales it, a
   double click puts it back in its corner; the browser remembers where it was put
   (`PageStorageKey.ROBOT_CAMERA`), keeping it to its nearest corner when the view
-  changes size.
+  changes size (#164).
