@@ -269,7 +269,7 @@ class RobotTaskDemo(ABC):
         :return: The context naming the robot of the task.
         """
         robot = world.get_semantic_annotations_by_type(
-            self.robot.semantic_annotation_type
+            semantic_annotation_type=self.robot.semantic_annotation_type
         )[0]
         return TaskContext(world=world, robot=robot)
 

@@ -54,8 +54,10 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 )
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
-from krrood_spatial_math.spatial_types import Point3, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types import Point3Dimensional, Pose3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import FixedConnection
 
@@ -179,20 +181,20 @@ class ScenePlacement:
     """
 
     @property
-    def transform(self) -> HomogeneousTransformationMatrix:
+    def transform(self) -> HomogeneousTransformationMatrix3Dimensional:
         """
         :return: The placement as a transform.
         """
-        return HomogeneousTransformationMatrix.from_xyz_rpy(
-            self.x, self.y, self.z, yaw=self.yaw
+        return HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=self.x, y=self.y, z=self.z, yaw=self.yaw
         )
 
     @property
-    def position(self) -> Point3:
+    def position(self) -> Point3Dimensional:
         """
         :return: Where the placement is, without its heading.
         """
-        return Point3.from_iterable([self.x, self.y, self.z])
+        return Point3Dimensional.from_iterable(data=[self.x, self.y, self.z])
 
 
 class ScenePose(Enum):
@@ -274,33 +276,33 @@ class GarmiApartmentEnvironment(SceneEnvironment):
         :return: A new world holding the apartment and the objects, and no robot.
         """
         world = WorldSpecification.from_mjcf(
-            SceneFile.APARTMENT.path, use_visual_as_collision_backup=True
+            file_path=SceneFile.APARTMENT.path, use_visual_as_collision_backup=True
         ).create_world()
-        inferred = WorldReasoner(world).infer_semantic_annotations()
+        inferred = WorldReasoner(world=world).infer_semantic_annotations()
         with world.modify_world():
-            world.add_semantic_annotations(inferred)
+            world.add_semantic_annotations(semantic_annotations=inferred)
         # Both objects are carried, and a pose can only be written to a connection
         # with the degrees of freedom to take it, so they hang off 6DoF connections.
         Bowl.get_annotation_specification(
-            SceneBody.BOWL,
-            BodySpecification.mesh(
-                SceneBody.BOWL,
-                SceneFile.BOWL.path,
+            name=SceneBody.BOWL,
+            root_specification=BodySpecification.mesh(
+                name=SceneBody.BOWL,
+                filename=SceneFile.BOWL.path,
                 parent_T_self=ScenePose.BOWL_START.value.transform,
             ),
             parent_connection_specification=Connection6DoFSpecification(),
-        ).spawn(world)
+        ).spawn(world=world)
         # The spoon hangs off its drawer, so it moves with the drawer when the plan
         # opens it.
         Spoon.get_annotation_specification(
-            SceneBody.SPOON,
-            BodySpecification.mesh(
-                SceneBody.SPOON,
-                SceneFile.SPOON.path,
+            name=SceneBody.SPOON,
+            root_specification=BodySpecification.mesh(
+                name=SceneBody.SPOON,
+                filename=SceneFile.SPOON.path,
                 parent_T_self=ScenePose.SPOON_START.value.transform,
             ),
             parent_connection_specification=Connection6DoFSpecification(),
-        ).spawn(world, parent=world.get_body_by_name(SceneBody.SPOON_DRAWER))
+        ).spawn(world=world, parent=world.get_body_by_name(name=SceneBody.SPOON_DRAWER))
         return world
 
     def create_world(self, robots: Sequence[RobotSpecification] = ()) -> World:
@@ -310,7 +312,7 @@ class GarmiApartmentEnvironment(SceneEnvironment):
         """
         world = self.apartment()
         for robot in robots:
-            robot.spawn(world)
+            robot.spawn(world=world)
         return world
 
     def populate(self, world: World) -> None:
@@ -320,9 +322,9 @@ class GarmiApartmentEnvironment(SceneEnvironment):
                 world=world,
                 parent=world.root,
                 child=apartment.root,
-                parent_T_connection_expression=HomogeneousTransformationMatrix(),
+                parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional(),
             )
-            world.merge_world(apartment, root_connection=connection)
+            world.merge_world(other=apartment, root_connection=connection)
 
 
 # %% the demo
@@ -395,10 +397,12 @@ class GarmiApartmentDemo(RobotTaskDemo):
         """
         target = self.targets[graspable.root.name.name]
         return TransportAction.from_graspable_by_closest_grasps(
-            graspable,
-            Pose(position=target.position, reference_frame=context.world.root),
-            context.robot.get_right_arm_if_specified(),
-            context.statechart_context(),
+            graspable=graspable,
+            goal_pose=Pose3Dimensional(
+                position=target.position, reference_frame=context.world.root
+            ),
+            arm=context.robot.get_right_arm_if_specified(),
+            context=context.statechart_context(),
         )
 
     def build_plan(self, context: TaskContext) -> StatechartNode:
@@ -425,7 +429,7 @@ class GarmiApartmentDemo(RobotTaskDemo):
         robot_bodies = set(context.robot.bodies)
         measurements = {}
         for name, target in self.targets.items():
-            body = context.world.get_body_by_name(name)
+            body = context.world.get_body_by_name(name=name)
             if body.parent_connection.parent in robot_bodies:
                 raise TaskFailed(f"GARMI still holds the {name}")
             position = body.global_pose.to_np()[:3, 3]

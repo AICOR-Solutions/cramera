@@ -67,7 +67,7 @@ from semantic_digital_twin.datastructures.robots.gripper_configuration import (
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.robot_parts import AbstractRobotPart, EndEffector
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world_description.world_entity import (
     Body,
     SemanticAnnotation,
@@ -291,10 +291,10 @@ class SurfaceSampleRule(FieldKindRule):
 
     def kind_of(self, annotation: Any) -> Optional[ActionFieldKind]:
         members = UnionMembers(annotation).present()
-        if len(members) != 2 or Pose not in members:
+        if len(members) != 2 or Pose3Dimensional not in members:
             return None
-        (other,) = [member for member in members if member is not Pose]
-        if get_origin(other) is Iterable and get_args(other) == (Pose,):
+        (other,) = [member for member in members if member is not Pose3Dimensional]
+        if get_origin(other) is Iterable and get_args(other) == (Pose3Dimensional,):
             return ActionFieldKind.POSE_OR_SURFACE
         return None
 
@@ -335,7 +335,7 @@ FIELD_KIND_RULES: Tuple[FieldKindRule, ...] = (
         excluded=(AbstractRobotPart,),
     ),
     SubclassRule(Body, ActionFieldKind.BODY),
-    SubclassRule(Pose, ActionFieldKind.POSE),
+    SubclassRule(Pose3Dimensional, ActionFieldKind.POSE),
     SubclassRule(bool, ActionFieldKind.BOOLEAN),
     SubclassRule(int, ActionFieldKind.INTEGER),
     SubclassRule(float, ActionFieldKind.NUMBER),

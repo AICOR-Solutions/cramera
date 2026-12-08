@@ -9,7 +9,10 @@ import pytest
 
 from cramera_bridge.laboratory.grasping import PadContact
 from cramera_bridge.laboratory.workflow import LaboratoryWorkflowDemo
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 
 
 @pytest.fixture(scope="module")
@@ -25,10 +28,10 @@ def held_vessel(laboratory_bundle):
     tool = robot.left_arm.end_effector.tool_frame
     vessel = world.get_body_by_name(demo.handled()[0])
     grip = demo.top_grip
-    vessel_T_tool = Pose.from_xyz_quaternion(
+    vessel_T_tool = Pose3Dimensional.from_xyz_quaternion(
         0, 0, grip.height, *grip.orientation.to_np(), reference_frame=vessel
     ).to_np()
-    vessel.parent_connection.origin = HomogeneousTransformationMatrix(
+    vessel.parent_connection.origin = HomogeneousTransformationMatrix3Dimensional(
         tool.global_pose.to_np() @ np.linalg.inv(vessel_T_tool),
         reference_frame=world.root,
     )

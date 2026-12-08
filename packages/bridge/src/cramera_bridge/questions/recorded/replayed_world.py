@@ -117,7 +117,7 @@ class ReplayedWorld:
         if block_count == self.block_count:
             return
         arguments = WorldEntityWithIDKwargsTracker.from_world(
-            self.world
+            world=self.world
         ).create_kwargs()
         with self.world.modify_world():
             for block in self.history.blocks[self.block_count : block_count]:
@@ -135,7 +135,8 @@ class ReplayedWorld:
         world_state = self.world.state
         if tuple(world_state.ids) == ids:
             world_state.set_derivative(
-                Derivatives.position, np.array(state.positions, dtype=float)
+                derivative=Derivatives.position,
+                new_state=np.array(state.positions, dtype=float),
             )
         else:
             for identity, position in zip(ids, state.positions):

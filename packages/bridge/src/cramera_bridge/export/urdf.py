@@ -27,8 +27,7 @@ from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
     FixedConnection,
-    PrismaticConnection,
-    RevoluteConnection,
+    ScrewAxisConnection,
 )
 from semantic_digital_twin.world_description.geometry import (
     Box,
@@ -533,7 +532,9 @@ class UrdfDocument:
             else:
                 self.add_root_joint(
                     body,
-                    self.world.compute_forward_kinematics_np(self.world.root, body),
+                    self.world.compute_forward_kinematics_np(
+                        root=self.world.root, tip=body
+                    ),
                 )
         urdf = self.assets.bundle_root / f"{name}{URDF_SUFFIX}"
         self.assets.require_inside(urdf)
@@ -729,7 +730,11 @@ class UrdfDocument:
         ElementTree.SubElement(
             joint,
             UrdfElement.AXIS,
-            {UrdfAttribute.TRANSLATION: UrdfNumbers.text(connection.axis.to_np()[:3])},
+            {
+                UrdfAttribute.TRANSLATION: UrdfNumbers.text(
+                    connection.screw_axis.unit_direction.to_np()[:3]
+                )
+            },
         )
         self.movable_joints.append(name)
         if joint_type in LIMITED_JOINT_TYPES:
@@ -804,11 +809,13 @@ class UrdfDocument:
         """
         if isinstance(connection, FixedConnection):
             return UrdfJointType.FIXED
-        if isinstance(connection, RevoluteConnection):
+        if not isinstance(connection, ScrewAxisConnection):
+            return UrdfJointType.FLOATING
+        if connection.behaves_like_a_revolute_connection:
             if connection.dof.has_position_limits():
                 return UrdfJointType.REVOLUTE
             return UrdfJointType.CONTINUOUS
-        if isinstance(connection, PrismaticConnection):
+        if connection.behaves_like_a_prismatic_connection:
             return UrdfJointType.PRISMATIC
         return UrdfJointType.FLOATING
 
@@ -870,7 +877,7 @@ class UrdfBundle:
         if not source.is_file():
             raise UrdfSourceNotFound(str(source))
         if source.suffix == XACRO_SUFFIX:
-            text = URDFParser.from_xacro(str(source)).urdf
+            text = URDFParser.from_xacro(xacro_path=str(source)).urdf
         else:
             text = source.read_text(encoding="utf-8", errors="replace")
         document = ElementTree.fromstring(text)

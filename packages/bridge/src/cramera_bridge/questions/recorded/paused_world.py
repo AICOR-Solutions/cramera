@@ -45,7 +45,9 @@ from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_protocol.bundle.scene import ModelDescription, PlanNodeKind
 from cramera_protocol.bundle.trajectory import Trajectory
 from cramera_protocol.questions import QueryAnswer, QueryRequest, QueryScope
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, EndEffector
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
@@ -263,7 +265,9 @@ class PausedWorld:
         paused.episode = PausedEpisode.of_run(
             recorded,
             pieces,
-            world.get_semantic_annotations_by_type(EndEffector),
+            world.get_semantic_annotations_by_type(
+                semantic_annotation_type=EndEffector
+            ),
             paused.show,
         )
         paused.show(0)
@@ -272,7 +276,7 @@ class PausedWorld:
     @staticmethod
     def recorded_base_pose(
         trajectory: Optional[Trajectory],
-    ) -> Optional[HomogeneousTransformationMatrix]:
+    ) -> Optional[HomogeneousTransformationMatrix3Dimensional]:
         """
         :param trajectory: The recording, or None.
         :return: Where the recording places the robot's base at its first frame, or
@@ -281,8 +285,14 @@ class PausedWorld:
         if trajectory is None or not trajectory.base:
             return None
         pose = trajectory.base[0]
-        return HomogeneousTransformationMatrix.from_xyz_quaternion(
-            pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw
+        return HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+            pos_x=pose.x,
+            pos_y=pose.y,
+            pos_z=pose.z,
+            quat_x=pose.qx,
+            quat_y=pose.qy,
+            quat_z=pose.qz,
+            quat_w=pose.qw,
         )
 
     @staticmethod
@@ -345,7 +355,9 @@ class PausedWorld:
 
         :param pose: The root's recorded pose.
         """
-        for robot in self.world.get_semantic_annotations_by_type(AbstractRobot):
+        for robot in self.world.get_semantic_annotations_by_type(
+            semantic_annotation_type=AbstractRobot
+        ):
             connection = robot.root.parent_connection
             if isinstance(connection, Connection6DoF):
                 connection.origin = pose.native(self.world.root)
@@ -403,7 +415,7 @@ class PausedWorldHighlightKeys(HighlightKeys):
         robot_roots = {
             robot.root.id
             for robot in annotation._world.get_semantic_annotations_by_type(
-                AbstractRobot
+                semantic_annotation_type=AbstractRobot
             )
         }
         chain_root = (

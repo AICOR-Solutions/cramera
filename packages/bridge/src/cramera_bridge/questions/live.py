@@ -22,9 +22,9 @@ from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
 from semantic_digital_twin.semantic_annotations.mixins import HasSupportingSurface
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
 )
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import (
@@ -151,7 +151,11 @@ class WorldAnnotations:
 
     def __iter__(self) -> Iterator[SemanticAnnotation]:
         return iter(
-            list(self.world.get_semantic_annotations_by_type(self.annotation_type))
+            list(
+                self.world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=self.annotation_type
+                )
+            )
         )
 
 
@@ -224,7 +228,11 @@ class WorldKnowledge:
             about annotations the world holds.
         """
         presets = RobotQuestions(
-            len(self.world.get_semantic_annotations_by_type(AbstractRobot))
+            len(
+                self.world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=AbstractRobot
+                )
+            )
         ).presets()
         presets.append(
             Preset(WorldQuestion.BODIES, EntityListing(WorldVariable.BODY).every())
@@ -237,7 +245,9 @@ class WorldKnowledge:
         presets.extend(
             Preset(question, EntityListing(variable).every())
             for question, variable, annotation_type in annotation_questions
-            if self.world.get_semantic_annotations_by_type(annotation_type)
+            if self.world.get_semantic_annotations_by_type(
+                semantic_annotation_type=annotation_type
+            )
         )
         return presets
 
@@ -273,10 +283,17 @@ class SpatialValueFormat(ValueFormat):
     """
 
     def accepts(self, value: Any) -> bool:
-        return isinstance(value, (HomogeneousTransformationMatrix, Pose, Point3))
+        return isinstance(
+            value,
+            (
+                HomogeneousTransformationMatrix3Dimensional,
+                Pose3Dimensional,
+                Point3Dimensional,
+            ),
+        )
 
     def text(self, value: Any) -> str:
-        if isinstance(value, Point3):
+        if isinstance(value, Point3Dimensional):
             return "(%.2f, %.2f, %.2f)" % tuple(value.to_np()[:3])
         return NumericPose.of_matrix(value.to_np()).label
 

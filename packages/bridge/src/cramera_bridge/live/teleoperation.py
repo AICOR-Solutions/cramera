@@ -24,7 +24,9 @@ from cramera_bridge.live.activity import SimulationActivity
 from cramera_bridge.robots import RobotParts
 from cramera_protocol.live_messages import TeleoperationRequest
 from semantic_digital_twin.datastructures.definitions import GripperState
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World as SemanticWorld
 
 if TYPE_CHECKING:
@@ -121,7 +123,7 @@ class ServoedArm:
         """
         return NumericPose.of_matrix(
             self.world.compute_forward_kinematics_np(
-                self.arm.root, self.arm.end_effector.tool_frame
+                root=self.arm.root, tip=self.arm.end_effector.tool_frame
             )
         )
 
@@ -144,8 +146,15 @@ class ServoedArm:
         if distance > MAXIMUM_STEP_METRES:
             step = step / distance * MAXIMUM_STEP_METRES
         stepped = current + step
-        target = HomogeneousTransformationMatrix.from_xyz_quaternion(
-            *stepped, *self.orientation, reference_frame=self.arm.root
+        target = HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+            pos_x=stepped[0],
+            pos_y=stepped[1],
+            pos_z=stepped[2],
+            quat_x=self.orientation[0],
+            quat_y=self.orientation[1],
+            quat_z=self.orientation[2],
+            quat_w=self.orientation[3],
+            reference_frame=self.arm.root,
         )
         if not SOLVES_INVERSE_KINEMATICS:
             return False
@@ -168,12 +177,12 @@ class ServoedArm:
         """
         end_effector = self.arm.end_effector
         if not (
-            end_effector.has_joint_state_of_type(GripperState.OPEN)
-            and end_effector.has_joint_state_of_type(GripperState.CLOSE)
+            end_effector.has_joint_state_of_type(state_type=GripperState.OPEN)
+            and end_effector.has_joint_state_of_type(state_type=GripperState.CLOSE)
         ):
             return False
-        opened = end_effector.get_joint_state_by_type(GripperState.OPEN)
-        closed = end_effector.get_joint_state_by_type(GripperState.CLOSE)
+        opened = end_effector.get_joint_state_by_type(state_type=GripperState.OPEN)
+        closed = end_effector.get_joint_state_by_type(state_type=GripperState.CLOSE)
         closed_values = {
             connection: value
             for connection, value in zip(closed.connections, closed.target_values)

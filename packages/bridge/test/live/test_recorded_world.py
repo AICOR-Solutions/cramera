@@ -43,7 +43,9 @@ def milk_x_at(history: WorldHistory, frame: int, kitchen) -> float:
     """
     replayed = ReplayedWorld(history)
     replayed.show(frame)
-    milk = replayed.world.get_kinematic_structure_entity_by_id(kitchen.milk.id)
+    milk = replayed.world.get_kinematic_structure_entity_by_id(
+        entity_id=kitchen.milk.id
+    )
     return float(milk.global_pose.to_np()[0, 3])
 
 

@@ -26,7 +26,7 @@ from giskardpy.motion_statechart.context import MotionControlContext
 from giskardpy.motion_statechart.monitors.feature_monitors import HeightMonitor
 from giskardpy.qp.qp_controller_config import QPControllerConfig
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -172,8 +172,8 @@ class HeightChart:
         chart.add_node(
             node=HeightMonitor(
                 kinematic_chain=KinematicChain(root=world.root, tip=body),
-                reference_point=Point3(0, 0, 0, reference_frame=world.root),
-                tip_point=Point3(0, 0, 0, reference_frame=body),
+                reference_point=Point3Dimensional(0, 0, 0, reference_frame=world.root),
+                tip_point=Point3Dimensional(0, 0, 0, reference_frame=body),
                 lower_limit=0.5,
                 upper_limit=2.0,
             )

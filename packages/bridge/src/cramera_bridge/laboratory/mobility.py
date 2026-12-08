@@ -35,7 +35,7 @@ from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
 )
 from semantic_digital_twin.robots.robot_parts import Arm
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -112,7 +112,7 @@ class DriveMotion(BaseMotion):
     the torso and the head still keep theirs.
     """
 
-    target: Pose
+    target: Pose3Dimensional
     """
     Where the base stands at the end, facing along the pose's x axis.
     """
@@ -189,7 +189,7 @@ class DriveAction(ActionDescription):
     drive back once it stands there.
     """
 
-    target: Pose
+    target: Pose3Dimensional
     """
     Where the base stands at the end, facing along the pose's x axis.
     """

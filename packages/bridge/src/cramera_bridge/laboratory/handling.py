@@ -29,7 +29,7 @@ from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Container
-from krrood_spatial_math.spatial_types import Pose, Quaternion
+from krrood_spatial_math.spatial_types import Pose3Dimensional, Quaternion
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -331,14 +331,14 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         return self.grasp_at(
             context,
             Container(root=body),
-            Pose.from_xyz_quaternion(
+            Pose3Dimensional.from_xyz_quaternion(
                 0, 0, grip.height, *grip.orientation.to_np(), reference_frame=body
             ),
         )
 
     @staticmethod
     def grasp_at(
-        context: Context, graspable: IsGraspable, tool_pose: Pose
+        context: Context, graspable: IsGraspable, tool_pose: Pose3Dimensional
     ) -> GraspCandidate:
         """
         :param context: The world and the robot.
@@ -349,7 +349,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
         gripper = context.robot.left_arm.end_effector
         return GraspCandidate(
             graspable,
-            Pose(
+            Pose3Dimensional(
                 position=tool_pose.homogeneous_matrix
                 @ gripper.tool_P_grasp_when_closed,
                 orientation=(
@@ -399,7 +399,7 @@ class VesselTaskDemo(RobotTaskDemo, ABC):
     def place(
         self,
         grasp: GraspCandidate,
-        target: Pose,
+        target: Pose3Dimensional,
         grip: Optional[VesselGrip] = None,
     ) -> RackPlaceAction:
         """

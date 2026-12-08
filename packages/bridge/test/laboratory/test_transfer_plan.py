@@ -20,7 +20,7 @@ from cramera_bridge.laboratory.grasping import (
 )
 from cramera_bridge.laboratory.transfer import VesselTransferDemo
 from cramera_bridge.exceptions import TaskFailed
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from giskardpy.motion_statechart.data_types import LifeCycleValue
 
 
@@ -93,7 +93,7 @@ def test_the_grasp_candidate_preserves_the_calibrated_tool_pose(transfer_plan):
         and isinstance(node.designator, MoveToolCenterPointMotion)
     ]
     approach, grasp = [node.designator.target for node in motion_nodes]
-    expected = Pose.from_xyz_quaternion(
+    expected = Pose3Dimensional.from_xyz_quaternion(
         0,
         0,
         demo.laboratory.vessels.grasp_height,

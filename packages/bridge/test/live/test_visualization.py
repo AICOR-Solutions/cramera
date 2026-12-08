@@ -29,7 +29,9 @@ from cramera_protocol.live import LiveInfo, LiveRoute
 from cramera_protocol.live_messages import LivePlan
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramph.data_types import LifeCycleValue
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 
 from .conftest import LIVE_DATASET
 
@@ -78,12 +80,14 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
         info = LiveInfo.from_json(json.loads(answer.read()))
     progress = started.progress()
     small_plan.set(small_plan.root, LifeCycleValue.RUNNING)
-    progress.after_compile(small_plan.executor)
+    progress.after_compile(executor=small_plan.executor)
     for step in range(3):
-        kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0 + step, 0.0, 0.9, reference_frame=kitchen.root
+        kitchen.milk_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=1.0 + step, y=0.0, z=0.9, reference_frame=kitchen.root
+            )
         )
-        progress.after_tick(small_plan.executor)
+        progress.after_tick(executor=small_plan.executor)
     with urllib.request.urlopen(started.url() + LiveRoute.PLAN) as answer:
         plan = LivePlan.from_json(json.loads(answer.read()))
     started.stop()
@@ -100,8 +104,10 @@ def test_a_started_visualization_serves_and_records(kitchen, locations, small_pl
 def test_a_model_change_reaches_the_publisher(kitchen, locations):
     started = visualization(kitchen, locations).start()
     with kitchen.world.modify_world():
-        kitchen.world.remove_connection(kitchen.frame.parent_connection)
-        kitchen.world.remove_kinematic_structure_entity(kitchen.frame)
+        kitchen.world.remove_connection(connection=kitchen.frame.parent_connection)
+        kitchen.world.remove_kinematic_structure_entity(
+            kinematic_structure_entity=kitchen.frame
+        )
     keys = [entry.key for entry in started.publisher.object_catalog().objects]
     started.stop()
     assert str(kitchen.frame.id) not in keys

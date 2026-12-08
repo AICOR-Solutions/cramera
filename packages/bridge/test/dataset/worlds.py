@@ -17,7 +17,9 @@ from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.robots.minimal_robot import MinimalRobot
 from semantic_digital_twin.robots.pr2 import PR2
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
@@ -100,58 +102,66 @@ class KitchenWorld:
         :return: A new kitchen world.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
+        root = Body(name=PrefixedName(name="map"))
         table = Body(
-            name=PrefixedName("table", "kitchen"),
+            name=PrefixedName(name="table", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Box(
-                        scale=Scale(1.0, 0.6, 0.05),
-                        color=Color.from_rgba(0.6, 0.4, 0.2),
+                        scale=Scale(x=1.0, y=0.6, z=0.05),
+                        color=Color.from_rgba(red=0.6, green=0.4, blue=0.2),
                     )
                 ]
             ),
         )
         milk = Body(
-            name=PrefixedName("milk", "kitchen"),
+            name=PrefixedName(name="milk", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Cylinder(
                         width=0.06,
                         height=0.2,
-                        color=Color.from_rgba(0.2, 0.4, 0.8, 0.5),
+                        color=Color.from_rgba(
+                            red=0.2, green=0.4, blue=0.8, opacity=0.5
+                        ),
                     )
                 ]
             ),
         )
         cup = Body(
-            name=PrefixedName("cup", "kitchen"),
+            name=PrefixedName(name="cup", prefix="kitchen"),
             visual=ShapeCollection(shapes=[Mesh(filename=str(CUP_MESH))]),
         )
-        frame = Body(name=PrefixedName("frame", "kitchen"))
+        frame = Body(name=PrefixedName(name="frame", prefix="kitchen"))
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=root,
                     child=table,
-                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
-                        1.0, 0.0, 0.75
+                    parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                        x=1.0, y=0.0, z=0.75
                     ),
                 )
             )
             milk_connection = Connection6DoF.create_with_dofs(
                 parent=root, child=milk, world=world
             )
-            world.add_connection(milk_connection)
+            world.add_connection(connection=milk_connection)
             world.add_connection(
-                Connection6DoF.create_with_dofs(parent=root, child=cup, world=world)
+                connection=Connection6DoF.create_with_dofs(
+                    parent=root, child=cup, world=world
+                )
             )
             world.add_connection(
-                Connection6DoF.create_with_dofs(parent=root, child=frame, world=world)
+                connection=Connection6DoF.create_with_dofs(
+                    parent=root, child=frame, world=world
+                )
             )
-        milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            1.0, 0.1, 0.9, reference_frame=root
+        milk_connection.origin = (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=1.0, y=0.1, z=0.9, reference_frame=root
+            )
         )
         return cls(
             world=world,
@@ -211,13 +221,13 @@ class TexturedWorld:
         :return: A new textured world.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
+        root = Body(name=PrefixedName(name="map"))
         wall = Body(
-            name=PrefixedName("wall", "kitchen"),
+            name=PrefixedName(name="wall", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Box(
-                        scale=Scale(2.0, 0.1, 1.0),
+                        scale=Scale(x=2.0, y=0.1, z=1.0),
                         texture=Texture(
                             file_path=str(BRICKS_TEXTURE),
                             repeat=(3.0, 3.0),
@@ -228,7 +238,7 @@ class TexturedWorld:
             ),
         )
         panel = Body(
-            name=PrefixedName("panel", "kitchen"),
+            name=PrefixedName(name="panel", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Mesh.from_file(
@@ -239,13 +249,15 @@ class TexturedWorld:
             ),
         )
         bare_panel = Body(
-            name=PrefixedName("bare_panel", "kitchen"),
+            name=PrefixedName(name="bare_panel", prefix="kitchen"),
             visual=ShapeCollection(shapes=[Mesh(filename=str(UV_MAPPED_MESH))]),
         )
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             for body in (wall, panel, bare_panel):
-                world.add_connection(FixedConnection(parent=root, child=body))
+                world.add_connection(
+                    connection=FixedConnection(parent=root, child=body)
+                )
         return cls(world=world, wall=wall, panel=panel, bare_panel=bare_panel)
 
 
@@ -309,7 +321,7 @@ class RobotWorld:
         :return: A new world holding a PR2.
         """
         world = URDFParser.from_file(file_path=PR2.get_ros_file_path()).create_world()
-        return cls(world=world, robot=PR2.from_world(world))
+        return cls(world=world, robot=PR2.from_world(world=world))
 
 
 # %% robots of several plans
@@ -338,19 +350,23 @@ class TwoRobots:
         :return: A new world holding the two robots.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
-        bases = [Body(name=PrefixedName("base", name)) for name in ROBOT_NAMES]
+        root = Body(name=PrefixedName(name="map"))
+        bases = [
+            Body(name=PrefixedName(name="base", prefix=name)) for name in ROBOT_NAMES
+        ]
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             for base in bases:
-                world.add_connection(FixedConnection(parent=root, child=base))
+                world.add_connection(
+                    connection=FixedConnection(parent=root, child=base)
+                )
         robots = [
-            MinimalRobot(name=PrefixedName(name), root=base)
+            MinimalRobot(name=PrefixedName(name=name), root=base)
             for name, base in zip(ROBOT_NAMES, bases)
         ]
         with world.modify_world():
             for robot in robots:
-                world.add_semantic_annotation(robot)
+                world.add_semantic_annotation(semantic_annotation=robot)
         return cls(world=world, robots=robots)
 
     def context(self, robot: MinimalRobot) -> TaskContext:

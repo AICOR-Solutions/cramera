@@ -77,7 +77,9 @@ class DetectionRecorder(DetectedEventSource):
         """
         bodies = self.watched_bodies()
         self.segmentation = (
-            Segmind.create_for_bodies(self.world, bodies) if bodies else None
+            Segmind.create_for_bodies(world=self.world, bodies=bodies)
+            if bodies
+            else None
         )
         return self
 

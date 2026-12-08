@@ -114,9 +114,9 @@ class PieceAnnotations:
                 piece = ShapeSortingPiece(
                     root=body,
                     grasp_height=heights.get(key, 0.0) * PIECE_GRASP_HEIGHT_FRACTION,
-                    name=PrefixedName(key),
+                    name=PrefixedName(name=key),
                 )
-                self.world.add_semantic_annotation(piece)
+                self.world.add_semantic_annotation(semantic_annotation=piece)
                 pieces[key] = piece
         return pieces
 

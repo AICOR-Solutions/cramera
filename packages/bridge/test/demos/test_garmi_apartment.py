@@ -72,27 +72,27 @@ def apartment() -> World:
 
 
 def test_the_bowl_stands_on_the_counter_and_the_spoon_lies_in_its_drawer(apartment):
-    bowl = apartment.get_body_by_name(SceneBody.BOWL)
-    spoon = apartment.get_body_by_name(SceneBody.SPOON)
+    bowl = apartment.get_body_by_name(name=SceneBody.BOWL)
+    spoon = apartment.get_body_by_name(name=SceneBody.SPOON)
     start = ScenePose.BOWL_START.value
     position = bowl.global_pose.to_np()[:3, 3]
     assert list(position) == pytest.approx(
         [start.x, start.y, start.z], abs=POSITION_TOLERANCE
     )
     assert spoon.parent_connection.parent.name.name == SceneBody.SPOON_DRAWER
-    assert apartment.get_semantic_annotations_by_type(Bowl)
-    assert apartment.get_semantic_annotations_by_type(Spoon)
+    assert apartment.get_semantic_annotations_by_type(semantic_annotation_type=Bowl)
+    assert apartment.get_semantic_annotations_by_type(semantic_annotation_type=Spoon)
 
 
 def test_the_furniture_is_annotated(apartment):
-    assert apartment.get_semantic_annotations_by_type(Drawer)
+    assert apartment.get_semantic_annotations_by_type(semantic_annotation_type=Drawer)
 
 
 def test_the_apartment_can_be_added_to_another_world():
     world = World.create_with_root_body()
     GarmiApartmentEnvironment().populate(world)
-    assert world.get_body_by_name(SceneBody.SPOON_DRAWER) is not None
-    assert world.get_semantic_annotations_by_type(Bowl)
+    assert world.get_body_by_name(name=SceneBody.SPOON_DRAWER) is not None
+    assert world.get_semantic_annotations_by_type(semantic_annotation_type=Bowl)
 
 
 def test_objects_far_from_the_table_fail_the_task():

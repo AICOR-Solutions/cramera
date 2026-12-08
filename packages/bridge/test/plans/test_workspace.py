@@ -30,7 +30,9 @@ from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.robots.stretch import Stretch
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.robots.unitree_g1 import UnitreeG1
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.semantic_annotations.mixins import HasCaseAsRootBody
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
 
@@ -112,17 +114,17 @@ def test_the_unitree_g1_at_its_standing_height_rests_on_the_floor():
         namespace="g1",
         label="G1",
         robot_type=UnitreeG1,
-        pose=HomogeneousTransformationMatrix.from_xyz_rpy(
+        pose=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=STANDING_HEIGHTS[ROBOT_NAMES.identifier_of(UnitreeG1)]
         ),
     )
     world = RobotScene([placement], "g1").build_world()
     robot = placement.resolve(world)
     lowest = min(
-        body.collision.as_bounding_box_collection_in_frame(world.root)
+        body.collision.bounding_box_collection_in_frame(reference_frame=world.root)
         .bounding_box()
         .min_z
-        for body in world.get_kinematic_structure_entities_of_branch(robot.root)
+        for body in world.get_kinematic_structure_entities_of_branch(root=robot.root)
         if body.collision
     )
     assert lowest == pytest.approx(0, abs=1e-3)

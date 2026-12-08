@@ -40,8 +40,8 @@ from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Handle
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Pose,
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
     Quaternion,
     RotationMatrix,
 )
@@ -113,12 +113,12 @@ class Stand:
     Which way the base faces, in radians about the vertical.
     """
 
-    def pose(self, world: World) -> Pose:
+    def pose(self, world: World) -> Pose3Dimensional:
         """
         :param world: A world holding the laboratory.
         :return: The base's pose at the stand.
         """
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             self.x, self.y, yaw=self.heading, reference_frame=world.root
         )
 
@@ -240,7 +240,7 @@ class Slot:
     The slot's identifier in the bench's layout.
     """
 
-    def pose(self, laboratory: LaboratoryEnvironment, world: World) -> Pose:
+    def pose(self, laboratory: LaboratoryEnvironment, world: World) -> Pose3Dimensional:
         """
         :param laboratory: The laboratory holding the slot.
         :param world: A world holding the laboratory.
@@ -396,7 +396,7 @@ class VesselPlacing:
     The vessel.
     """
 
-    target: Pose
+    target: Pose3Dimensional
     """
     Where the vessel's bottom ends.
     """
@@ -1014,7 +1014,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         door_grasp = self.grasp_at(
             context,
             handle,
-            Pose.from_xyz_quaternion(
+            Pose3Dimensional.from_xyz_quaternion(
                 0,
                 0,
                 0,
@@ -1057,7 +1057,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         source = world.transform(
             self.laboratory.slot_pose(move.source, world).homogeneous_matrix, world.root
         ).to_np()[:3, 3]
-        in_front = Pose.from_xyz_quaternion(
+        in_front = Pose3Dimensional.from_xyz_quaternion(
             holder[0],
             stands.front.y + source[1] - RACK_STAND.y,
             holder[2] + grip.lowering + grip.height,
@@ -1119,7 +1119,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         lid_grasp = self.grasp_at(
             context,
             handle,
-            Pose.from_xyz_quaternion(
+            Pose3Dimensional.from_xyz_quaternion(
                 0,
                 0,
                 0,
@@ -1207,8 +1207,8 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         arm = context.robot.left_arm
         gripper = arm.end_effector
 
-        def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose:
-            return Pose.from_xyz_quaternion(
+        def under_the_lid(point: Vector3, orientation: Quaternion) -> Pose3Dimensional:
+            return Pose3Dimensional.from_xyz_quaternion(
                 point.x, point.y, point.z, *orientation.to_np(), reference_frame=lid
             )
 
@@ -1228,7 +1228,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             ),
             MechanismMotion(lid, arm, position),
             MoveToolCenterPointMotion(
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+                Pose3Dimensional.from_xyz_rpy(
+                    -self.back_off, reference_frame=gripper.tool_frame
+                ),
                 arm,
                 allow_gripper_collision=True,
             ),
@@ -1245,7 +1247,9 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
         return [
             MoveGripperMotion(GripperState.OPEN, gripper, allow_gripper_collision=True),
             MoveToolCenterPointMotion(
-                Pose.from_xyz_rpy(-self.back_off, reference_frame=gripper.tool_frame),
+                Pose3Dimensional.from_xyz_rpy(
+                    -self.back_off, reference_frame=gripper.tool_frame
+                ),
                 arm,
                 allow_gripper_collision=True,
             ),
@@ -1408,7 +1412,7 @@ class LaboratoryWorkflowDemo(VesselTaskDemo):
             environment=environment,
             robot=RobotSpecification(
                 semantic_annotation_type=PR2,
-                odom_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(
+                odom_T_robot_start=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=RACK_STAND.x, y=RACK_STAND.y, yaw=RACK_STAND.heading
                 ),
             ),

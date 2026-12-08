@@ -14,7 +14,7 @@ from coraplex.execution_environment import ExecutionEnvironment
 from coraplex.plans.factories import sequential
 from cramera_bridge.laboratory.mobility import DriveAction
 from cramera_bridge.laboratory.transfer import VesselTransferDemo
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 
 STAND = (-0.22, -0.72, math.pi / 2)
 """
@@ -30,7 +30,9 @@ def driven(laboratory_bundle):
     demo = VesselTransferDemo.at_the_bench(laboratory_bundle)
     context = demo.build_context(demo.build_world())
     x, y, heading = STAND
-    target = Pose.from_xyz_rpy(x, y, yaw=heading, reference_frame=context.world.root)
+    target = Pose3Dimensional.from_xyz_rpy(
+        x, y, yaw=heading, reference_frame=context.world.root
+    )
     plan = sequential([DriveAction(target)], context=context).plan
     with ExecutionEnvironment(
         execution_type=ExecutionType.KINEMATICALLY_SIMULATED, collision_avoidance=True

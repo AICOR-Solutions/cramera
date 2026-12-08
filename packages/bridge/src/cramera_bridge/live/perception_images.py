@@ -375,9 +375,9 @@ class WorldModelCamera(PerceptionCamera):
             direction; None when the camera sees nothing at all.
         """
         if self.tracer is None or self.tracer.world is not world:
-            self.tracer = RayTracer(world)
+            self.tracer = RayTracer(world=world)
         camera_rays = self.tracer.create_camera_rays(
-            camera.root_T_forward_view,
+            camera_pose=camera.root_T_forward_view,
             resolution=CAMERA_RESOLUTION,
             field_of_view=camera.field_of_view,
         )
@@ -385,8 +385,8 @@ class WorldModelCamera(PerceptionCamera):
         directions = camera_rays.direction_vectors
         pixels = camera_rays.pixel_coordinates
         intersections = self.tracer.ray_test(
-            origins,
-            origins + directions * FARTHEST_SURFACE,
+            origin_points=origins,
+            target_points=origins + directions * FARTHEST_SURFACE,
             multiple_hits=True,
             min_distance=NEAREST_SURFACE,
             max_distance=FARTHEST_SURFACE,

@@ -31,7 +31,9 @@ from cramera_protocol.live_messages import (
     TransformWriter,
 )
 from cramph.data_types import LifeCycleValue, ObservationStateValue
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.world_description.geometry import Mesh
 
 from ..dataset.live_worlds import HeightChart
@@ -166,8 +168,10 @@ def test_a_moved_connection_reads_as_moving_then_settles(kitchen):
     name = str(kitchen.milk_connection.name)
     tracker = TransformTracker()
     tracker.observe(kitchen.world, 0.0)
-    kitchen.milk_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        2.0, 0.0, 0.9, reference_frame=kitchen.root
+    kitchen.milk_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=2.0, y=0.0, z=0.9, reference_frame=kitchen.root
+        )
     )
     tracker.observe(kitchen.world, 10.0)
     moving = {entry.name: entry for entry in tracker.graph(10.0).connections}

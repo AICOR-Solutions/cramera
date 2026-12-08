@@ -109,7 +109,7 @@ def test_an_unreachable_step_leaves_the_arm(fresh_robot):
 def test_the_gripper_opens_between_its_joint_states(fresh_robot):
     arm = ServoedArm(fresh_robot.world, fresh_robot.robot.get_left_arm_if_specified())
     end_effector = arm.arm.end_effector
-    opened = end_effector.get_joint_state_by_type(GripperState.OPEN)
+    opened = end_effector.get_joint_state_by_type(state_type=GripperState.OPEN)
     assert arm.open_gripper(1.0) is True
     assert [connection.position for connection in opened.connections] == pytest.approx(
         opened.target_values

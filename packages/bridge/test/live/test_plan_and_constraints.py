@@ -35,7 +35,7 @@ from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPose
 from krrood.entity_query_language.factories import a, variable
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from cramera.http.messages import HttpMethod
 
 from ..dataset.live_worlds import HeightChart
@@ -101,7 +101,9 @@ def reaching_the_milk(kitchen) -> CartesianPose:
     """
     return CartesianPose(
         kinematic_chain=KinematicChain(root=kitchen.root, tip=kitchen.milk),
-        goal_pose=Pose.from_xyz_rpy(1.0, 0.0, 0.9, reference_frame=kitchen.root),
+        goal_pose=Pose3Dimensional.from_xyz_rpy(
+            x=1.0, y=0.0, z=0.9, reference_frame=kitchen.root
+        ),
     )
 
 
@@ -250,7 +252,7 @@ def test_a_constraint_sees_the_world_change(publisher, kitchen, small_plan):
     chart = HeightChart.build(kitchen.world, kitchen.milk)
     tick(publisher, chart)
     kitchen.milk_connection.origin = type(kitchen.milk_connection.origin).from_xyz_rpy(
-        1.0, 0.1, 0.1, reference_frame=kitchen.root
+        x=1.0, y=0.1, z=0.1, reference_frame=kitchen.root
     )
     tick(publisher, chart)
     observed = publisher.refresh_plan().nodes[0].constraints[0]
@@ -370,7 +372,9 @@ def test_a_constraint_posted_by_the_plan_view_reaches_its_node(
 
 def test_a_sub_action_left_to_be_found_is_named_by_what_it_matches():
     pick_up = a(MoveAndPickUpAction)(
-        navigate=a(NavigateAction)(target_location=variable(Pose, domain=[])),
+        navigate=a(NavigateAction)(
+            target_location=variable(Pose3Dimensional, domain=[])
+        ),
         pick_up=a(PickUpAction)(),
     )
     assert DesignatorSummary.render(pick_up, set()) == (
@@ -380,4 +384,7 @@ def test_a_sub_action_left_to_be_found_is_named_by_what_it_matches():
 
 
 def test_a_value_left_open_is_named_by_its_type():
-    assert DesignatorSummary.render(variable(Pose, domain=[]), set()) == "any Pose"
+    assert (
+        DesignatorSummary.render(variable(Pose3Dimensional, domain=[]), set())
+        == "any Pose3Dimensional"
+    )

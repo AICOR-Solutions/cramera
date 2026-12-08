@@ -39,7 +39,10 @@ from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
 from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.robots.robot_parts import EndEffector
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
+)
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.world_entity import Body
@@ -407,11 +410,13 @@ class CalibratedVesselApproach:
     def _approach_distance(self, grasp=None) -> float:
         return self.approach_clearance
 
-    def _retreat_pose(self, reference_T_grasp: Pose, tool_goal: Pose) -> Pose:
+    def _retreat_pose(
+        self, reference_T_grasp: Pose3Dimensional, tool_goal: Pose3Dimensional
+    ) -> Pose3Dimensional:
         target = tool_goal.reference_frame
         world = target._world
         world_T_tool = world.transform(tool_goal.homogeneous_matrix, world.root)
-        world_T_lift = HomogeneousTransformationMatrix.from_xyz_rpy(
+        world_T_lift = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=self.retreat_distance, reference_frame=world.root
         )
         return world.transform(world_T_lift @ world_T_tool, target).pose

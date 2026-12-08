@@ -28,11 +28,10 @@ from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_protocol.bundle.files import BundleFile
 from semantic_digital_twin.adapters.mjcf import MJCFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from krrood_spatial_math.spatial_types import Vector3
+from krrood_spatial_math.spatial_types import Vector3Dimensional
 from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
-    PrismaticConnection,
-    RevoluteConnection,
+    ScrewAxisConnection,
 )
 from semantic_digital_twin.world_description.world_entity import Body
 
@@ -203,10 +202,12 @@ def test_a_body_whose_parent_is_left_out_is_fixed_at_its_world_pose(kitchen, tmp
 
 
 def test_bodies_sharing_a_name_get_distinct_links(kitchen, tmp_path):
-    twin = Body(name=PrefixedName("milk", "kitchen"))
+    twin = Body(name=PrefixedName(name="milk", prefix="kitchen"))
     with kitchen.world.modify_world():
         kitchen.world.add_connection(
-            type(kitchen.table.parent_connection)(parent=kitchen.table, child=twin)
+            connection=type(kitchen.table.parent_connection)(
+                parent=kitchen.table, child=twin
+            )
         )
     report = document(kitchen.world, tmp_path).write([kitchen.milk, twin], "milks")
     assert len(set(report.links)) == 3
@@ -214,14 +215,16 @@ def test_bodies_sharing_a_name_get_distinct_links(kitchen, tmp_path):
 
 
 def test_a_prismatic_joint_without_limits_is_refused(kitchen, tmp_path):
-    slide = Body(name=PrefixedName("slide", "kitchen"))
+    slide = Body(name=PrefixedName(name="slide", prefix="kitchen"))
     with kitchen.world.modify_world():
         kitchen.world.add_connection(
-            PrismaticConnection.create_with_dofs(
+            connection=ScrewAxisConnection.create_with_dofs(
                 world=kitchen.world,
                 parent=kitchen.table,
                 child=slide,
-                axis=Vector3.X(reference_frame=kitchen.table),
+                screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
+                    axis=Vector3Dimensional.X(reference_frame=kitchen.table)
+                ),
             )
         )
     with pytest.raises(UnrepresentableJointLimits):
@@ -229,15 +232,17 @@ def test_a_prismatic_joint_without_limits_is_refused(kitchen, tmp_path):
 
 
 def test_an_unlimited_revolute_joint_is_continuous(kitchen, tmp_path):
-    wheel = Body(name=PrefixedName("wheel", "kitchen"))
+    wheel = Body(name=PrefixedName(name="wheel", prefix="kitchen"))
     with kitchen.world.modify_world():
-        connection = RevoluteConnection.create_with_dofs(
+        connection = ScrewAxisConnection.create_with_dofs(
             world=kitchen.world,
             parent=kitchen.table,
             child=wheel,
-            axis=Vector3.Z(reference_frame=kitchen.table),
+            screw_axis=ScrewAxisConnection.create_revolute_screw_axis(
+                axis=Vector3Dimensional.Z(reference_frame=kitchen.table)
+            ),
         )
-        kitchen.world.add_connection(connection)
+        kitchen.world.add_connection(connection=connection)
     report = document(kitchen.world, tmp_path).write([kitchen.table, wheel], "wheel")
     joint = joints_of(tmp_path / report.urdf)[str(connection.name)]
     assert joint.attrib[UrdfAttribute.TYPE] == UrdfJointType.CONTINUOUS
@@ -270,7 +275,7 @@ def test_a_robot_keeps_its_joints_and_limits(robot_world, tmp_path):
 def test_joints_away_from_their_child_keep_the_child_where_the_world_has_it(
     joint_fraction, tmp_path
 ):
-    world = MJCFParser.from_file(str(HINGED_CABINET_MJCF)).create_world()
+    world = MJCFParser.from_file(file_path=str(HINGED_CABINET_MJCF)).create_world()
     report = document(world, tmp_path).write(
         world.bodies_topologically_sorted, "cabinet"
     )
@@ -278,7 +283,9 @@ def test_joints_away_from_their_child_keep_the_child_where_the_world_has_it(
     parsed_connections = {
         connection.name.name: connection for connection in parsed.connections
     }
-    for connection in world.get_connections_by_type(ActiveConnection1DOF):
+    for connection in world.get_connections_by_type(
+        connection_type=ActiveConnection1DOF
+    ):
         limits = connection.dof.limits
         position = limits.lower.position + joint_fraction * (
             limits.upper.position - limits.lower.position
@@ -289,19 +296,19 @@ def test_joints_away_from_their_child_keep_the_child_where_the_world_has_it(
     for body in world.bodies:
         numpy.testing.assert_allclose(
             parsed.compute_forward_kinematics_np(
-                parsed.root, parsed_bodies[report.body_links[body.id]]
+                root=parsed.root, tip=parsed_bodies[report.body_links[body.id]]
             ),
-            world.compute_forward_kinematics_np(world.root, body),
+            world.compute_forward_kinematics_np(root=world.root, tip=body),
             atol=1e-5,
         )
 
 
 def test_a_joint_away_from_its_child_keeps_its_name_and_moves_a_frame_link(tmp_path):
-    world = MJCFParser.from_file(str(HINGED_CABINET_MJCF)).create_world()
+    world = MJCFParser.from_file(file_path=str(HINGED_CABINET_MJCF)).create_world()
     report = document(world, tmp_path).write(
         world.bodies_topologically_sorted, "cabinet"
     )
-    hinges = list(world.get_connections_by_type(ActiveConnection1DOF))
+    hinges = list(world.get_connections_by_type(connection_type=ActiveConnection1DOF))
     assert set(report.movable_joints) == {str(connection.name) for connection in hinges}
     joints = joints_of(tmp_path / report.urdf)
     for connection in hinges:
