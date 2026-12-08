@@ -10,12 +10,16 @@ import {
   InsetGrip,
   InsetSide,
   RobotCameraView,
+  RobotCameras,
   anchorInset,
   chooseLens,
+  defaultFirst,
   hiddenFromInset,
   insetChoiceOf,
   insetGrip,
   insetPlacement,
+  insetRow,
+  insetStorageKey,
   lensAspect,
   resizeInset,
   uprightTurns,
@@ -72,6 +76,12 @@ test('the robot looks through its default camera, else its first', () => {
   assert.equal(chooseLens([stereo, lens()])[RobotCameraKey.NAME], 'PR2KinectV1');
   assert.equal(chooseLens([stereo]), stereo);
   assert.equal(chooseLens([]), null);
+});
+
+test('the default camera comes first, the others keep their order', () => {
+  const [left, right] = ['left', 'right'].map((name) => lens({ [RobotCameraKey.NAME]: name, [RobotCameraKey.DEFAULT]: false }));
+  assert.deepEqual(defaultFirst([left, lens(), right]).map((each) => each[RobotCameraKey.NAME]), ['PR2KinectV1', 'left', 'right']);
+  assert.deepEqual(defaultFirst([]), []);
 });
 
 test('the image is as much wider than high as the angles of view say', () => {
@@ -222,6 +232,20 @@ test('the inset narrows with a narrow view and stays low in a flat one', () => {
   assert.equal(insetPlacement(1000, 800, 4 / 3).width, 1000 * INSET.WIDTH_SHARE);
   const flat = insetPlacement(1600, 300, 4 / 3);
   assert.ok(Math.abs(flat.height - 300 * INSET.HEIGHT_SHARE) < 1e-9);
+});
+
+test('insets no person placed stand side by side from the bottom right corner', () => {
+  const [first, second] = insetRow(1600, 800, [4 / 3, 3 / 4]);
+  assert.deepEqual(first, insetPlacement(1600, 800, 4 / 3));
+  assert.equal(second.x + second.width + INSET.MARGIN, first.x);
+  assert.equal(second.y, INSET.BOTTOM);
+  assert.ok(Math.abs(second.width / second.height - 3 / 4) < 1e-9);
+});
+
+test('a row too wide for the view narrows its insets alike', () => {
+  const row = insetRow(1000, 800, [4 / 3, 4 / 3, 4 / 3, 4 / 3, 4 / 3]);
+  assert.ok(Math.abs(row.at(-1).x - INSET.MARGIN) < 1e-9);
+  row.forEach((area) => assert.ok(Math.abs(area.width - row[0].width) < 1e-9));
 });
 
 test('the inset hides the visible children it does not show', () => {
@@ -466,4 +490,104 @@ test('the pointer over the inset shows what a press takes and how to place it', 
   canvas.dispatchEvent(pointerAt('pointermove', 10, 10));
   assert.equal(canvas.style.cursor, '');
   assert.equal(canvas.title, '');
+});
+
+// %% several cameras
+
+/**
+ * @returns {Array<Object>} A robot's cameras: the default kinect and a hand camera,
+ *   which looks along the world's x.
+ */
+function twoLenses() {
+  return [lens({ [RobotCameraKey.NAME]: 'hsrb/hand_camera', [RobotCameraKey.DEFAULT]: false }), lens()];
+}
+
+/**
+ * The poses of both cameras.
+ */
+const TWO_POSES = Object.freeze({ PR2KinectV1: [0, 0, 1, 0, 0, 0, 1], 'hsrb/hand_camera': [1, 0, 1, 0, 0, 0, 1] });
+
+test('the robot looks through its default camera until a person chooses others', () => {
+  const sceneView = sizedView();
+  const cameras = new RobotCameras(sceneView, [], memoryStorage());
+  cameras.setLenses(twoLenses());
+  assert.deepEqual(cameras.lenses.map((each) => each[RobotCameraKey.NAME]), ['PR2KinectV1', 'hsrb/hand_camera']);
+  assert.ok(cameras.isChosen('PR2KinectV1'));
+  assert.ok(!cameras.isChosen('hsrb/hand_camera'));
+  assert.equal(sceneView.renderListeners.size, 1);
+});
+
+test('a camera chosen later starts at its last pose and draws an inset of its own', () => {
+  const sceneView = sizedView();
+  const cameras = new RobotCameras(sceneView, [], memoryStorage());
+  cameras.setLenses(twoLenses());
+  cameras.setShown(true);
+  cameras.place(TWO_POSES);
+  cameras.choose('hsrb/hand_camera', true);
+  const hand = cameras.viewOf('hsrb/hand_camera');
+  assert.ok(hand.drawn);
+  closeTo(hand.camera.position, [1, 0, 1]);
+  assert.equal(sceneView.renderListeners.size, 2);
+  cameras.choose('PR2KinectV1', false);
+  assert.equal(cameras.viewOf('PR2KinectV1'), null);
+  assert.equal(sceneView.renderListeners.size, 1);
+});
+
+test('the insets of several cameras stand side by side, the default one in the corner', () => {
+  const sceneView = sizedView();
+  const cameras = new RobotCameras(sceneView, [], memoryStorage());
+  cameras.setLenses(twoLenses());
+  cameras.choose('hsrb/hand_camera', true);
+  cameras.setShown(true);
+  cameras.place(TWO_POSES);
+  const [main, hand] = insetRow(1600, 800, [lensAspect(lens()), lensAspect(lens())]);
+  const reached = reachingTheView(sceneView);
+  const canvas = sceneView.renderer.domElement;
+  // a press on the hand camera's inset moves it, not the default one's
+  canvas.dispatchEvent(pointerAt('pointerdown', hand.x + 50, hand.y + 50));
+  canvas.dispatchEvent(pointerAt('pointermove', hand.x - 100, hand.y + 300));
+  canvas.dispatchEvent(pointerAt('pointerup', hand.x - 100, hand.y + 300));
+  assert.deepEqual(reached, []);
+  assert.equal(cameras.viewOf('PR2KinectV1').choice, null);
+  assert.notEqual(cameras.viewOf('hsrb/hand_camera').choice, null);
+  canvas.dispatchEvent(pointerAt('pointerdown', main.x + 50, main.y + 50));
+  assert.deepEqual(reached, []);
+});
+
+test('each camera\'s inset is remembered under a key of its own', () => {
+  const storage = memoryStorage();
+  const cameras = new RobotCameras(sizedView(), [], storage);
+  cameras.setLenses(twoLenses());
+  cameras.choose('hsrb/hand_camera', true);
+  cameras.viewOf('hsrb/hand_camera').choose(choice());
+  assert.deepEqual(JSON.parse(storage.getItem(insetStorageKey('hsrb/hand_camera'))), choice());
+  assert.equal(storage.getItem(insetStorageKey('PR2KinectV1')), null);
+});
+
+test('a new scene keeps the chosen cameras its robot has, else its default one', () => {
+  const cameras = new RobotCameras(sizedView(), [], memoryStorage());
+  cameras.setLenses(twoLenses());
+  cameras.choose('hsrb/hand_camera', true);
+  cameras.choose('PR2KinectV1', false);
+  cameras.setLenses(twoLenses());
+  assert.ok(cameras.isChosen('hsrb/hand_camera'));
+  assert.ok(!cameras.isChosen('PR2KinectV1'));
+  cameras.setLenses([lens()]);
+  assert.ok(cameras.isChosen('PR2KinectV1'));
+});
+
+test('an inset beside the pointer does not clear the pointer another one shows', () => {
+  const sceneView = sizedView();
+  const cameras = new RobotCameras(sceneView, [], memoryStorage());
+  cameras.setLenses(twoLenses());
+  cameras.choose('hsrb/hand_camera', true);
+  cameras.setShown(true);
+  cameras.place(TWO_POSES);
+  const canvas = sceneView.renderer.domElement;
+  for (const area of insetRow(1600, 800, [lensAspect(lens()), lensAspect(lens())])) {
+    canvas.dispatchEvent(pointerAt('pointermove', area.x + 50, area.y + 50));
+    assert.equal(canvas.style.cursor, 'move');
+  }
+  canvas.dispatchEvent(pointerAt('pointermove', 10, 10));
+  assert.equal(canvas.style.cursor, '');
 });

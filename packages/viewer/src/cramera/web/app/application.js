@@ -21,6 +21,7 @@ import {
   PageState,
   RecordingState,
   RecordingStatusKey,
+  RobotCameraKey,
   RobotKey,
   SceneKey,
   ViewerEvent,
@@ -46,7 +47,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
-import { RobotCameraView } from '../scene/robot-camera.js';
+import { RobotCameras } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -324,10 +325,16 @@ export class Application {
   #axes = null;
 
   /**
-   * The view through the robot's camera, once the 3D view exists.
-   * @type {RobotCameraView|null}
+   * The views through the robot's cameras, once the 3D view exists.
+   * @type {RobotCameras|null}
    */
   #robotCamera = null;
+
+  /**
+   * The Layers switch that shows the robot's cameras, under which each camera is offered.
+   * @type {ViewSwitch|null}
+   */
+  #robotCameraSwitch = null;
 
   /**
    * The live publisher's debug markers, once the 3D view exists.
@@ -593,7 +600,7 @@ export class Application {
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
-    this.#robotCamera = new RobotCameraView(this.#view, [this.#lighting.group], this.#storage);
+    this.#robotCamera = new RobotCameras(this.#view, [this.#lighting.group], this.#storage);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
@@ -668,6 +675,7 @@ export class Application {
     this.#axes.show(framesOf(loaded));
     this.#robotCamera.setLenses(loaded.description[SceneKey.ROBOT]?.[RobotKey.CAMERAS] ?? []);
     this.#robotCamera.place(loaded.frames.cameraPoses(0));
+    this.#offerRobotCameras();
     this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
     this.#collisions.showFrame(0);
     this.#follow.reset(loaded.robotPosition());
@@ -1034,14 +1042,30 @@ export class Application {
   }
 
   /**
+   * Offer each of the robot's cameras below the Robot camera switch, the default one
+   * first and named main.
+   */
+  #offerRobotCameras() {
+    this.#layers.showChoices(
+      this.#robotCameraSwitch,
+      this.#robotCamera.lenses.map((lens, index) => {
+        const name = lens[RobotCameraKey.NAME];
+        const label = name.split('/').at(-1) + (index === 0 ? ' (main)' : '');
+        return new ViewSwitch(label, () => this.#robotCamera.isChosen(name), (chosen) => this.#robotCamera.choose(name, chosen));
+      }),
+    );
+  }
+
+  /**
    * @param {SceneView} view The 3D view the overlay's switches change.
    */
   #addLayers(view) {
+    this.#robotCameraSwitch = new ViewSwitch('Robot camera', () => this.#robotCamera.shown, (shown) => this.#robotCamera.setShown(shown));
     this.#layers = new LayersPanel(
       this.#elements.layers,
       [
         new ViewSwitch('Objects', () => this.#objectsShown, (shown) => this.#showObjects(shown)),
-        new ViewSwitch('Robot camera', () => this.#robotCamera.shown, (shown) => this.#robotCamera.setShown(shown)),
+        this.#robotCameraSwitch,
         new ViewSwitch('TF frames', () => this.#axes.shown, (shown) => this.#axes.setShown(shown)),
         new ViewSwitch('ROS markers', () => this.#markers.shown, (shown) => this.#markers.setShown(shown)),
         new ViewSwitch('Collision checks', () => this.#collisions.shown, (shown) => this.#collisions.setShown(shown)),
