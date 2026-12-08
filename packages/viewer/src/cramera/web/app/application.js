@@ -481,6 +481,12 @@ export class Application {
   #remembered = null;
 
   /**
+   * The browser's local storage, or null where it is refused.
+   * @type {Storage|null}
+   */
+  #storage;
+
+  /**
    * @param {PageElements} elements The page elements.
    * @param {import('../core/viewer-api.js').ViewerApi} api The viewer's routes.
    * @param {Location} location The page's location.
@@ -493,6 +499,7 @@ export class Application {
   constructor(elements, api, location, history, fetch, timers, storage, memory = new ViewMemory(null)) {
     this.#elements = elements;
     this.#memory = memory;
+    this.#storage = storage;
     this.#fetch = fetch;
     this.#timers = timers;
     this.#api = api;
@@ -586,7 +593,7 @@ export class Application {
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
-    this.#robotCamera = new RobotCameraView(this.#view, [this.#lighting.group]);
+    this.#robotCamera = new RobotCameraView(this.#view, [this.#lighting.group], this.#storage);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);

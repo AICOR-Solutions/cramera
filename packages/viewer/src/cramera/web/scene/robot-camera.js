@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 
-import { RobotCameraKey } from '../protocol.js';
+import { PageStorageKey, RobotCameraKey } from '../protocol.js';
 import { applyPose } from './poses.js';
 
 /**
@@ -16,10 +16,65 @@ import { applyPose } from './poses.js';
 const OPTICAL_TO_CAMERA = Object.freeze(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
 
 /**
- * Where the inset is drawn: in the bottom right corner, above the Pop out button, a
- * share of the view's width and height but no wider than its widest, in CSS pixels.
+ * Where the inset is drawn unless a person placed it: in the bottom right corner, above
+ * the Pop out button, a share of the view's width and height but no wider than its
+ * widest; how narrow a person can make it and how near its edge a corner is grabbed; in
+ * CSS pixels.
  */
-export const INSET = Object.freeze({ WIDTH_SHARE: 0.3, HEIGHT_SHARE: 0.45, WIDEST: 480, MARGIN: 12, BOTTOM: 48, BORDER: 2 });
+export const INSET = Object.freeze({
+  WIDTH_SHARE: 0.3,
+  HEIGHT_SHARE: 0.45,
+  WIDEST: 480,
+  MARGIN: 12,
+  BOTTOM: 48,
+  BORDER: 2,
+  NARROWEST: 120,
+  GRIP: 14,
+});
+
+/**
+ * What a press on the inset takes hold of: the inset, to move it, or one of its
+ * corners, to scale it about the opposite one.
+ */
+export const InsetGrip = Object.freeze({
+  MOVE: 'move',
+  TOP_LEFT: 'top-left',
+  TOP_RIGHT: 'top-right',
+  BOTTOM_LEFT: 'bottom-left',
+  BOTTOM_RIGHT: 'bottom-right',
+});
+
+/**
+ * The pointer shown over each grip.
+ */
+const GRIP_CURSORS = Object.freeze({
+  [InsetGrip.MOVE]: 'move',
+  [InsetGrip.TOP_LEFT]: 'nwse-resize',
+  [InsetGrip.BOTTOM_RIGHT]: 'nwse-resize',
+  [InsetGrip.TOP_RIGHT]: 'nesw-resize',
+  [InsetGrip.BOTTOM_LEFT]: 'nesw-resize',
+});
+
+/**
+ * The tooltip of the inset, which says how to place it.
+ */
+export const INSET_HINT = 'Robot camera: drag to move, drag a corner to resize, double-click to reset';
+
+/**
+ * The sides an inset a person placed keeps its distance from.
+ */
+export const InsetSide = Object.freeze({ LEFT: 'left', RIGHT: 'right', TOP: 'top', BOTTOM: 'bottom' });
+
+/**
+ * @typedef {Object} InsetChoice Where a person placed the inset: its width and its
+ *   distances from the side and from the top or bottom it is nearer to, so it keeps to
+ *   its corner when the view changes size.
+ * @property {number} width The inset's width, in CSS pixels.
+ * @property {string} horizontal `InsetSide.LEFT` or `InsetSide.RIGHT`.
+ * @property {number} x Its distance from that side.
+ * @property {string} vertical `InsetSide.TOP` or `InsetSide.BOTTOM`.
+ * @property {number} y Its distance from that edge.
+ */
 
 /**
  * The colours of the inset's frame and of what its camera sees nothing at.
@@ -53,15 +108,118 @@ export function lensAspect(lens) {
 // %% inset
 
 /**
+ * @param {number} value A number.
+ * @param {number} least The least it may be.
+ * @param {number} most The most it may be; wins over the least.
+ * @returns {number} The number kept between them.
+ */
+function clamp(value, least, most) {
+  return Math.min(most, Math.max(least, value));
+}
+
+/**
  * @param {number} width The view's width, in CSS pixels.
  * @param {number} height The view's height, in CSS pixels.
  * @param {number} aspect How much wider than high the inset's camera sees.
+ * @param {InsetChoice|null} chosen Where a person placed the inset, or null.
  * @returns {{x: number, y: number, width: number, height: number}} Where the inset is
- *   drawn, in CSS pixels from the view's bottom left.
+ *   drawn, in CSS pixels from the view's bottom left: where it was placed, kept within
+ *   the view, else in the bottom right corner.
  */
-export function insetPlacement(width, height, aspect) {
-  const insetWidth = Math.min(width * INSET.WIDTH_SHARE, height * INSET.HEIGHT_SHARE * aspect, INSET.WIDEST);
-  return { x: width - insetWidth - INSET.MARGIN, y: INSET.BOTTOM, width: insetWidth, height: insetWidth / aspect };
+export function insetPlacement(width, height, aspect, chosen = null) {
+  if (!chosen) {
+    const insetWidth = Math.min(width * INSET.WIDTH_SHARE, height * INSET.HEIGHT_SHARE * aspect, INSET.WIDEST);
+    return { x: width - insetWidth - INSET.MARGIN, y: INSET.BOTTOM, width: insetWidth, height: insetWidth / aspect };
+  }
+  const border = INSET.BORDER;
+  const widest = Math.min(width, height * aspect) - 2 * border;
+  const insetWidth = clamp(chosen.width, INSET.NARROWEST, widest);
+  const insetHeight = insetWidth / aspect;
+  const x = chosen.horizontal === InsetSide.LEFT ? chosen.x : width - insetWidth - chosen.x;
+  const y = chosen.vertical === InsetSide.BOTTOM ? chosen.y : height - insetHeight - chosen.y;
+  return {
+    x: clamp(x, border, width - insetWidth - border),
+    y: clamp(y, border, height - insetHeight - border),
+    width: insetWidth,
+    height: insetHeight,
+  };
+}
+
+/**
+ * @param {{x: number, y: number, width: number, height: number}} area Where a person put
+ *   the inset, from the view's bottom left.
+ * @param {number} width The view's width, in CSS pixels.
+ * @param {number} height The view's height, in CSS pixels.
+ * @returns {InsetChoice} The placement, kept from the side and the edge the inset's
+ *   middle is nearer to.
+ */
+export function anchorInset(area, width, height) {
+  const left = area.x + area.width / 2 < width / 2;
+  const bottom = area.y + area.height / 2 < height / 2;
+  return {
+    width: area.width,
+    horizontal: left ? InsetSide.LEFT : InsetSide.RIGHT,
+    x: left ? area.x : width - area.x - area.width,
+    vertical: bottom ? InsetSide.BOTTOM : InsetSide.TOP,
+    y: bottom ? area.y : height - area.y - area.height,
+  };
+}
+
+/**
+ * @param {*} data A placement as it was remembered.
+ * @returns {InsetChoice|null} The placement, or null when the data is none.
+ */
+export function insetChoiceOf(data) {
+  if (!data || typeof data !== 'object') return null;
+  const { width, horizontal, x, vertical, y } = data;
+  if (![width, x, y].every(Number.isFinite)) return null;
+  if (![InsetSide.LEFT, InsetSide.RIGHT].includes(horizontal) || ![InsetSide.TOP, InsetSide.BOTTOM].includes(vertical)) return null;
+  return { width, horizontal, x, vertical, y };
+}
+
+/**
+ * @param {{x: number, y: number, width: number, height: number}} area Where the inset
+ *   is drawn, from the view's bottom left.
+ * @param {number} x A point's distance from the view's left, in CSS pixels.
+ * @param {number} y Its distance from the view's bottom.
+ * @returns {string|null} The `InsetGrip` a press at the point takes: a corner within
+ *   reach of the point, else the inset; null off the inset.
+ */
+export function insetGrip(area, x, y) {
+  if (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height) return null;
+  const reach = Math.min(INSET.GRIP, area.width / 4, area.height / 4);
+  const left = x - area.x <= reach;
+  const right = area.x + area.width - x <= reach;
+  const bottom = y - area.y <= reach;
+  const top = area.y + area.height - y <= reach;
+  if (top && left) return InsetGrip.TOP_LEFT;
+  if (top && right) return InsetGrip.TOP_RIGHT;
+  if (bottom && left) return InsetGrip.BOTTOM_LEFT;
+  if (bottom && right) return InsetGrip.BOTTOM_RIGHT;
+  return InsetGrip.MOVE;
+}
+
+/**
+ * @param {{x: number, y: number, width: number, height: number}} area Where the inset
+ *   was when its corner was grabbed, from the view's bottom left.
+ * @param {string} grip The `InsetGrip` of the grabbed corner.
+ * @param {number} x Where the pointer is now, from the view's left.
+ * @param {number} y And from its bottom.
+ * @param {number} aspect How much wider than high the inset's camera sees.
+ * @returns {{x: number, y: number, width: number, height: number}} The inset scaled
+ *   about the opposite corner, as far as the pointer reaches in either direction and no
+ *   narrower than its narrowest, keeping its shape.
+ */
+export function resizeInset(area, grip, x, y, aspect) {
+  const fromLeft = grip === InsetGrip.TOP_LEFT || grip === InsetGrip.BOTTOM_LEFT;
+  const fromBottom = grip === InsetGrip.BOTTOM_LEFT || grip === InsetGrip.BOTTOM_RIGHT;
+  const fixedX = fromLeft ? area.x + area.width : area.x;
+  const fixedY = fromBottom ? area.y + area.height : area.y;
+  const across = fromLeft ? fixedX - x : x - fixedX;
+  const up = fromBottom ? fixedY - y : y - fixedY;
+  const width = Math.max(INSET.NARROWEST, across, up * aspect);
+  const height = width / aspect;
+  return { x: fromLeft ? fixedX - width : fixedX, y: fromBottom ? fixedY - height : fixedY, width, height };
 }
 
 /**
@@ -89,9 +247,10 @@ export function hiddenFromInset(children, shown) {
 
 /**
  * Keeps the presses, wheel turns and double clicks on the inset from the view's controls
- * and picking: the inset shows another camera's view, so what lies behind it is not
- * what was pointed at. Its listeners capture, so at the canvas they run before the
- * controls' and picking's, which do not, even though they are added later.
+ * and picking, and hands them to the inset, which they move and scale: the inset shows
+ * another camera's view, so what lies behind it is not what was pointed at. Its
+ * listeners capture, so at the canvas they run before the controls' and picking's,
+ * which do not, even though they are added later.
  */
 export class InsetEventGuard {
   /**
@@ -110,11 +269,14 @@ export class InsetEventGuard {
    * @param {EventTarget} canvas The view's canvas.
    * @param {function(number, number): boolean} contains Whether the inset is drawn at a
    *   point of the page, given its distances from the page's left and top.
+   * @param {function(Event): void} handle Called with each event held.
    */
-  constructor(canvas, contains) {
+  constructor(canvas, contains, handle = () => {}) {
     this.#canvas = canvas;
     this.#hold = (event) => {
-      if (contains(event.clientX, event.clientY)) event.stopImmediatePropagation();
+      if (!contains(event.clientX, event.clientY)) return;
+      event.stopImmediatePropagation();
+      handle(event);
     };
     for (const type of INSET_HELD_EVENTS) canvas.addEventListener(type, this.#hold, { capture: true });
   }
@@ -181,15 +343,86 @@ export class RobotCameraView {
   #guard;
 
   /**
+   * Where a person placed the inset, or null for its corner.
+   * @type {InsetChoice|null}
+   */
+  #choice;
+
+  /**
+   * The browser's local storage, which keeps the placement, or null.
+   * @type {Storage|null}
+   */
+  #storage;
+
+  /**
+   * Whether the inset set the canvas's pointer and tooltip, which it clears again.
+   * @type {boolean}
+   */
+  #hinting = false;
+
+  /**
+   * Follows the pointer while a person moves or scales the inset, else null.
+   * @type {function(PointerEvent): void|null}
+   */
+  #drag = null;
+
+  /**
+   * Ends moving or scaling the inset, else null.
+   * @type {function(PointerEvent): void|null}
+   */
+  #drop = null;
+
+  /**
+   * The canvas's listeners for the pointer over it, to remove them again.
+   * @type {Array<[string, function(PointerEvent): void, Object]>}
+   */
+  #pointerListeners;
+
+  /**
    * @param {import('./scene-view.js').SceneView} view The 3D view to draw in.
    * @param {Array<THREE.Object3D>} lights The children of the view's scene that light
    *   it, which the robot's camera sees too.
+   * @param {Storage|null} storage The browser's local storage, which keeps where a
+   *   person placed the inset, or null.
    */
-  constructor(view, lights = []) {
+  constructor(view, lights = [], storage = null) {
     this.#view = view;
+    this.#storage = storage;
+    this.#choice = this.#stored();
     this.#seen = new Set([view.ground, view.content, ...lights]);
     this.#stopDrawing = view.onRender(() => this.#draw());
-    this.#guard = new InsetEventGuard(view.renderer.domElement, (clientX, clientY) => this.#contains(clientX, clientY));
+    const canvas = view.renderer.domElement;
+    this.#guard = new InsetEventGuard(canvas, (clientX, clientY) => this.#contains(clientX, clientY), (event) => this.#handle(event));
+    const capture = { capture: true };
+    this.#pointerListeners = [
+      ['pointermove', (event) => (this.#drag ? this.#drag(event) : this.#hint(event)), capture],
+      ['pointerup', (event) => this.#drop?.(event), capture],
+      ['pointercancel', (event) => this.#drop?.(event), capture],
+      ['pointerleave', () => this.#hint(null), {}],
+    ];
+    for (const [type, listener, options] of this.#pointerListeners) canvas.addEventListener(type, listener, options);
+  }
+
+  /**
+   * @returns {InsetChoice|null} Where a person placed the inset, or null for its corner.
+   */
+  get choice() {
+    return this.#choice;
+  }
+
+  /**
+   * Place the inset and remember where; null puts it back in its corner at its size.
+   * @param {InsetChoice|null} choice Where to place it.
+   */
+  choose(choice) {
+    this.#choice = choice;
+    try {
+      if (choice) this.#storage?.setItem(PageStorageKey.ROBOT_CAMERA, JSON.stringify(choice));
+      else this.#storage?.removeItem(PageStorageKey.ROBOT_CAMERA);
+    } catch {
+      // Storage refused (private window, blocked site data): the placement lasts this page.
+    }
+    this.#view.requestRender();
   }
 
   /**
@@ -251,6 +484,104 @@ export class RobotCameraView {
   dispose() {
     this.#stopDrawing();
     this.#guard.dispose();
+    const canvas = this.#view.renderer.domElement;
+    for (const [type, listener, options] of this.#pointerListeners) canvas.removeEventListener(type, listener, options);
+  }
+
+  /**
+   * @returns {InsetChoice|null} The placement the browser kept, or null.
+   */
+  #stored() {
+    try {
+      return insetChoiceOf(JSON.parse(this.#storage?.getItem(PageStorageKey.ROBOT_CAMERA) ?? 'null'));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @returns {THREE.Vector2} The view's size, in CSS pixels.
+   */
+  #size() {
+    return this.#view.renderer.getSize(new THREE.Vector2());
+  }
+
+  /**
+   * @param {{clientX: number, clientY: number}} event A pointer event.
+   * @returns {{x: number, y: number}} Its point, from the view's bottom left.
+   */
+  #pointOf(event) {
+    const canvas = this.#view.renderer.domElement.getBoundingClientRect();
+    return { x: event.clientX - canvas.left, y: canvas.bottom - event.clientY };
+  }
+
+  /**
+   * Move, scale or put back the inset, as an event held from the view asks; a wheel
+   * turn on it does nothing.
+   * @param {Event} event A press, wheel turn or double click on the inset.
+   */
+  #handle(event) {
+    if (event.type === 'pointerdown' && event.button === 0) this.#grab(event);
+    else if (event.type === 'dblclick') this.choose(null);
+  }
+
+  /**
+   * Move the inset, or scale it by a corner, until the pointer goes up.
+   * @param {PointerEvent} event The press on the inset.
+   */
+  #grab(event) {
+    const area = this.#area();
+    const start = this.#pointOf(event);
+    const grip = insetGrip(area, start.x, start.y);
+    if (!grip) return;
+    event.preventDefault();
+    this.#view.renderer.domElement.setPointerCapture?.(event.pointerId);
+    const aspect = this.camera.aspect;
+    this.#drag = (moving) => {
+      const at = this.#pointOf(moving);
+      const moved = grip === InsetGrip.MOVE
+        ? { ...area, x: area.x + at.x - start.x, y: area.y + at.y - start.y }
+        : resizeInset(area, grip, at.x, at.y, aspect);
+      const size = this.#size();
+      this.#place(anchorInset(moved, size.x, size.y), size);
+    };
+    this.#drop = (dropping) => {
+      // the release belongs to the inset, not to a pick behind it
+      dropping.stopImmediatePropagation();
+      this.#drag = null;
+      this.#drop = null;
+      this.choose(this.#choice);
+      this.#hint(dropping);
+    };
+  }
+
+  /**
+   * Show the inset at a placement, kept within the view, without remembering it.
+   * @param {InsetChoice} choice Where to place it.
+   * @param {THREE.Vector2} size The view's size.
+   */
+  #place(choice, size) {
+    const area = insetPlacement(size.x, size.y, this.camera.aspect, choice);
+    this.#choice = anchorInset(area, size.x, size.y);
+    this.#view.requestRender();
+  }
+
+  /**
+   * Show over the inset the pointer of what a press there takes hold of and how to
+   * place it; clear them off it.
+   * @param {PointerEvent|null} event The pointer moving over the canvas, or null when it
+   *   left it.
+   */
+  #hint(event) {
+    if (this.#drag) return;
+    const area = event && this.#area();
+    const point = area && this.#pointOf(event);
+    const grip = point ? insetGrip(area, point.x, point.y) : null;
+    if (!grip && !this.#hinting) return;
+    const canvas = this.#view.renderer.domElement;
+    canvas.style.cursor = grip ? GRIP_CURSORS[grip] : '';
+    canvas.title = grip ? INSET_HINT : '';
+    this.#hinting = Boolean(grip);
   }
 
   /**
@@ -259,8 +590,8 @@ export class RobotCameraView {
    */
   #area() {
     if (!this.drawn) return null;
-    const size = this.#view.renderer.getSize(new THREE.Vector2());
-    return insetPlacement(size.x, size.y, this.camera.aspect);
+    const size = this.#size();
+    return insetPlacement(size.x, size.y, this.camera.aspect, this.#choice);
   }
 
   /**
