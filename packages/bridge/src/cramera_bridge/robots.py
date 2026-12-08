@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from typing_extensions import TYPE_CHECKING, Dict, List, Optional
 
-from cramera_bridge.cameras import SeenDistances
+from cramera_bridge.cameras import CameraDevices, SeenDistances
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose, POSE_PRECISION
 from cramera_protocol.bundle.scene import PartRole, PartSide, RobotCamera, RobotPart
@@ -110,13 +110,18 @@ class RobotParts:
 
     def cameras(self) -> List[CramRobotCamera]:
         """
-        :return: The cameras the robot's annotation names as its parts.
+        :return: The cameras the robot's annotation names as its parts, one of each
+            device: a RealSense's depth and infrared images, or a stereo pair beside
+            the camera between them, are not offered beside the device's default image.
         """
-        return [
-            sensor
-            for sensor in self.robot.all_sensors
-            if isinstance(sensor, CramRobotCamera)
-        ]
+        return CameraDevices.one_per_device(
+            self.world,
+            [
+                sensor
+                for sensor in self.robot.all_sensors
+                if isinstance(sensor, CramRobotCamera)
+            ],
+        )
 
     def camera_descriptions(self) -> List[RobotCamera]:
         """

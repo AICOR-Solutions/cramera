@@ -3,7 +3,10 @@
   run or the replayed recording seen through the default camera of the selected robot,
   with the scene's textures. A robot with several cameras offers each below the switch,
   the default one checked; each camera checked gets an inset of its own, side by side
-  from the corner leftwards. The bridge describes each camera's lens in the robot of
+  from the corner leftwards. Cameras fixed to one part of the robot within 10 cm of each
+  other count as one device and are offered once, by its default image: the HSR offers
+  its stereo cameras, its Xtion and its hand camera, the Stretch its head camera, not
+  each image of its RealSense. The bridge describes each camera's lens in the robot of
   `scene.json` (`RobotDescription.cameras`, `RobotCamera`), places it with every live
   state (`LiveState.camera_poses`, `cameraPoses`) at the pose CRAM gives its optical
   frame, and records that pose per frame (`Trajectory.camera_poses`); older recordings

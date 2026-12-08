@@ -1,11 +1,25 @@
 """
 How far a robot's camera sees: the distances between which a surface counts as seen, for
-the camera view rendered from the world model and for the robot camera of the 3D view.
+the camera view rendered from the world model and for the robot camera of the 3D view;
+and which of a robot's cameras are one device, such as the color, depth and infrared
+images of one RealSense, so the 3D view offers each device once.
 """
 
 from __future__ import annotations
 
+import math
+
+from typing_extensions import TYPE_CHECKING, Hashable, List, Sequence, Tuple
+
+from cramera_bridge.geometry import NumericPose
 from semantic_digital_twin.robots.robot_parts import Camera
+from semantic_digital_twin.world_description.connections import FixedConnection
+
+if TYPE_CHECKING:
+    from semantic_digital_twin.world import World
+    from semantic_digital_twin.world_description.world_entity import (
+        KinematicStructureEntity,
+    )
 
 NEAREST_SURFACE = 0.2
 """
@@ -49,3 +63,87 @@ class SeenDistances:
             :data:`FARTHEST_SURFACE`.
         """
         return min(camera.camera_range.maximum_distance, FARTHEST_SURFACE)
+
+
+DEVICE_REACH = 0.1
+"""
+How far apart, in metres, the optical frames of two cameras fixed to the same part of a
+robot may be and still belong to one device: the images of one RealSense lie within 7 cm
+of each other, a stereo pair within 7 cm of the camera between them, while the HSR's
+Xtion stands 18 cm above its stereo cameras.
+"""
+
+
+class CameraDevices:
+    """
+    The devices among a robot's cameras: cameras fixed to the same part of the robot,
+    with no joint between them, whose optical frames lie within :data:`DEVICE_REACH` of
+    another of them, are one device seen through several images.
+    """
+
+    @classmethod
+    def one_per_device(cls, world: World, cameras: Sequence[Camera]) -> List[Camera]:
+        """
+        :param world: The world holding the cameras.
+        :param cameras: A robot's cameras.
+        :return: One camera of each device, in the cameras' order: the device's default
+            camera, else its first.
+        """
+        mounts = [
+            (
+                cls.rigid_base(world, camera.root),
+                NumericPose.of_entity(world, camera.root).position,
+            )
+            for camera in cameras
+        ]
+        kept = []
+        for group in cls.groups(mounts):
+            members = [cameras[index] for index in group]
+            defaults = [camera for camera in members if camera.default_camera]
+            kept.append((defaults or members)[0])
+        return sorted(kept, key=cameras.index)
+
+    @staticmethod
+    def rigid_base(
+        world: World, entity: KinematicStructureEntity
+    ) -> KinematicStructureEntity:
+        """
+        :param world: The world holding the entity.
+        :param entity: A body or region of the world.
+        :return: The farthest entity above it that no joint moves it against: the part
+            of the robot it is fixed to.
+        """
+        while entity is not world.root:
+            connection = entity.parent_connection
+            if not isinstance(connection, FixedConnection):
+                break
+            entity = connection.parent
+        return entity
+
+    @staticmethod
+    def groups(
+        mounts: Sequence[Tuple[Hashable, Tuple[float, float, float]]],
+        reach: float = DEVICE_REACH,
+    ) -> List[List[int]]:
+        """
+        :param mounts: The part each camera is fixed to and where its optical frame is.
+        :param reach: How far apart two cameras of one device may be.
+        :return: The indices of the cameras of each device, in the cameras' order: those
+            on one part linked by steps no longer than the reach.
+        """
+        device = list(range(len(mounts)))
+
+        def found(index: int) -> int:
+            while device[index] != index:
+                index = device[index]
+            return index
+
+        for first, (base, position) in enumerate(mounts):
+            for second in range(first + 1, len(mounts)):
+                other_base, other_position = mounts[second]
+                if base is other_base and math.dist(position, other_position) <= reach:
+                    device[found(second)] = found(first)
+        groups = {}
+        for index in range(len(mounts)):
+            groups.setdefault(found(index), []).append(index)
+        return list(groups.values())

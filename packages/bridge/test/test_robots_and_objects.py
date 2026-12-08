@@ -6,7 +6,12 @@ from __future__ import annotations
 
 import pytest
 
-from cramera_bridge.cameras import FARTHEST_SURFACE, NEAREST_SURFACE
+from cramera_bridge.cameras import (
+    DEVICE_REACH,
+    FARTHEST_SURFACE,
+    NEAREST_SURFACE,
+    CameraDevices,
+)
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.live.world_model import WorldModelView
@@ -18,6 +23,7 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Handle,
     Milk,
 )
+from semantic_digital_twin.world_description.connections import FixedConnection
 
 # %% robots
 
@@ -100,6 +106,49 @@ def test_the_state_places_the_selected_robot_s_cameras(robot_world):
         state.camera_poses
         == RobotParts(robot_world.world, robot_world.robot).camera_poses()
     )
+
+
+def test_the_images_of_one_realsense_are_one_device():
+    # the Stretch's head: color, depth and both infrared images within 7 cm on one part
+    head = object()
+    mounts = [
+        (head, (0.045, 0.0, 1.322)),
+        (head, (0.045, 0.0, 1.307)),
+        (head, (0.045, 0.0, 1.307)),
+        (head, (0.045, 0.0, 1.257)),
+    ]
+    assert CameraDevices.groups(mounts) == [[0, 1, 2, 3]]
+
+
+def test_a_stereo_pair_is_one_device_and_a_camera_farther_or_on_a_joint_another():
+    head, wrist = object(), object()
+    mounts = [
+        (head, (0.04, 0.0, 0.815)),  # between the stereo cameras
+        (head, (0.04, 0.07, 0.815)),  # left
+        (head, (0.04, -0.07, 0.815)),  # right, 14 cm from the left
+        (head, (-0.06, 0.022, 0.97)),  # the Xtion, 18 cm above
+        (wrist, (0.04, 0.02, 0.815)),  # a hand camera held beside the head
+    ]
+    assert CameraDevices.groups(mounts) == [[0, 1, 2], [3], [4]]
+    assert CameraDevices.groups(mounts, reach=DEVICE_REACH / 2) == [
+        [0],
+        [1],
+        [2],
+        [3],
+        [4],
+    ]
+
+
+def test_a_camera_is_fixed_to_the_part_a_joint_moves(robot_world):
+    camera = robot_world.robot.get_default_camera()
+    base = CameraDevices.rigid_base(robot_world.world, camera.root)
+    assert not isinstance(base.parent_connection, FixedConnection)
+    assert base is CameraDevices.rigid_base(robot_world.world, base)
+
+
+def test_a_robot_with_one_camera_keeps_it(robot_world):
+    camera = robot_world.robot.get_default_camera()
+    assert RobotParts(robot_world.world, robot_world.robot).cameras() == [camera]
 
 
 def test_a_state_without_a_selected_robot_places_no_camera(robot_world):
