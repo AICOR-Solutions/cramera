@@ -21,6 +21,7 @@ import {
   insetPlacement,
   lensAspect,
   resizeInset,
+  uprightTurns,
 } from '../../src/cramera/web/scene/robot-camera.js';
 import { OVERLAY_LAYER } from '../../src/cramera/web/scene/scene-view.js';
 import { PageStorageKey, RobotCameraKey } from '../../src/cramera/web/protocol.js';
@@ -109,6 +110,47 @@ test('a camera whose optical frame looks along x sees along x with z up', () => 
   view.place({ PR2KinectV1: [0, 0, 0, optical.x, optical.y, optical.z, optical.w] });
   closeTo(view.camera.getWorldDirection(new THREE.Vector3()), [1, 0, 0]);
   closeTo(new THREE.Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion), [0, 0, 1]);
+});
+
+/**
+ * @returns {Array<number>} The pose of the Stretch's head camera at its start: its
+ *   optical frame turned a quarter about y, so the image's right is the world's down.
+ */
+function stretchPose() {
+  return [1.0454, 0.99706, 1.32219, 0, Math.SQRT1_2, 0, Math.SQRT1_2];
+}
+
+test('a camera mounted on its side shows its image upright and as high as it is wide', () => {
+  const view = new RobotCameraView(fakeView());
+  view.setLenses([lens()]);
+  view.place({ PR2KinectV1: stretchPose() });
+  assert.equal(view.turns, 1);
+  closeTo(view.camera.getWorldDirection(new THREE.Vector3()), [1, 0, 0]);
+  closeTo(new THREE.Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion), [0, 0, 1]);
+  assert.ok(Math.abs(view.camera.aspect - 1 / lensAspect(lens())) < 1e-12);
+  assert.ok(Math.abs(view.camera.fov - THREE.MathUtils.radToDeg(0.99483)) < 1e-9);
+});
+
+test('the image keeps its turn while the camera tilts, until a new scene', () => {
+  const view = new RobotCameraView(fakeView());
+  view.setLenses([lens()]);
+  view.place({ PR2KinectV1: stretchPose() });
+  // looking straight down, where no turn is nearer upright than another
+  const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+  view.place({ PR2KinectV1: [0, 0, 1, down.x, down.y, down.z, down.w] });
+  assert.equal(view.turns, 1);
+  view.setLenses([lens()]);
+  assert.equal(view.turns, 0);
+  assert.ok(Math.abs(view.camera.aspect - lensAspect(lens())) < 1e-12);
+});
+
+test('an upright camera is not turned and one upside down is turned half', () => {
+  const ahead = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0),
+  )).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
+  assert.equal(uprightTurns(ahead), 0);
+  const upsideDown = ahead.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI));
+  assert.equal(uprightTurns(upsideDown), 2);
 });
 
 // %% showing
