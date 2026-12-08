@@ -9,8 +9,11 @@ import pytest
 from cramera_bridge.cameras import (
     DEVICE_REACH,
     FARTHEST_SURFACE,
+    HOUSING_MARGIN,
+    NEAREST_DRAWN,
     NEAREST_SURFACE,
     CameraDevices,
+    SeenDistances,
 )
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
 from cramera_bridge.geometry import NumericPose
@@ -23,7 +26,19 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Handle,
     Milk,
 )
-from semantic_digital_twin.world_description.connections import FixedConnection
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.world_description.connections import (
+    Connection6DoF,
+    FixedConnection,
+)
+from semantic_digital_twin.world_description.geometry import Box, Scale
+from semantic_digital_twin.world_description.shape_collection import ShapeCollection
+from semantic_digital_twin.world_description.world_entity import Body
+
+from .dataset.worlds import RobotWorld
 
 # %% robots
 
@@ -84,11 +99,57 @@ def test_a_robot_s_camera_names_the_lens_of_its_annotation(robot_world):
     )
 
 
-def test_a_camera_that_names_no_usable_range_shows_what_the_world_model_camera_traces(
+def test_a_camera_shows_what_lies_just_ahead_of_its_housing_as_far_as_it_is_traced(
     robot_world,
 ):
+    # the PR2's head mount reaches 1.1 cm ahead of its kinect
     [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
-    assert (lens.near, lens.far) == (NEAREST_SURFACE, FARTHEST_SURFACE)
+    assert (lens.near, lens.far) == (NEAREST_DRAWN, FARTHEST_SURFACE)
+    assert lens.near < NEAREST_SURFACE
+
+
+def plate_ahead_of_the_camera(fixed: bool) -> RobotWorld:
+    """
+    :param fixed: Whether the plate is fixed to the camera, as its housing is, or moved
+        by a joint, as a gripper is.
+    :return: A PR2 with a plate 4 to 6 cm ahead of its kinect's lens.
+    """
+    robot_world = RobotWorld.build()
+    world = robot_world.world
+    camera = robot_world.robot.get_default_camera()
+    plate = Body(
+        name=PrefixedName(name="plate"),
+        visual=ShapeCollection(shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.02))]),
+    )
+    ahead = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.05)
+    with world.modify_world():
+        if fixed:
+            connection = FixedConnection(
+                parent=camera.root, child=plate, parent_T_connection_expression=ahead
+            )
+        else:
+            connection = Connection6DoF.create_with_dofs(
+                parent=camera.root, child=plate, world=world
+            )
+        world.add_connection(connection=connection)
+    if not fixed:
+        connection.origin = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            z=0.05, reference_frame=camera.root
+        )
+    return robot_world
+
+
+def test_a_housing_that_reaches_into_the_view_is_not_drawn():
+    robot_world = plate_ahead_of_the_camera(fixed=True)
+    camera = robot_world.robot.get_default_camera()
+    near = SeenDistances.nearest_drawn(robot_world.world, camera)
+    assert near == pytest.approx(0.06 + HOUSING_MARGIN, abs=1e-3)
+
+
+def test_what_a_joint_holds_ahead_of_the_camera_stays_drawn():
+    robot_world = plate_ahead_of_the_camera(fixed=False)
+    camera = robot_world.robot.get_default_camera()
+    assert SeenDistances.nearest_drawn(robot_world.world, camera) == NEAREST_DRAWN
 
 
 def test_a_camera_stands_where_its_optical_frame_is_in_the_world(robot_world):

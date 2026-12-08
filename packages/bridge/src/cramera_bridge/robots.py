@@ -125,8 +125,9 @@ class RobotParts:
 
     def camera_descriptions(self) -> List[RobotCamera]:
         """
-        :return: Every camera with the lens it sees through, clipped to the distances
-            the world model camera traces.
+        :return: Every camera with the lens it sees through, drawn from just past its
+            own housing on, so a gripper and what it holds stay in a hand camera's
+            view, as far as the world model camera traces.
         """
         return [
             RobotCamera(
@@ -137,7 +138,7 @@ class RobotParts:
                 vertical_field_of_view=round(
                     float(camera.field_of_view.vertical_angle), POSE_PRECISION
                 ),
-                near=SeenDistances.nearest_surface(camera),
+                near=SeenDistances.nearest_drawn(self.world, camera),
                 far=SeenDistances.farthest_surface(camera),
                 default=camera.default_camera,
             )
