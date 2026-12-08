@@ -78,7 +78,9 @@ class PlannedGraspable(IsGraspable):
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(cls)
+            for annotation in body._world.get_semantic_annotations_by_type(
+                semantic_annotation_type=cls
+            )
             if annotation.root is body
         ]
         return annotation
@@ -120,7 +122,9 @@ class PlannedObjects:
         }
         with world.modify_world():
             for body in bodies.values():
-                world.add_semantic_annotation(PlannedGraspable(root=body))
+                world.add_semantic_annotation(
+                    semantic_annotation=PlannedGraspable(root=body)
+                )
         return bodies
 
     def spawn_one(self, world: World, planned: PlannedObject) -> Body:
@@ -138,15 +142,15 @@ class PlannedObjects:
         pose = PoseText(planned.pose).native(world.root)
         if path.suffix.lower() != URDF_SUFFIX:
             return BodySpecification.mesh(
-                planned.identifier,
-                str(path),
+                name=planned.identifier,
+                filename=str(path),
                 color=(
                     ColorText(planned.color).native()
                     if planned.color is not None
                     else None
                 ),
                 connection_specification=Connection6DoFSpecification(),
-            ).spawn(world, parent_T_self=pose)
+            ).spawn(world=world, parent_T_self=pose)
         # a library model names its meshes relative to its URDF, not to the process
         resolver = CompositePathResolver(
             resolvers=[
@@ -155,7 +159,7 @@ class PlannedObjects:
             ]
         )
         model = URDFParser.from_file(
-            str(path),
+            file_path=str(path),
             prefix=planned.identifier + PREFIX_SEPARATOR,
             path_resolver=resolver,
         ).create_world()
@@ -164,7 +168,7 @@ class PlannedObjects:
             connection = Connection6DoF.create_with_dofs(
                 world=world, parent=world.root, child=model.root
             )
-            world.merge_world(model, root_connection=connection)
-        body = world.get_kinematic_structure_entity_by_id(root)
+            world.merge_world(other=model, root_connection=connection)
+        body = world.get_kinematic_structure_entity_by_id(entity_id=root)
         body.parent_connection.origin = pose
         return body

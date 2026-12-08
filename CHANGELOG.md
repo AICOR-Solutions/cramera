@@ -491,6 +491,30 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- The laboratory's tool goals at a vessel are bound relative to the world rather than to
+  the PR2's base. CRAM binds a goal relative to the robot's root when it starts, and the
+  held base still gives by up to a millimetre while the arm reaches, so the tool stopped
+  0.65 mm beside the glass although its goal counted as reached within 0.5 mm, and the
+  second grasp of the workflow failed with "The glass is not centred between both pads."
+  The tool now stops within 0.03 mm of the glass's axis.
+- The base is held while a vessel is attached to the gripper or let go. No tool goal
+  runs in that tick, so collision avoidance pushed the base a centimetre away each time,
+  6 cm over the workflow's rack stage, until a placing goal lay out of the arm's reach.
+- A recording holds a frame for every tick in which a plan node started or ended, however
+  recent the last frame is. An action that ends within a tick or two, as CRAM's
+  `NavigateAction` does since it sets the odometry, ran between two frames and was
+  recorded without the frames it ran in, so the timeline could not jump to it.
+- The plan builder's end-to-end scenario reads the apartment from iai_maps'
+  `iai_apartment` package, where CRAM reads it since it dropped its own copy from
+  `coraplex/resources/worlds`, and is skipped where the package is not built; the plan
+  builder's README names that path.
+- **A laboratory run's plan is stored with CRAM's mapping and read back.** In a
+  workspace with CRAM's generated database mapping, saving a laboratory run failed with
+  "Class 'PyDAG' cannot be serialized": the node closing the fingers held the search for
+  the pads' contact, and with it the world. It now holds the gripper and the glass, and
+  the grasp is on a container annotation the world holds, so the stored plan names
+  every entity by an id the stored world has. The test of stored plans looked for
+  `PlanMappingDAO`, which CRAM replaced by cramph's `StatechartMappingDAO` (#101).
 - **The laboratory's PR2 holds its base while its gripper opens before a grasp.**
   coraplex's reach opens the gripper at the pre-pose with a bare gripper goal, and
   since giskardpy no longer honours `has_hardware_interface`, collision avoidance could
@@ -771,6 +795,16 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **cramera-bridge follows CRAM main's keyword-only semantic_digital_twin.** Since
+  cram2/cognitive_robot_abstract_machine#1084, semantic_digital_twin's classes and
+  methods take keyword arguments only, so the bridge, the demos and the plan builder
+  failed on CRAM main with "takes 1 positional argument". Every call into CRAM now
+  passes its arguments by name, `PrefixedName(name=..., prefix=...)`,
+  `world.get_body_by_name(name=...)` and `Scale(x=..., y=..., z=...)` among them; the
+  ids of `get_kinematic_structure_entity_by_id` and `get_semantic_annotation_by_id` are
+  now `entity_id`. Since cram2/cognitive_robot_abstract_machine#1147 the same holds for
+  krrood_spatial_math, so `from_xyz_rpy`, `from_xyz_quaternion` and `from_rpy` get
+  their coordinates by name as well. Tested against CRAM 71ceb0afbc (#156).
 - **The meshes submodule follows its renamed repository.** `resources/private_meshes`
   is now checked out from
   [sunava/semantic_digital_twin_meshes](https://github.com/sunava/semantic_digital_twin_meshes),

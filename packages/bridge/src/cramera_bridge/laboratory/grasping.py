@@ -37,7 +37,10 @@ from krrood_spatial_math.spatial_types import (
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
-from semantic_digital_twin.world_description.world_entity import Body
+from semantic_digital_twin.world_description.world_entity import (
+    Body,
+    KinematicStructureEntity,
+)
 
 from cramera.exceptions import ViewerError
 from cramera_bridge.laboratory.mobility import HeldBaseReachAction
@@ -235,7 +238,7 @@ class PadContact:
         The joint the fingers share.
         """
         finger = self.end_effector.fingers[0].root.parent_connection
-        return self.world.get_connection_by_name(finger.raw_dof.name)
+        return self.world.get_connection_by_name(name=finger.raw_dof.name)
 
     @property
     def pads(self) -> List[Body]:
@@ -253,7 +256,7 @@ class PadContact:
         values = []
         for pad in self.pads:
             contact = detector.check_collision_between_bodies(
-                pad, self.body, distance=self.query_distance
+                body_a=pad, body_b=self.body, distance=self.query_distance
             )
             values.append(math.inf if contact is None else contact.distance)
         return PadClearances(*values)
@@ -264,7 +267,10 @@ class PadContact:
         Where the glass lies around its axis, from its collision shapes.
         """
         points = np.concatenate(
-            [shape.mesh_in_frame(self.body).vertices for shape in self.body.collision]
+            [
+                shape.mesh_in_frame(target_frame=self.body).vertices
+                for shape in self.body.collision
+            ]
         )
         return GlassExtent(
             radius=float(np.max(np.hypot(points[:, 0], points[:, 1]))),
@@ -290,7 +296,7 @@ class PadContact:
             metres; infinite when the pad is above or below the glass.
         """
         mesh = trimesh.util.concatenate(
-            [shape.mesh_in_frame(self.body) for shape in pad.collision]
+            [shape.mesh_in_frame(target_frame=self.body) for shape in pad.collision]
         )
         low = max(self.glass.bottom, float(mesh.vertices[:, 2].min()))
         high = min(self.glass.top, float(mesh.vertices[:, 2].max()))
@@ -311,7 +317,9 @@ class PadContact:
         for pad in self.pads:
             points = np.concatenate(
                 [
-                    shape.mesh_in_frame(self.end_effector.tool_frame).vertices
+                    shape.mesh_in_frame(
+                        target_frame=self.end_effector.tool_frame
+                    ).vertices
                     for shape in pad.collision
                 ]
             )
@@ -328,14 +336,18 @@ class PadContact:
         copied = deepcopy(self.world)
         search = PadContact(
             world=copied,
-            end_effector=copied.get_semantic_annotation_by_id(self.end_effector.id),
-            body=copied.get_kinematic_structure_entity_by_id(self.body.id),
+            end_effector=copied.get_semantic_annotation_by_id(
+                entity_id=self.end_effector.id
+            ),
+            body=copied.get_kinematic_structure_entity_by_id(entity_id=self.body.id),
             clearance=self.clearance,
             largest_difference=self.largest_difference,
             query_distance=self.query_distance,
             joint_tolerance=self.joint_tolerance,
         )
-        return JointState.from_mapping({self.connection: search.stop_position()})
+        return JointState.from_mapping(
+            mapping={self.connection: search.stop_position()}
+        )
 
     def state_position(self, state: GripperState) -> float:
         """
@@ -344,7 +356,7 @@ class PadContact:
         :raises GraspGeometryError: When the state commands no finger.
         """
         for connection, value in self.end_effector.get_joint_state_by_type(
-            state
+            state_type=state
         ).items():
             if connection.raw_dof is self.connection.raw_dof:
                 raw = (value - connection.offset) / connection.multiplier
@@ -386,7 +398,9 @@ class PadContact:
         for body in self.end_effector.bodies_with_collision:
             if body in self.pads:
                 continue
-            contact = detector.check_collision_between_bodies(body, self.body)
+            contact = detector.check_collision_between_bodies(
+                body_a=body, body_b=self.body
+            )
             if contact is not None and contact.distance < 0:
                 raise GraspGeometryError(GraspProblem.INTERSECTS)
         return opened
@@ -401,6 +415,39 @@ class CalibratedVesselApproach:
     approach starts :attr:`approach_clearance` from the grasp, whatever the vessel's
     bounding box, and the lift raises the tool frame itself.
     """
+
+    @property
+    def controlled_root(self) -> KinematicStructureEntity:
+        """
+        :return: The world's root, which the tool goals at a vessel are expressed in.
+
+        CRAM expresses the goals of a robot whose base it holds relative to the robot's
+        root and binds them when they start. The held base still gives by up to a
+        millimetre while the arm reaches, which carries such a goal away from the glass
+        by more than the pads' clearance allows. Relative to the world the goal stays at
+        the glass, and the arm makes up for what the base gives.
+        """
+        return self.world.root
+
+    def reattach(
+        self,
+        *,
+        branch_root: KinematicStructureEntity,
+        new_parent: KinematicStructureEntity,
+    ) -> List[StatechartNode]:
+        """
+        :param branch_root: The root of the branch to move.
+        :param new_parent: The entity the branch is moved under.
+        :return: CRAM's reattaching, the base held meanwhile.
+
+        No tool goal runs in the tick the vessel changes its parent, so nothing else
+        holds the base then, and collision avoidance pushes it a centimetre away each
+        time a vessel is taken or let go.
+        """
+        return [
+            Parallel(nodes=[step, *self.keep_base_still()])
+            for step in super().reattach(branch_root=branch_root, new_parent=new_parent)
+        ]
 
     def position_goal(
         self,
@@ -437,11 +484,15 @@ class CalibratedVesselApproach:
     ) -> Pose3Dimensional:
         target = tool_goal.reference_frame
         world = target._world
-        world_T_tool = world.transform(tool_goal, world.root)
+        world_T_tool = world.transform(
+            spatial_object=tool_goal, target_frame=world.root
+        )
         world_T_lift = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
             z=self.retreat_distance, reference_frame=world.root
         )
-        return world.transform(world_T_lift @ world_T_tool, target)
+        return world.transform(
+            spatial_object=world_T_lift @ world_T_tool, target_frame=target
+        )
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
@@ -474,9 +525,19 @@ class PadContactClosing(JointPositionList):
     variable of the statechart.
     """
 
-    contact: PadContact
+    end_effector: EndEffector
     """
-    Finds where the fingers stop at the glass.
+    The gripper whose fingers close.
+    """
+
+    body: Body
+    """
+    The glass.
+    """
+
+    clearance: float = 0.00025
+    """
+    The clearance each pad keeps from the glass, in metres.
     """
 
     goal_state: JointState = field(init=False)
@@ -488,6 +549,22 @@ class PadContactClosing(JointPositionList):
     """
     Where the shared finger joint stops, set when the closing starts.
     """
+
+    @property
+    def contact(self) -> PadContact:
+        """
+        Finds where the fingers stop at the glass, in the world the glass is in.
+
+        The node holds the gripper and the glass and not the search itself, which holds
+        their world: CRAM stores a plan's nodes with their fields, the entities of the
+        world by their id, and a world is not stored as a field.
+        """
+        return PadContact(
+            world=self.body._world,
+            end_effector=self.end_effector,
+            body=self.body,
+            clearance=self.clearance,
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -547,12 +624,9 @@ class VesselGraspingAction(CalibratedVesselApproach, GraspingAction):
             ),
             self.closing_step(
                 closing_goal=PadContactClosing(
-                    contact=PadContact(
-                        world=self.world,
-                        end_effector=gripper,
-                        body=self.grasp_candidate.graspable.root,
-                        clearance=self.contact_clearance,
-                    ),
+                    end_effector=gripper,
+                    body=self.grasp_candidate.graspable.root,
+                    clearance=self.contact_clearance,
                     threshold=self.finger_position_threshold,
                     **(
                         {}

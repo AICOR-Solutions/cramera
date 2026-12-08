@@ -30,7 +30,7 @@ def driven(laboratory_bundle):
     context = demo.build_context(demo.build_world())
     x, y, heading = STAND
     target = Pose3Dimensional.from_xyz_rpy(
-        x, y, yaw=heading, reference_frame=context.world.root
+        x=x, y=y, yaw=heading, reference_frame=context.world.root
     )
     before = list(context.world.collision_manager.temporary_rules)
     PlanPerformance(collision_avoidance=True).perform(

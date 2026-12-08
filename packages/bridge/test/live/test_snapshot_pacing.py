@@ -70,7 +70,7 @@ def move_milk(kitchen, x: float) -> None:
     """
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            x, 0.1, 0.9, reference_frame=kitchen.root
+            x=x, y=0.1, z=0.9, reference_frame=kitchen.root
         )
     )
     kitchen.world.notify_state_change()
@@ -148,6 +148,19 @@ def test_a_state_a_plan_checks_and_restores_is_never_recorded(
     paced.observe_tick(small_plan.statechart, False)
     assert paced.recording.frame_count() == first + 1
     assert recorded_milk_x(paced, kitchen) == pytest.approx(1.0)
+
+
+def test_a_tick_in_which_a_node_started_or_ended_is_recorded_at_once(
+    paced, small_plan, clock
+):
+    paced.begin_plan(small_plan.executor)
+    clock.advance()
+    paced.observe_tick(small_plan.statechart, False)
+    first = paced.recording.frame_count()
+    paced.observe_tick(small_plan.statechart, False)
+    assert paced.recording.frame_count() == first
+    paced.observe_tick(small_plan.statechart, True)
+    assert paced.recording.frame_count() == first + 1
 
 
 def test_a_plan_records_at_its_ticks_and_its_last_state_when_it_ends(

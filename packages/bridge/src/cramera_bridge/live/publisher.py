@@ -497,11 +497,13 @@ class LivePublisher:
     def observe_tick(self, chart: Statechart, changed: bool) -> None:
         """
         Write the waiting changes, evaluate the constraints, publish the statechart and
-        take a state snapshot when one is due.
+        take a state snapshot when one is due or a node started or ended.
 
         :param chart: The statechart the executor ticks.
         :param changed: Whether a node started or ended in the tick, so the plan is
-            published again at once.
+            published again at once and the state is recorded however recent the last
+            snapshot is: an action that ends within a tick or two, as a navigation that
+            sets the odometry does, still runs in a recorded frame.
         """
         with self.world_lock:
             self.activity.tick()
@@ -519,7 +521,7 @@ class LivePublisher:
             self.ticks += 1
             if changed or self.ticks % PLAN_REFRESH_TICKS == 0:
                 self.refresh_plan()
-            if self.pacing.is_due():
+            if changed or self.pacing.is_due():
                 self.take_snapshot()
 
     def refresh_plan(self) -> LivePlan:

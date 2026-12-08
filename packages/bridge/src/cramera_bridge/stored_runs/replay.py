@@ -241,7 +241,7 @@ class StoredRunReplay:
         ambiguous = [name for name in names if len(by_name[name]) > 1]
         if ambiguous:
             raise AmbiguousDegreesOfFreedom(ambiguous)
-        return world.state.column_indices([by_name[name][0] for name in names])
+        return world.state.column_indices(dofs=[by_name[name][0] for name in names])
 
     def show(self, moment: StoredMoment, columns: List[int]) -> None:
         """
@@ -260,7 +260,7 @@ class StoredRunReplay:
         world = self.run.world
         positions = world.state.positions.copy()
         positions[columns] = moment.positions
-        world.state.set_derivative(Derivatives.position, positions)
+        world.state.set_derivative(derivative=Derivatives.position, new_state=positions)
         world.notify_state_change()
 
     def frames(self) -> List[RecordedFrame]:

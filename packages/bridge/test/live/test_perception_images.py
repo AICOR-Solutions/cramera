@@ -76,7 +76,7 @@ class CameraRobot:
         :raises MissingDefaultCameraError: When the robot has none.
         """
         if self.camera is None:
-            raise MissingDefaultCameraError(type(self))
+            raise MissingDefaultCameraError(robot=type(self))
         return self.camera
 
 
@@ -110,29 +110,32 @@ class BoxWorld:
         :return: A new world.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
+        root = Body(name=PrefixedName(name="map"))
         shapes = ShapeCollection(
             shapes=[
-                Box(scale=Scale(0.2, 0.4, 0.4), color=Color.from_rgba(0.8, 0.1, 0.1))
+                Box(
+                    scale=Scale(x=0.2, y=0.4, z=0.4),
+                    color=Color.from_rgba(red=0.8, green=0.1, blue=0.1),
+                )
             ]
         )
-        box = Body(name=PrefixedName("box"), visual=shapes, collision=shapes)
-        optical = Body(name=PrefixedName("camera_optical_frame"))
+        box = Body(name=PrefixedName(name="box"), visual=shapes, collision=shapes)
+        optical = Body(name=PrefixedName(name="camera_optical_frame"))
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=root,
                     child=box,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        2.0, 0.8, 0.8
+                        x=2.0, y=0.8, z=0.8
                     ),
                 )
             )
             # The optical frame's x axis points to the right, its y axis down and its z
             # axis along the heading, the world's z axis up.
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=root,
                     child=optical,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
@@ -141,7 +144,7 @@ class BoxWorld:
                 )
             )
         camera = Camera(
-            name=PrefixedName("camera"),
+            name=PrefixedName(name="camera"),
             root=optical,
             camera_model=FieldOfViewCameraModel(angular_extent=FieldOfView()),
         )
@@ -179,13 +182,16 @@ class RobotBeforeABox:
         robot = RobotWorld.build()
         shapes = ShapeCollection(
             shapes=[
-                Box(scale=Scale(0.4, 0.4, 0.4), color=Color.from_rgba(0.1, 0.4, 0.8))
+                Box(
+                    scale=Scale(x=0.4, y=0.4, z=0.4),
+                    color=Color.from_rgba(red=0.1, green=0.4, blue=0.8),
+                )
             ]
         )
-        box = Body(name=PrefixedName("box"), visual=shapes, collision=shapes)
+        box = Body(name=PrefixedName(name="box"), visual=shapes, collision=shapes)
         with robot.world.modify_world():
             robot.world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=robot.world.root,
                     child=box,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
@@ -207,7 +213,7 @@ class RobotBeforeABox:
         """
         The body whose collision mesh wraps the kinect.
         """
-        return self.robot.world.get_body_by_name("head_mount_link")
+        return self.robot.world.get_body_by_name(name="head_mount_link")
 
     def kinect_seeing(self, camera_range: CameraRange) -> Camera:
         """
@@ -216,7 +222,7 @@ class RobotBeforeABox:
             and the given range.
         """
         return Camera(
-            name=PrefixedName("kinect_with_a_range"),
+            name=PrefixedName(name="kinect_with_a_range"),
             root=self.kinect.root,
             camera_model=self.kinect.camera_model,
             camera_range=camera_range,

@@ -23,7 +23,7 @@ cramera
 - **A URDF as the environment.** The Environment section's **Browse…** opens a picker
   of the viewer's machine's folders and their URDF and xacro files, reopening on the
   folder it showed last; its path field takes such a file's path too, such as
-  `coraplex/resources/worlds/apartment.urdf`. `cramera-bridge` copies it with every mesh
+  `iai_maps/iai_apartment/urdf/apartment.urdf`. `cramera-bridge` copies it with every mesh
   it names (`package://` references resolved) into a new bundle of the local scenes
   (`CRAMERA_DATA/scenes`), which the builder then offers and chooses. Meshes it cannot
   find are named in the page's message and left out.

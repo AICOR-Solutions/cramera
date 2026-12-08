@@ -180,7 +180,7 @@ def test_a_moved_connection_reads_as_moving_then_settles(kitchen):
     tracker.observe(kitchen.world, 0.0)
     kitchen.milk_connection.origin = (
         HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            2.0, 0.0, 0.9, reference_frame=kitchen.root
+            x=2.0, y=0.0, z=0.9, reference_frame=kitchen.root
         )
     )
     tracker.observe(kitchen.world, 10.0)

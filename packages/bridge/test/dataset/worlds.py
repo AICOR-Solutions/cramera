@@ -110,59 +110,65 @@ class KitchenWorld:
         :return: A new kitchen world.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
+        root = Body(name=PrefixedName(name="map"))
         table = Body(
-            name=PrefixedName("table", "kitchen"),
+            name=PrefixedName(name="table", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Box(
-                        scale=Scale(1.0, 0.6, 0.05),
-                        color=Color.from_rgba(0.6, 0.4, 0.2),
+                        scale=Scale(x=1.0, y=0.6, z=0.05),
+                        color=Color.from_rgba(red=0.6, green=0.4, blue=0.2),
                     )
                 ]
             ),
         )
         milk = Body(
-            name=PrefixedName("milk", "kitchen"),
+            name=PrefixedName(name="milk", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Cylinder(
                         width=0.06,
                         height=0.2,
-                        color=Color.from_rgba(0.2, 0.4, 0.8, 0.5),
+                        color=Color.from_rgba(
+                            red=0.2, green=0.4, blue=0.8, opacity=0.5
+                        ),
                     )
                 ]
             ),
         )
         cup = Body(
-            name=PrefixedName("cup", "kitchen"),
+            name=PrefixedName(name="cup", prefix="kitchen"),
             visual=ShapeCollection(shapes=[Mesh(filename=str(CUP_MESH))]),
         )
-        frame = Body(name=PrefixedName("frame", "kitchen"))
+        frame = Body(name=PrefixedName(name="frame", prefix="kitchen"))
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=root,
                     child=table,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        1.0, 0.0, 0.75
+                        x=1.0, y=0.0, z=0.75
                     ),
                 )
             )
             milk_connection = Connection6DoF.create_with_dofs(
                 parent=root, child=milk, world=world
             )
-            world.add_connection(milk_connection)
+            world.add_connection(connection=milk_connection)
             world.add_connection(
-                Connection6DoF.create_with_dofs(parent=root, child=cup, world=world)
+                connection=Connection6DoF.create_with_dofs(
+                    parent=root, child=cup, world=world
+                )
             )
             world.add_connection(
-                Connection6DoF.create_with_dofs(parent=root, child=frame, world=world)
+                connection=Connection6DoF.create_with_dofs(
+                    parent=root, child=frame, world=world
+                )
             )
         milk_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                1.0, 0.1, 0.9, reference_frame=root
+                x=1.0, y=0.1, z=0.9, reference_frame=root
             )
         )
         return cls(
@@ -246,13 +252,13 @@ class TexturedWorld:
         :return: A new textured world.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
+        root = Body(name=PrefixedName(name="map"))
         wall = Body(
-            name=PrefixedName("wall", "kitchen"),
+            name=PrefixedName(name="wall", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Box(
-                        scale=Scale(2.0, 0.1, 1.0),
+                        scale=Scale(x=2.0, y=0.1, z=1.0),
                         texture=Texture(
                             file_path=str(BRICKS_TEXTURE),
                             repeat=(3.0, 3.0),
@@ -263,7 +269,7 @@ class TexturedWorld:
             ),
         )
         panel = Body(
-            name=PrefixedName("panel", "kitchen"),
+            name=PrefixedName(name="panel", prefix="kitchen"),
             visual=ShapeCollection(
                 shapes=[
                     Mesh.from_file(
@@ -274,17 +280,19 @@ class TexturedWorld:
             ),
         )
         bare_panel = Body(
-            name=PrefixedName("bare_panel", "kitchen"),
+            name=PrefixedName(name="bare_panel", prefix="kitchen"),
             visual=ShapeCollection(shapes=[Mesh(filename=str(UV_MAPPED_MESH))]),
         )
         tiled_floor = Body(
-            name=PrefixedName("tiled_floor", "kitchen"),
+            name=PrefixedName(name="tiled_floor", prefix="kitchen"),
             visual=ShapeCollection(shapes=[cls.tile(0.0), cls.tile(2.0)]),
         )
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             for body in (wall, panel, bare_panel, tiled_floor):
-                world.add_connection(FixedConnection(parent=root, child=body))
+                world.add_connection(
+                    connection=FixedConnection(parent=root, child=body)
+                )
         return cls(
             world=world,
             wall=wall,
@@ -354,7 +362,7 @@ class RobotWorld:
         :return: A new world holding a PR2.
         """
         world = URDFParser.from_file(file_path=PR2.get_ros_file_path()).create_world()
-        return cls(world=world, robot=PR2.from_world(world))
+        return cls(world=world, robot=PR2.from_world(world=world))
 
 
 # %% robots of several plans
@@ -383,19 +391,23 @@ class TwoRobots:
         :return: A new world holding the two robots.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
-        bases = [Body(name=PrefixedName("base", name)) for name in ROBOT_NAMES]
+        root = Body(name=PrefixedName(name="map"))
+        bases = [
+            Body(name=PrefixedName(name="base", prefix=name)) for name in ROBOT_NAMES
+        ]
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
             for base in bases:
-                world.add_connection(FixedConnection(parent=root, child=base))
+                world.add_connection(
+                    connection=FixedConnection(parent=root, child=base)
+                )
         robots = [
-            MinimalRobot(name=PrefixedName(name), root=base)
+            MinimalRobot(name=PrefixedName(name=name), root=base)
             for name, base in zip(ROBOT_NAMES, bases)
         ]
         with world.modify_world():
             for robot in robots:
-                world.add_semantic_annotation(robot)
+                world.add_semantic_annotation(semantic_annotation=robot)
         return cls(world=world, robots=robots)
 
     def context(self, robot: MinimalRobot) -> TaskContext:
@@ -478,20 +490,24 @@ class CollidingBoxes:
         :return: A new world of boxes whose collisions are not avoided yet.
         """
         world = World()
-        root = Body(name=PrefixedName("map"))
-        base = Body(name=PrefixedName("base", "robot"))
+        root = Body(name=PrefixedName(name="map"))
+        base = Body(name=PrefixedName(name="base", prefix="robot"))
         arm = Body(
-            name=PrefixedName("arm", "robot"), collision=cls.box(), visual=cls.box()
+            name=PrefixedName(name="arm", prefix="robot"),
+            collision=cls.box(),
+            visual=cls.box(),
         )
         obstacles = {
             name: Body(
-                name=PrefixedName(name, "room"), collision=cls.box(), visual=cls.box()
+                name=PrefixedName(name=name, prefix="room"),
+                collision=cls.box(),
+                visual=cls.box(),
             )
             for name in OBSTACLE_PLACES
         }
         with world.modify_world():
-            world.add_kinematic_structure_entity(root)
-            world.add_connection(FixedConnection(parent=root, child=base))
+            world.add_kinematic_structure_entity(kinematic_structure_entity=root)
+            world.add_connection(connection=FixedConnection(parent=root, child=base))
             lift = ScrewAxisConnection.create_with_dofs(
                 world=world,
                 parent=base,
@@ -503,21 +519,23 @@ class CollidingBoxes:
                     lower_position=0.0, upper_position=LIFT_HEIGHT, maximum_speed=1.0
                 ),
             )
-            world.add_connection(lift)
+            world.add_connection(connection=lift)
             for name, (x, y) in OBSTACLE_PLACES.items():
                 world.add_connection(
-                    FixedConnection(
+                    connection=FixedConnection(
                         parent=root,
                         child=obstacles[name],
                         parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                            x, y, 0.0
+                            x=x, y=y, z=0.0
                         ),
                     )
                 )
-        robot = MinimalRobot(name=PrefixedName("robot"), root=base)
+        robot = MinimalRobot(name=PrefixedName(name="robot"), root=base)
         with world.modify_world():
-            world.set_dofs_has_hardware_interface(list(world.degrees_of_freedom), True)
-            world.add_semantic_annotation(robot)
+            world.set_dofs_has_hardware_interface(
+                dofs=list(world.degrees_of_freedom), value=True
+            )
+            world.add_semantic_annotation(semantic_annotation=robot)
         return cls(world=world, robot=robot, arm=arm, lift=lift, obstacles=obstacles)
 
     @staticmethod
@@ -525,7 +543,9 @@ class CollidingBoxes:
         """
         :return: A cube of :data:`BOX_SIZE`.
         """
-        return ShapeCollection(shapes=[Box(scale=Scale(BOX_SIZE, BOX_SIZE, BOX_SIZE))])
+        return ShapeCollection(
+            shapes=[Box(scale=Scale(x=BOX_SIZE, y=BOX_SIZE, z=BOX_SIZE))]
+        )
 
     def avoid_collisions(self) -> None:
         """
@@ -533,7 +553,7 @@ class CollidingBoxes:
         """
         with self.world.modify_world():
             self.world.collision_manager.add_default_rule(
-                AvoidExternalCollisions(
+                rule=AvoidExternalCollisions(
                     robot=self.robot,
                     buffer_zone_distance=BUFFER_ZONE_DISTANCE,
                     violated_distance=VIOLATED_DISTANCE,

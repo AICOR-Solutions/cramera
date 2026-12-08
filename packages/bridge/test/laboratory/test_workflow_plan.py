@@ -110,8 +110,10 @@ def test_every_vessel_is_set_down_where_the_workflow_takes_it(workflow_plan):
     ]
     for placing, (_, target, _) in zip(placings, expected):
         np.testing.assert_allclose(
-            world.transform(placing.goal_pose, world.root).to_np(),
-            world.transform(target, world.root).to_np(),
+            world.transform(
+                spatial_object=placing.goal_pose, target_frame=world.root
+            ).to_np(),
+            world.transform(spatial_object=target, target_frame=world.root).to_np(),
             atol=1e-12,
         )
 
@@ -158,7 +160,9 @@ def test_each_grasp_approaches_the_way_its_target_opens(workflow_plan):
         pickups, expected_placements(demo, context), strict=True
     ):
         approach = tool_goals(pickup)[0].goal_pose
-        rotation = world.transform(approach, world.root).to_np()
+        rotation = world.transform(
+            spatial_object=approach, target_frame=world.root
+        ).to_np()
         axis = rotation[:3, 0]
         assert np.arccos(np.clip(-axis[2], -1.0, 1.0)) == pytest.approx(
             tilt[station], abs=1e-6
@@ -251,8 +255,8 @@ def test_every_drive_ends_at_a_stand_and_every_other_motion_holds_the_base(
 def test_the_door_and_the_lid_are_opened_and_closed_again(workflow_plan):
     demo, context, plan = workflow_plan
     bench = demo.laboratory.bench
-    door = context.world.get_connection_by_name(bench.refrigerator.door_joint)
-    lid = context.world.get_connection_by_name(bench.centrifuge.lid_joint)
+    door = context.world.get_connection_by_name(name=bench.refrigerator.door_joint)
+    lid = context.world.get_connection_by_name(name=bench.centrifuge.lid_joint)
     positions = {door: [], lid: []}
     for mechanism in of_type(plan, MechanismAction):
         positions[mechanism.joint].append(mechanism.position)

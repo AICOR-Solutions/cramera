@@ -80,14 +80,14 @@ class FakeSynchronizer(ModelChangeCallback):
 def cabinet() -> Cabinet:
     world = World()
     with world.modify_world():
-        root = Body(name=PrefixedName("cabinet"))
-        drawer_body = Body(name=PrefixedName("drawer"))
-        world.add_body(root)
-        world.add_body(drawer_body)
-        degree_of_freedom = DegreeOfFreedom(name=PrefixedName("drawer"))
-        world.add_degree_of_freedom(degree_of_freedom)
+        root = Body(name=PrefixedName(name="cabinet"))
+        drawer_body = Body(name=PrefixedName(name="drawer"))
+        world.add_body(body=root)
+        world.add_body(body=drawer_body)
+        degree_of_freedom = DegreeOfFreedom(name=PrefixedName(name="drawer"))
+        world.add_degree_of_freedom(dof=degree_of_freedom)
         drawer = ScrewAxisConnection(
-            name=PrefixedName("drawer"),
+            name=PrefixedName(name="drawer"),
             parent=root,
             child=drawer_body,
             screw_axis=ScrewAxisConnection.create_prismatic_screw_axis(
@@ -97,7 +97,7 @@ def cabinet() -> Cabinet:
             multiplier=MULTIPLIER,
             offset=OFFSET,
         )
-        world.add_connection(drawer)
+        world.add_connection(connection=drawer)
     world.state[drawer.raw_dof.id].position = WORLD_POSITION
     world.notify_state_change()
     return Cabinet(world=world, drawer=drawer)

@@ -49,7 +49,7 @@ class RegionOverBody:
         :return: The region, added to the world.
         """
         region = Region(
-            name=PrefixedName("drop_zone", "kitchen"),
+            name=PrefixedName(name="drop_zone", prefix="kitchen"),
             area=ShapeCollection(
                 shapes=[
                     Box(
@@ -62,9 +62,9 @@ class RegionOverBody:
             ),
         )
         with world.modify_world():
-            world.add_kinematic_structure_entity(region)
+            world.add_kinematic_structure_entity(kinematic_structure_entity=region)
             world.add_connection(
-                FixedConnection(
+                connection=FixedConnection(
                     parent=body,
                     child=region,
                     parent_T_connection_expression=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(

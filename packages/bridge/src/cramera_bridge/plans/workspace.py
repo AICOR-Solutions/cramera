@@ -75,7 +75,7 @@ def object_directory() -> Optional[Path]:
         not installed.
     """
     try:
-        return Path(PackageUriResolver().resolve(OBJECT_PACKAGE_URI))
+        return Path(PackageUriResolver().resolve(uri=OBJECT_PACKAGE_URI))
     except PackageResolutionError:
         return None
 
