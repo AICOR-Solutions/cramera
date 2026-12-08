@@ -7,16 +7,23 @@ import { FrameAxes } from '../../src/cramera/web/scene/frame-axes.js';
 import {
   INSET,
   INSET_HELD_EVENTS,
+  INSET_HINT,
   InsetEventGuard,
+  InsetGrip,
+  InsetSide,
   RobotCameraView,
+  anchorInset,
   chooseLens,
   hiddenFromInset,
+  insetChoiceOf,
+  insetGrip,
   insetHolds,
   insetPlacement,
   lensAspect,
+  resizeInset,
 } from '../../src/cramera/web/scene/robot-camera.js';
 import { OVERLAY_LAYER } from '../../src/cramera/web/scene/scene-view.js';
-import { RobotCameraKey } from '../../src/cramera/web/protocol.js';
+import { PageStorageKey, RobotCameraKey } from '../../src/cramera/web/protocol.js';
 
 /**
  * @param {Object} fields The fields that differ from the PR2's kinect.
@@ -232,4 +239,205 @@ test('once the view is disposed, the inset holds back no event', () => {
   guard.dispose();
   canvas.dispatchEvent(eventAt('pointerdown', 150));
   assert.deepEqual(reached, ['pointerdown']);
+});
+
+test('a held event is handed to the inset', () => {
+  const canvas = new EventTarget();
+  const handled = [];
+  new InsetEventGuard(canvas, (clientX) => clientX > 100, (event) => handled.push(event.type));
+  canvas.dispatchEvent(eventAt('wheel', 150));
+  canvas.dispatchEvent(eventAt('wheel', 50));
+  assert.deepEqual(handled, ['wheel']);
+});
+
+// %% placing the inset
+
+/**
+ * @param {Object} fields The fields that differ from an inset 400 wide, 20 from the
+ *   right and 30 from the bottom.
+ * @returns {Object} Where a person placed the inset.
+ */
+function choice(fields = {}) {
+  return { width: 400, horizontal: InsetSide.RIGHT, x: 20, vertical: InsetSide.BOTTOM, y: 30, ...fields };
+}
+
+test('a placed inset keeps its distance from its side and edge', () => {
+  assert.deepEqual(insetPlacement(1600, 800, 2, choice()), { x: 1180, y: 30, width: 400, height: 200 });
+  const topLeft = insetPlacement(1600, 800, 2, choice({ horizontal: InsetSide.LEFT, vertical: InsetSide.TOP }));
+  assert.deepEqual(topLeft, { x: 20, y: 570, width: 400, height: 200 });
+});
+
+test('a placed inset stays within the view and no narrower than its narrowest', () => {
+  const far = insetPlacement(1600, 800, 2, choice({ x: -500, y: 5000 }));
+  assert.equal(far.x + far.width + INSET.BORDER, 1600);
+  assert.equal(far.y + far.height + INSET.BORDER, 800);
+  assert.equal(insetPlacement(1600, 800, 2, choice({ width: 10 })).width, INSET.NARROWEST);
+  // as high as a flat view, but for the frame
+  assert.equal(insetPlacement(1600, 300, 2, choice({ width: 5000 })).width, 300 * 2 - 2 * INSET.BORDER);
+});
+
+test('a moved inset keeps to the corner its middle is nearest', () => {
+  const area = { x: 1180, y: 30, width: 400, height: 200 };
+  assert.deepEqual(anchorInset(area, 1600, 800), choice());
+  assert.deepEqual(anchorInset({ ...area, x: 20, y: 570 }, 1600, 800), choice({ horizontal: InsetSide.LEFT, vertical: InsetSide.TOP }));
+  const placed = { x: 300, y: 100, width: 400, height: 200 };
+  assert.deepEqual(insetPlacement(1600, 800, 2, anchorInset(placed, 1600, 800)), placed);
+});
+
+test('a remembered placement is taken only when it is whole', () => {
+  assert.deepEqual(insetChoiceOf(choice()), choice());
+  assert.equal(insetChoiceOf(null), null);
+  assert.equal(insetChoiceOf(choice({ width: 'wide' })), null);
+  assert.equal(insetChoiceOf(choice({ horizontal: 'middle' })), null);
+  assert.equal(insetChoiceOf(choice({ vertical: InsetSide.LEFT })), null);
+});
+
+test('a press near a corner takes the corner, elsewhere on the inset the inset', () => {
+  const area = { x: 100, y: 100, width: 400, height: 200 };
+  assert.equal(insetGrip(area, 102, 298), InsetGrip.TOP_LEFT);
+  assert.equal(insetGrip(area, 498, 298), InsetGrip.TOP_RIGHT);
+  assert.equal(insetGrip(area, 102, 102), InsetGrip.BOTTOM_LEFT);
+  assert.equal(insetGrip(area, 498, 102), InsetGrip.BOTTOM_RIGHT);
+  assert.equal(insetGrip(area, 300, 200), InsetGrip.MOVE);
+  assert.equal(insetGrip(area, 102, 200), InsetGrip.MOVE);
+  assert.equal(insetGrip(area, 50, 200), null);
+});
+
+test('a dragged corner scales the inset about the opposite one and keeps its shape', () => {
+  const area = { x: 1000, y: 50, width: 400, height: 200 };
+  // the top left corner, dragged up and left, about the bottom right one
+  const grown = resizeInset(area, InsetGrip.TOP_LEFT, 800, 260, 2);
+  assert.deepEqual(grown, { x: 800, y: 50, width: 600, height: 300 });
+  // the bottom right corner, dragged in, about the top left one
+  const shrunk = resizeInset(area, InsetGrip.BOTTOM_RIGHT, 1200, 200, 2);
+  assert.deepEqual(shrunk, { x: 1000, y: 150, width: 200, height: 100 });
+  const tiny = resizeInset(area, InsetGrip.BOTTOM_RIGHT, 900, 300, 2);
+  assert.equal(tiny.width, INSET.NARROWEST);
+  assert.equal(tiny.y + tiny.height, 250);
+});
+
+/**
+ * @returns {Storage} A storage in memory.
+ */
+function memoryStorage() {
+  const items = new Map();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => items.set(key, String(value)),
+    removeItem: (key) => items.delete(key),
+  };
+}
+
+/**
+ * @returns {Object} A 3D view 1600 by 800 CSS pixels at the page's top left, whose
+ *   canvas has a pointer and tooltip.
+ */
+function sizedView() {
+  const view = fakeView();
+  const canvas = Object.assign(new EventTarget(), {
+    style: {},
+    title: '',
+    getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 800 }),
+    setPointerCapture() {},
+  });
+  view.renderer = { domElement: canvas, getSize: (target) => target.set(1600, 800) };
+  return view;
+}
+
+/**
+ * @param {string} type The kind of event.
+ * @param {number} x Its distance from the view's left.
+ * @param {number} y Its distance from the view's bottom.
+ * @returns {Event} A press of the main button at that point of the view.
+ */
+function pointerAt(type, x, y) {
+  return Object.assign(new Event(type), { clientX: x, clientY: 800 - y, button: 0, pointerId: 1 });
+}
+
+/**
+ * @param {Object} sceneView The 3D view.
+ * @param {Storage} storage The storage the placement is kept in.
+ * @returns {RobotCameraView} A robot camera view shown and placed, so drawn.
+ */
+function drawnView(sceneView, storage = memoryStorage()) {
+  const view = new RobotCameraView(sceneView, [], storage);
+  view.setLenses([lens()]);
+  view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
+  view.setShown(true);
+  return view;
+}
+
+test('dragging the inset moves it and the browser remembers where', () => {
+  const sceneView = sizedView();
+  const storage = memoryStorage();
+  const view = drawnView(sceneView, storage);
+  const canvas = sceneView.renderer.domElement;
+  const start = insetPlacement(1600, 800, view.camera.aspect);
+  const middle = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+  canvas.dispatchEvent(pointerAt('pointerdown', middle.x, middle.y));
+  canvas.dispatchEvent(pointerAt('pointermove', middle.x - 900, middle.y + 300));
+  canvas.dispatchEvent(pointerAt('pointerup', middle.x - 900, middle.y + 300));
+  const moved = insetPlacement(1600, 800, view.camera.aspect, view.choice);
+  assert.ok(Math.abs(moved.x - (start.x - 900)) < 1e-9);
+  assert.ok(Math.abs(moved.y - (start.y + 300)) < 1e-9);
+  assert.equal(view.choice.horizontal, InsetSide.LEFT);
+  assert.deepEqual(JSON.parse(storage.getItem(PageStorageKey.ROBOT_CAMERA)), view.choice);
+  assert.deepEqual(new RobotCameraView(sizedView(), [], storage).choice, view.choice);
+});
+
+test('the release of a drag picks nothing behind the inset', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const canvas = sceneView.renderer.domElement;
+  const released = [];
+  canvas.addEventListener('pointerup', () => released.push('picking'));
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  canvas.dispatchEvent(pointerAt('pointerdown', area.x + 50, area.y + 50));
+  canvas.dispatchEvent(pointerAt('pointerup', 10, 10));
+  assert.deepEqual(released, []);
+  canvas.dispatchEvent(pointerAt('pointerup', 10, 10));
+  assert.deepEqual(released, ['picking']);
+});
+
+test('dragging a corner scales the inset, a double click puts it back', () => {
+  const sceneView = sizedView();
+  const storage = memoryStorage();
+  const view = drawnView(sceneView, storage);
+  const canvas = sceneView.renderer.domElement;
+  const start = insetPlacement(1600, 800, view.camera.aspect);
+  const corner = { x: start.x + 2, y: start.y + start.height - 2 };
+  canvas.dispatchEvent(pointerAt('pointerdown', corner.x, corner.y));
+  canvas.dispatchEvent(pointerAt('pointermove', corner.x - 100, corner.y + 100));
+  canvas.dispatchEvent(pointerAt('pointerup', corner.x - 100, corner.y + 100));
+  const grown = insetPlacement(1600, 800, view.camera.aspect, view.choice);
+  assert.ok(grown.width > start.width);
+  assert.ok(Math.abs(grown.x + grown.width - (start.x + start.width)) < 1e-9);
+  assert.ok(Math.abs(grown.y - start.y) < 1e-9);
+  canvas.dispatchEvent(pointerAt('dblclick', grown.x + 50, grown.y + 50));
+  assert.equal(view.choice, null);
+  assert.equal(storage.getItem(PageStorageKey.ROBOT_CAMERA), null);
+});
+
+test('a wheel turn on the inset leaves it as it is', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const start = insetPlacement(1600, 800, view.camera.aspect);
+  const wheel = Object.assign(pointerAt('wheel', start.x + 50, start.y + 50), { deltaY: -200, deltaMode: 0 });
+  sceneView.renderer.domElement.dispatchEvent(wheel);
+  assert.equal(view.choice, null);
+});
+
+test('the pointer over the inset shows what a press takes and how to place it', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const canvas = sceneView.renderer.domElement;
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  canvas.dispatchEvent(pointerAt('pointermove', area.x + 50, area.y + 50));
+  assert.equal(canvas.style.cursor, 'move');
+  assert.equal(canvas.title, INSET_HINT);
+  canvas.dispatchEvent(pointerAt('pointermove', area.x + 2, area.y + area.height - 2));
+  assert.equal(canvas.style.cursor, 'nwse-resize');
+  canvas.dispatchEvent(pointerAt('pointermove', 10, 10));
+  assert.equal(canvas.style.cursor, '');
+  assert.equal(canvas.title, '');
 });

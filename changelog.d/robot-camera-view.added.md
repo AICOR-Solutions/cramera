@@ -7,4 +7,7 @@
   optical frame, and records that pose per frame (`Trajectory.camera_poses`); older
   recordings have no camera track and show no robot camera. The robot camera sees only
   the scene and its lights, not the markers, collision checks, axis triads and highlight
-  boxes drawn for people.
+  boxes drawn for people. Dragging the inset moves it, dragging a corner scales it, a
+  double click puts it back in its corner; the browser remembers where it was put
+  (`PageStorageKey.ROBOT_CAMERA`), keeping it to its nearest corner when the view
+  changes size.
