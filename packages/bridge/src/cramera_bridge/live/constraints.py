@@ -175,7 +175,7 @@ class ConstraintMonitorFactory:
             case ConstraintMonitorType.VECTORS_ALIGNED:
                 return VectorsAligned(
                     kinematic_chain=KinematicChain(root=root, tip=tip),
-                    goal_normal=Vector3Dimensional(
+                    reference_normal=Vector3Dimensional(
                         *parameters.numbers(
                             MonitorParameterKey.GOAL_NORMAL, DEFAULT_AXIS
                         ),

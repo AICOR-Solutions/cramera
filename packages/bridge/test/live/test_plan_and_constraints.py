@@ -126,8 +126,9 @@ def test_a_node_renders_every_parameter_it_is_described_by(publisher, small_plan
 def test_a_motion_renders_the_fields_its_class_adds(publisher, kitchen):
     keys = set(publisher.model.object_keys())
     parameters = DesignatorSummary(reaching_the_milk(kitchen)).parameters(keys)
-    assert parameters["tip_link"] == str(kitchen.milk.id)
-    assert parameters["root_link"] == str(kitchen.root.name)
+    assert parameters["kinematic_chain"] == (
+        f"root {kitchen.root.name}, tip {kitchen.milk.id}"
+    )
     assert parameters["goal_pose"] == "1.000, 0.000, 0.900"
 
 

@@ -32,6 +32,7 @@ from krrood.entity_query_language.core.variable import Variable
 from krrood.entity_query_language.query.match import Match
 from semantic_digital_twin.robots.robot_parts import Arm
 from krrood_spatial_math.spatial_types import Pose3Dimensional
+from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import (
     Body,
     SemanticAnnotation,
@@ -222,9 +223,18 @@ class DesignatorSummary:
         """
         :param object_keys: The keys of the published objects.
         :return: The key of the first published object the node names, else the name of
-            the first body it names.
+            the first body it names, the root and the tip of a kinematic chain included.
         """
-        bodies = [value for value in self.values() if isinstance(value, Body)]
+        named = [
+            entity
+            for value in self.values()
+            for entity in (
+                [value.root, value.tip]
+                if isinstance(value, KinematicChain)
+                else [value]
+            )
+        ]
+        bodies = [entity for entity in named if isinstance(entity, Body)]
         for body in bodies:
             if ObjectKey.of(body) in object_keys:
                 return ObjectKey.of(body)
