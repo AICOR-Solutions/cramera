@@ -206,6 +206,12 @@ class FloorRectangle(JsonDocument):
     The largest y coordinate.
     """
 
+    def contains(self, *, x: float, y: float) -> bool:
+        """
+        :return: Whether the point lies within the rectangle, its edges included.
+        """
+        return self.min_x <= x <= self.max_x and self.min_y <= y <= self.max_y
+
 
 class BoxKey(StrEnum):
     """

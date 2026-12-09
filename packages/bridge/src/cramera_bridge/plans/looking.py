@@ -21,7 +21,7 @@ from cramph.composites import Parallel, PausedUntilTrue
 from cramph.node import StatechartNode
 from giskardpy.motion_statechart.monitors.progress_monitors import Stalled
 from giskardpy.motion_statechart.tasks.pointing import Pointing
-from krrood_spatial_math.spatial_types import Point3
+from krrood_spatial_math.spatial_types import Point3Dimensional
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Camera, Neck
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import Body
@@ -109,7 +109,7 @@ class OperationSiteLook:
             return action
         gaze = Pointing(
             kinematic_chain=KinematicChain(root=neck.root, tip=self.camera.root),
-            goal_point=Point3(0.0, 0.0, 0.0, reference_frame=self.target),
+            goal_point=Point3Dimensional(0.0, 0.0, 0.0, reference_frame=self.target),
             pointing_axis=self.camera.viewing_direction,
             threshold=self.reached_within,
         )
@@ -123,7 +123,7 @@ class OperationSiteLook:
             point at it.
         """
         seen = self.camera.is_in_field_of_view(
-            point=Point3(0.0, 0.0, 0.0, reference_frame=self.target)
+            point=Point3Dimensional(0.0, 0.0, 0.0, reference_frame=self.target)
         )
         return View.IN_VIEW if seen else View.OUT_OF_VIEW
 

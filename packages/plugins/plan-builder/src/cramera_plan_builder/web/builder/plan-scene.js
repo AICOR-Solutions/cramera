@@ -16,16 +16,18 @@ import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import URDFLoader from 'urdf-loader';
 
-import { PerceptionReportKey, PlannedObjectKey, PlannedRobotKey, PlanStepKey, ReportedObjectKey, ReportedObjectVerdict } from '../../../protocol.js';
+import { PerceptionReportKey, PlacedBodyKey, PlannedObjectKey, PlannedRobotKey, PlanStepKey, ReportedObjectKey, ReportedObjectVerdict } from '../../../protocol.js';
 import { Bounds } from '../../../scene/bounds.js';
 import { MeshLoading } from '../../../scene/mesh-loading.js';
 import { SceneLighting } from '../../../scene/scene-lighting.js';
 import { SceneLoader } from '../../../scene/scene-loader.js';
 import { SceneView } from '../../../scene/scene-view.js';
 import { applyLayout, missingBodies } from './environment-layout.js';
+import { planePoint, pointerRay } from '../furniture-arranger.js';
 import { PlanPose } from './poses.js';
 import { SceneAxes } from './scene-axes.js';
 import { Footprint, ObjectGrip, STEP_UP, Surfaces } from './surface-place.js';
+import { GhostLook, GhostTrail, PreviewPlayback } from './validation-preview.js';
 
 /**
  * What a marker stands for.
@@ -134,6 +136,8 @@ export const LEGEND = Object.freeze(
     { color: MarkerColor.REACHABLE, shape: LegendShape.RING, label: 'Free-place marker an arm reaches (may still fail validation)' },
     { color: MarkerColor.UNREACHABLE, shape: LegendShape.RING, label: 'Free-place marker the arms cannot reach' },
     { color: MarkerColor.ZONE, shape: LegendShape.AREA, label: 'Zone of the robot profile on the table' },
+    { color: GhostLook.COLOR, shape: LegendShape.GHOST, label: 'Validation: path the robot was checked along (see-through, fainter for earlier steps)' },
+    { color: GhostLook.FAILED_COLOR, shape: LegendShape.GHOST, label: 'Validation: last pose the robot reached in the step that failed' },
     { color: MarkerColor.SEARCH_BOX, shape: LegendShape.EDGE, label: 'Run: box a detection looked in' },
     { color: MarkerColor.GROUNDED, shape: LegendShape.DOT, label: 'Run: where the step expected the object' },
     { color: MarkerColor.TAKEN, shape: LegendShape.EDGE, label: 'Run: perceived object the step took' },
@@ -608,6 +612,12 @@ export class PlanScene {
   #environment = null;
 
   /**
+   * The name of the shown environment, or null.
+   * @type {string|null}
+   */
+  #environmentName = null;
+
+  /**
    * Cancels loading an environment another one replaced.
    * @type {AbortController|null}
    */
@@ -756,6 +766,44 @@ export class PlanScene {
   #canvasListeners = [];
 
   /**
+   * Plays the steps of the validation the page waits for.
+   * @type {PreviewPlayback}
+   */
+  #playback = new PreviewPlayback();
+
+  /**
+   * The ghosts the validation's steps left.
+   * @type {GhostTrail}
+   */
+  #ghosts = new GhostTrail();
+
+  /**
+   * Where the validation played last stands the robot and the objects, which the
+   * markers show over the plan's poses; null while none plays.
+   * @type {import('./validation-preview.js').PlayedMoment|null}
+   */
+  #played = null;
+
+  /**
+   * Whether the ghosts know where the robot's links stood before the first step.
+   * @type {boolean}
+   */
+  #startNoted = false;
+
+  /**
+   * What {@link show} was handed last, to show it again once the robot returns.
+   * @type {Array<*>|null}
+   */
+  #shownLast = null;
+
+  /**
+   * The position each joint the validation's playback turned had before, by robot
+   * model and joint name, so the robot returns to it.
+   * @type {Map<THREE.Object3D, Map<string, number>>}
+   */
+  #turnedJoints = new Map();
+
+  /**
    * @param {Document} document A document.
    * @returns {boolean} Whether its browser can show the 3D view.
    */
@@ -776,7 +824,7 @@ export class PlanScene {
     this.#listeners = listeners;
     this.#loader = new SceneLoader(api);
     this.#view = new SceneView(container);
-    this.#view.scene.add(this.#lighting.group, this.#zones, this.#perception, this.#markers);
+    this.#view.scene.add(this.#lighting.group, this.#zones, this.#perception, this.#markers, this.#ghosts.group);
     this.#axes = new SceneAxes(this.#view, container.ownerDocument);
     this.#showFloor();
     this.#view.controls.addEventListener(ViewEvent.CAMERA_MOVE_STARTED, () => this.#firstFraming.notePersonMoved());
@@ -793,7 +841,7 @@ export class PlanScene {
     this.#listenOnCanvas(ViewEvent.POINTER_MOVE, (event) => this.#dragTo(event));
     this.#listenOnCanvas(ViewEvent.POINTER_UP, (event) => (this.#drag ? this.#endDrag() : this.#pick(event)));
     this.#listenOnCanvas(ViewEvent.POINTER_CANCEL, () => this.#drag && this.#endDrag());
-    this.#view.start(() => false);
+    this.#view.start((seconds) => this.#playValidation(seconds));
   }
 
   /**
@@ -802,37 +850,62 @@ export class PlanScene {
    * @param {string|null} name The bundle's name, or null.
    * @param {Object|null=} layout The bundle's `EnvironmentLayout`, or that of the bundle
    *   it was cut from, which moves the bodies the cut shares with it; or null.
+   * @param {function(number, number): void=} onProgress Called with the loaded and the
+   *   requested files of the bundle.
    * @returns {Promise<void>} Settles once the environment is shown or failed.
    */
-  showEnvironment(name, layout = null) {
-    this.#environmentShown = this.#showEnvironment(name, layout);
+  showEnvironment(name, layout = null, onProgress = () => {}) {
+    this.#environmentShown = this.#showEnvironment(name, layout, onProgress);
     return this.#environmentShown;
   }
 
   /**
    * @param {string|null} name The bundle's name, or null.
    * @param {Object|null} layout The bundle's `EnvironmentLayout`, or null.
+   * @param {function(number, number): void} onProgress Called with the loaded and the
+   *   requested files of the bundle.
    * @returns {Promise<void>} Settles once the environment is shown or failed.
    */
-  async #showEnvironment(name, layout) {
+  async #showEnvironment(name, layout, onProgress) {
     this.#loading?.abort();
     this.#environment?.dispose();
     this.#environment = null;
+    this.#environmentName = null;
     if (name === null) {
       this.#view.content.clear();
       this.#showFloor();
       return;
     }
     const loading = (this.#loading = new AbortController());
-    const loaded = await this.#loader.load(name, this.#view, this.#lighting, loading.signal, () => {}).catch((error) => {
+    const loaded = await this.#loader.load(name, this.#view, this.#lighting, loading.signal, onProgress).catch((error) => {
       if (!loading.signal.aborted) this.#listeners.onError(error);
       return null;
     });
     if (!loaded || loading.signal.aborted) return;
     this.#environment = loaded;
+    this.#environmentName = name;
     const missing = missingBodies(layout, name, applyLayout(loaded.models.environmentModels(), layout));
     if (missing.length) this.#listeners.onError(new Error(`The moved furniture ${missing.join(', ')} is not in ${name}; reset the layout in Scene.`));
     this.#view.requestRender();
+  }
+
+  /**
+   * Move the furniture of the shown environment from one layout to another, in place:
+   * the bodies the first moved go back where the bundle places them, then the second's
+   * stand where it keeps them.
+   * @param {string} name The environment's bundle.
+   * @param {Object|null} before The layout it is shown with, or null.
+   * @param {Object|null} after The layout to show it with, or null.
+   * @returns {boolean} Whether that environment is shown, so its furniture moved; else
+   *   it has to be shown anew.
+   */
+  arrange(name, before, after) {
+    if (this.#environment === null || this.#environmentName !== name) return false;
+    const models = this.#environment.models.environmentModels();
+    applyLayout(models, before, PlacedBodyKey.ORIGINAL);
+    applyLayout(models, after);
+    this.#view.requestRender();
+    return true;
   }
 
   /**
@@ -848,6 +921,7 @@ export class PlanScene {
    *   reached.
    */
   show(state, live = { objects: new Map(), robots: new Map() }, overlay = new SceneOverlay()) {
+    this.#shownLast = [state, live, overlay];
     const postures = live.postures ?? new Map();
     const colors = live.colors ?? new Map();
     const stale = live.stale ?? new Set();
@@ -916,8 +990,125 @@ export class PlanScene {
         PlanScene.#fade(marker);
       }
     }
+    if (this.#played) this.#showMoment(this.#played);
     this.select(this.#selection && this.#byKey.has(this.#selection.key) ? this.#selection : null);
     this.#view.requestRender();
+  }
+
+  // %% watching a validation
+
+  /**
+   * Begin playing a validation: the ghosts of the one before go, and the steps
+   * {@link takeValidationMotion} hands over play one after another.
+   */
+  startValidationPreview() {
+    this.#playback.restart();
+    this.#ghosts.begin(null);
+    this.#startNoted = false;
+    this.#view.requestRender();
+  }
+
+  /**
+   * @param {Array<Object>} motions The `StepMotion`s of the validation's steps grounded
+   *   since, to play after those handed over before.
+   */
+  takeValidationMotion(motions) {
+    this.#playback.enqueue(motions);
+  }
+
+  /**
+   * Say the validation ended: once its steps are played, the robot and the objects
+   * return to where the plan stands them, and the ghosts stay.
+   */
+  endValidationPreview() {
+    this.#playback.end();
+  }
+
+  /**
+   * Remove the ghosts and stop playing, as the plan changed since its validation.
+   */
+  clearValidationTrail() {
+    if (this.#ghosts.size === 0 && !this.#playback.busy) return;
+    this.#ghosts.clear();
+    this.#playback.restart();
+    this.#playback.end();
+    this.#view.requestRender();
+  }
+
+  /**
+   * @param {boolean} shown Whether the ghosts are drawn.
+   */
+  showValidationTrail(shown) {
+    this.#ghosts.show(shown);
+    this.#view.requestRender();
+  }
+
+  /**
+   * Play the validation on for a frame's time: pose the robot and the objects, and leave
+   * the ghosts due.
+   * @param {number} seconds The time since the previous frame.
+   * @returns {boolean} Whether the view changed.
+   */
+  #playValidation(seconds) {
+    const played = this.#playback.advance(seconds);
+    if (!played) return false;
+    for (const ghost of played.ghosts) {
+      const robot = this.#showMoment(ghost.moment);
+      const carried = [...ghost.carried].map((identifier) => this.#byKey.get(new Selection(MarkerKind.OBJECT, identifier).key)).filter(Boolean);
+      this.#ghosts.add(robot, carried, ghost.step, ghost.failed);
+    }
+    if (played.returned) {
+      this.#played = null;
+      for (const [model, joints] of this.#turnedJoints) for (const [joint, position] of joints) model.setJointValue(joint, position);
+      this.#turnedJoints.clear();
+      if (this.#shownLast) this.show(...this.#shownLast);
+      return true;
+    }
+    if (played.moment) {
+      this.#played = played.moment;
+      this.#showMoment(played.moment);
+    }
+    return true;
+  }
+
+  /**
+   * Note the position each joint a moment turns has before the playback first turns it.
+   * @param {THREE.Object3D|undefined} model A robot's model.
+   * @param {Object<string, number>} posture The moment's joint positions by prefixed name.
+   */
+  #noteTurnedJoints(model, posture) {
+    if (!model?.joints) return;
+    if (!this.#turnedJoints.has(model)) this.#turnedJoints.set(model, new Map());
+    const noted = this.#turnedJoints.get(model);
+    for (const name of Object.keys(posture)) {
+      const joint = name.split(JOINT_NAMESPACE_SEPARATOR).at(-1);
+      if (model.joints[joint] && !noted.has(joint)) noted.set(joint, model.joints[joint].angle ?? 0);
+    }
+  }
+
+  /**
+   * Stand the robot and the objects as a moment of the validation does.
+   * @param {import('./validation-preview.js').PlayedMoment} moment The moment.
+   * @returns {THREE.Object3D|null} The robot's marker, or null without one.
+   */
+  #showMoment(moment) {
+    const robot = this.#byKey.get(new Selection(MarkerKind.ROBOT, moment.robot).key) ?? null;
+    if (robot && !this.#startNoted && robot.userData.model) {
+      // the links standing where the plan starts never show as ghosts
+      this.#ghosts.noteStart(robot);
+      this.#startNoted = true;
+    }
+    if (robot) {
+      if (moment.pose) this.#pose(robot, moment.pose);
+      this.#noteTurnedJoints(robot.userData.model, moment.posture);
+      robot.userData.posture = { ...(robot.userData.posture ?? {}), ...moment.posture };
+      PlanScene.#bend(robot);
+    }
+    for (const [identifier, pose] of moment.objects) {
+      const marker = this.#byKey.get(new Selection(MarkerKind.OBJECT, identifier).key);
+      if (marker) this.#pose(marker, pose);
+    }
+    return robot;
   }
 
   /**
@@ -1515,12 +1706,12 @@ export class PlanScene {
     const height = marker.position.z;
     const pointer = { x: event.clientX, y: event.clientY };
     if (this.#onSurfaces && selection.kind === MarkerKind.OBJECT && !marker.userData.slides) {
-      const grip = new ObjectGrip(marker.position.toArray(), this.#ray(event).ray, this.#surfaces(marker));
+      const grip = new ObjectGrip(marker.position.toArray(), pointerRay(this.#view, event).ray, this.#surfaces(marker));
       this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], [marker.position.x, marker.position.y], pointer), height, grip };
       this.#view.controls.enabled = false;
       return;
     }
-    const grip = this.#planePoint(event, height);
+    const grip = planePoint(this.#view, event, height);
     if (!grip) return;
     this.#drag = { drag: new MarkerDrag(selection, [marker.position.x, marker.position.y], grip, pointer), height, grip: null };
     this.#view.controls.enabled = false;
@@ -1537,7 +1728,7 @@ export class PlanScene {
       this.#dragObject(event);
       return;
     }
-    const point = this.#planePoint(event, this.#drag.height);
+    const point = planePoint(this.#view, event, this.#drag.height);
     const position = point && this.#drag.drag.follow(point, { x: event.clientX, y: event.clientY });
     const marker = this.#byKey.get(this.#drag.drag.selection.key);
     if (!position || !marker) return;
@@ -1557,7 +1748,7 @@ export class PlanScene {
     const marker = this.#byKey.get(drag.selection.key);
     if (!marker || !drag.leftClick({ x: event.clientX, y: event.clientY })) return;
     const yaw = new THREE.Euler().setFromQuaternion(marker.quaternion, 'ZYX').z;
-    const position = grip.follow(this.#ray(event).ray, marker.userData.footprint ?? new Footprint(), yaw);
+    const position = grip.follow(pointerRay(this.#view, event).ray, marker.userData.footprint ?? new Footprint(), yaw);
     if (!position) return;
     marker.position.set(...position);
     const answer = this.#listeners.onMove(drag.selection, [...marker.position.toArray(), ...marker.quaternion.toArray()]);
@@ -1578,23 +1769,11 @@ export class PlanScene {
 
   /**
    * @param {PointerEvent} event A pointer event over the canvas.
-   * @returns {THREE.Raycaster} The ray from the camera through the pointer.
-   */
-  #ray(event) {
-    const canvas = this.#view.renderer.domElement.getBoundingClientRect();
-    const pointer = new THREE.Vector2(((event.clientX - canvas.left) / canvas.width) * 2 - 1, 1 - ((event.clientY - canvas.top) / canvas.height) * 2);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(pointer, this.#view.camera);
-    return ray;
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
    * @returns {Selection|null} The marker under the pointer a press grabs (see
    *   {@link preferredMarker}), or null.
    */
   #markerAt(event) {
-    const hits = this.#ray(event)
+    const hits = pointerRay(this.#view, event)
       .intersectObjects([...this.#byKey.values()], true)
       .map((hit) => {
         let current = hit.object;
@@ -1603,17 +1782,6 @@ export class PlanScene {
       })
       .filter(Boolean);
     return preferredMarker(hits, this.#selection);
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
-   * @param {number} height The height of a horizontal plane, in metres.
-   * @returns {Array<number>|null} Where the pointer meets the plane, `[x, y]`, or null
-   *   when it looks past it.
-   */
-  #planePoint(event, height) {
-    const point = this.#ray(event).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -height), new THREE.Vector3());
-    return point ? [point.x, point.y] : null;
   }
 
   /**

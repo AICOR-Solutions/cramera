@@ -28,7 +28,10 @@ from giskardpy.motion_statechart.monitors.safety_monitors import (
     SafetyEnvelope,
     WorkspaceBox,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.world_description.connections import ActiveConnection1DOF
 
 WORKSPACE_MARGIN = 0.01
@@ -100,11 +103,11 @@ class RobotSafety:
                         f"edges"
                     ),
                     tool=edges.tool,
-                    minimum=Point3(
+                    minimum=Point3Dimensional(
                         *np.where(tool < minimum + margin, minimum, minimum + margin),
                         reference_frame=edges.minimum.reference_frame,
                     ),
-                    maximum=Point3(
+                    maximum=Point3Dimensional(
                         *np.where(tool > maximum - margin, maximum, maximum - margin),
                         reference_frame=edges.minimum.reference_frame,
                     ),
@@ -132,7 +135,7 @@ class RobotSafety:
                 continue
             plan_tool = np.linalg.inv(self.world_T_plan()) @ (
                 context.world.compute_forward_kinematics_np(
-                    context.world.root, edges.tool
+                    root=context.world.root, tip=edges.tool
                 )[:, 3]
             )
             box = workspace.box
@@ -155,7 +158,7 @@ class RobotSafety:
         :return: Where the box's tool stands now, in the frame of the box.
         """
         return context.world.compute_forward_kinematics_np(
-            box.minimum.reference_frame, box.tool
+            root=box.minimum.reference_frame, tip=box.tool
         )[:3, 3]
 
     def world_T_plan(self) -> np.ndarray:
@@ -163,8 +166,8 @@ class RobotSafety:
         :return: The pose the plan stands the robot at, in the world's frame.
         """
         pose = self.site.pose
-        return HomogeneousTransformationMatrix.from_xyz_quaternion(
-            pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw
+        return HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+            pos_x=pose.x, pos_y=pose.y, pos_z=pose.z, quat_x=pose.qx, quat_y=pose.qy, quat_z=pose.qz, quat_w=pose.qw
         ).to_np()
 
     def workspace_box(
@@ -180,7 +183,7 @@ class RobotSafety:
         world, robot = context.world, context.robot
         [arm] = RobotArms(robot).arms(ENUM_NAMES.member(Arms, workspace.arm))
         root_T_plan = (
-            np.linalg.inv(world.compute_forward_kinematics_np(world.root, robot.root))
+            np.linalg.inv(world.compute_forward_kinematics_np(root=world.root, tip=robot.root))
             @ self.world_T_plan()
         )
         box = workspace.box
@@ -197,8 +200,8 @@ class RobotSafety:
         return WorkspaceBox(
             constraint=workspace.label,
             tool=arm.end_effector.tool_frame,
-            minimum=Point3(*corners.min(axis=0), reference_frame=robot.root),
-            maximum=Point3(*corners.max(axis=0), reference_frame=robot.root),
+            minimum=Point3Dimensional(*corners.min(axis=0), reference_frame=robot.root),
+            maximum=Point3Dimensional(*corners.max(axis=0), reference_frame=robot.root),
         )
 
     @property

@@ -85,7 +85,7 @@ class CrameraVisualization(WorldVisualization, TickingExecutorExtension):
         """
         return self.is_rendering and self.live.world is executor.context.world
 
-    def after_compile(self, executor: Executor) -> None:
+    def after_compile(self, *, executor: Executor) -> None:
         """
         Start serving the executor's world unless it is served already, and publish the
         plan it compiled.
@@ -96,17 +96,17 @@ class CrameraVisualization(WorldVisualization, TickingExecutorExtension):
         self.progress = self.live.progress()
         self.progress.after_compile(executor=executor)
 
-    def after_recompile(self, executor: StatechartExecutor) -> None:
+    def after_recompile(self, *, executor: StatechartExecutor) -> None:
         """
         Publishes nothing again: the plan is read from the statechart, which keeps the
         nodes it held.
         """
 
-    def after_tick(self, executor: StatechartExecutor) -> None:
+    def after_tick(self, *, executor: StatechartExecutor) -> None:
         if self.progress is not None and self.shows(executor):
             self.progress.after_tick(executor=executor)
 
-    def after_run(self, executor: Executor) -> None:
+    def after_run(self, *, executor: Executor) -> None:
         """
         Publish the state the plan left, then stop serving the world if this extension
         started serving it, which writes the recording with that state.

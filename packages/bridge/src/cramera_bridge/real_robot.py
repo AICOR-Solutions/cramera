@@ -2,9 +2,9 @@
 The real robot a run moves: the Giskard that commands it, the preflight checking that
 its drivers are up before a run starts, and reading where it stands.
 
-Run as ``cramera-preflight`` (or ``python -m cramera_bridge.real_robot``), the preflight
-prints what a real run would miss and ends with a nonzero status when anything is
-missing.
+What a robot's drivers are reached by, which topics and which Giskard, is given here as
+values; :mod:`cramera_bridge.real_robot_interface` reads them from the robot's
+description and its profile, and runs the preflight as ``cramera-preflight``.
 """
 
 from __future__ import annotations
@@ -38,11 +38,6 @@ from cramera.process_sessions import ProcessSession
 from cramera_bridge.exceptions import JointStatesNotReceived
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.plan_builder import RequiredTopic
-from semantic_digital_twin.robots.tracy import (
-    TracyParallelGripperCommandTopic,
-    TracyTopic,
-    TracyVelocityCommandTopic,
-)
 from semantic_digital_twin.world import World
 
 # %% Giskard
@@ -53,16 +48,16 @@ class RealRobotVariable(StrEnum):
     The environment variables a deployment configures its real runs with.
     """
 
-    GISKARD_SCRIPT = "CRAMERA_GISKARD_SCRIPT"
+    GISKARD = "CRAMERA_GISKARD"
     """
-    The :class:`GiskardScript` a real run starts Giskard with; the one commanding the
+    The :class:`GiskardChoice` of the Giskard a real run starts; the one commanding the
     real robot when it is not set.
     """
 
     GISKARD_OWNER = "CRAMERA_GISKARD_OWNER"
     """
     Set in the environment of a Giskard a real run started, to the process identity of
-    that run; it tells a Giskard of this platform from a foreign one.
+    that run; it tells a Giskard a cramera run started from a foreign one.
     """
 
 
@@ -77,47 +72,49 @@ How the arguments of a Giskard's process begin, as a module or a launched progra
 """
 
 
-class GiskardScript(StrEnum):
+class GiskardChoice(StrEnum):
     """
-    The scripts of giskardpy that run a Giskard for Tracy as a ROS node, started as a
-    process of their own; no launch file, so nothing else, such as RViz or an
-    interactive marker sending goals, starts with them.
+    Which of the robot's Giskards a real run starts.
     """
 
-    VELOCITY = "tracy_velocity"
+    COMMANDING = "commanding"
     """
-    A Giskard commanding the velocity controllers of the real Tracy, reading its joint
-    states and its robot description (``/robot_description``) from its drivers.
-    """
-
-    STANDALONE = "tracy_standalone"
-    """
-    A Giskard simulating Tracy's arms instead of commanding them, needing no driver.
+    The Giskard commanding the real robot's controllers, reading its joint states and
+    its robot description from its drivers.
     """
 
-    @property
-    def module(self) -> str:
-        """
-        The module running the Giskard as its main module.
-        """
-        return f"giskardpy.middleware.ros2.scripts.iai_robots.tracy.{self.value}"
-
-    @property
-    def commands_the_real_robot(self) -> bool:
-        """
-        Whether the Giskard it starts moves the real robot, and reads its drivers.
-        """
-        return self is GiskardScript.VELOCITY
+    SIMULATING = "simulating"
+    """
+    The Giskard simulating the robot's arms instead of commanding them, needing no
+    driver, for a rehearsal.
+    """
 
     @classmethod
-    def from_environment(cls, environment: Mapping[str, str]) -> GiskardScript:
+    def from_environment(cls, environment: Mapping[str, str]) -> GiskardChoice:
         """
-        :param environment: The process environment, which may name the script.
-        :return: The script it names, else :attr:`VELOCITY`.
+        :param environment: The process environment, which may name the choice.
+        :return: The choice it names, else :attr:`COMMANDING`.
         """
-        return cls(
-            environment.get(RealRobotVariable.GISKARD_SCRIPT, cls.VELOCITY.value)
-        )
+        return cls(environment.get(RealRobotVariable.GISKARD, cls.COMMANDING.value))
+
+
+@dataclass(frozen=True)
+class GiskardScript:
+    """
+    A script of giskardpy that runs a Giskard for a robot as a ROS node, started as a
+    process of its own; no launch file, so nothing else, such as RViz or an
+    interactive marker sending goals, starts with it.
+    """
+
+    module: str
+    """
+    The module running the Giskard as its main module.
+    """
+
+    commands_the_real_robot: bool
+    """
+    Whether the Giskard it starts moves the real robot, and reads its drivers.
+    """
 
 
 class ProcessControl(IntEnum):
@@ -214,7 +211,7 @@ class GiskardProcess:
 class RunningGiskard:
     """
     A Giskard process this process sees, and the run that started it if it is one of
-    this platform's.
+    a cramera run's.
     """
 
     pid: int
@@ -259,7 +256,7 @@ class RunningGiskard:
     @property
     def is_left_behind(self) -> bool:
         """
-        Whether a run of this platform started it and ended without ending it, as a
+        Whether a cramera run started it and ended without ending it, as a
         killed run did.
         """
         return self.owner is not None and not psutil.pid_exists(self.owner)
@@ -267,7 +264,7 @@ class RunningGiskard:
     @classmethod
     def end_left_behind(cls) -> list[int]:
         """
-        End every Giskard a run of this platform left behind, as its run would have
+        End every Giskard a cramera run left behind, as its run would have
         (interrupted, so it commands zero velocities, and killed if it does not end);
         a foreign Giskard is never touched.
 
@@ -282,11 +279,35 @@ class RunningGiskard:
         """
         :return: Its process and whose it is, as a person reads it.
         """
-        whose = "foreign" if self.owner is None else "started by this platform"
+        whose = "foreign" if self.owner is None else "started by a cramera run"
         return f"pid {self.pid}, {whose}"
 
 
 # %% halting the arms
+
+
+@dataclass(frozen=True)
+class ArmCommand:
+    """
+    The topic an arm's velocity controller takes its commands on, and how many joint
+    velocities a command holds; the controller refuses a command of another length.
+    """
+
+    topic: str
+    """
+    The topic.
+    """
+
+    joints: int
+    """
+    How many joints the controller commands.
+    """
+
+    def zero(self) -> Float64MultiArray:
+        """
+        :return: The command holding every joint still.
+        """
+        return Float64MultiArray(data=[0.0] * self.joints)
 
 
 @dataclass
@@ -297,14 +318,9 @@ class ArmHalt:
     killed before it could.
     """
 
-    command_topics: Sequence[str] = tuple(TracyVelocityCommandTopic)
+    commands: Sequence[ArmCommand]
     """
-    The topics the arms' velocity controllers take their commands on.
-    """
-
-    joints_per_arm: int = 6
-    """
-    How many joints each controller commands; it refuses a command of another length.
+    The arms' velocity commands.
     """
 
     acknowledgement_timeout: float = 1.0
@@ -312,9 +328,11 @@ class ArmHalt:
     How long, in seconds, each controller may take to acknowledge the command.
     """
 
-    publishers: list[Publisher] = field(default_factory=list, init=False)
+    publishers: list[tuple[ArmCommand, Publisher]] = field(
+        default_factory=list, init=False
+    )
     """
-    The publishers of the commands while :meth:`ready`.
+    Each arm's command and its publisher while :meth:`ready`.
     """
 
     @contextmanager
@@ -327,10 +345,10 @@ class ArmHalt:
         :return: This halt.
         """
         with ExitStack() as ready:
-            for topic in self.command_topics:
-                publisher = node.create_publisher(Float64MultiArray, topic, 10)
+            for command in self.commands:
+                publisher = node.create_publisher(Float64MultiArray, command.topic, 10)
                 ready.callback(node.destroy_publisher, publisher)
-                self.publishers.append(publisher)
+                self.publishers.append((command, publisher))
             ready.callback(self.publishers.clear)
             yield self
 
@@ -341,12 +359,12 @@ class ArmHalt:
         :return: Whether a controller took the command on every topic and acknowledged
             it in time.
         """
-        for publisher in self.publishers:
-            publisher.publish(Float64MultiArray(data=[0.0] * self.joints_per_arm))
+        for command, publisher in self.publishers:
+            publisher.publish(command.zero())
         acknowledged = [
             publisher.wait_for_all_acked(Duration(seconds=self.acknowledgement_timeout))
             and publisher.get_subscription_count() > 0
-            for publisher in self.publishers
+            for _, publisher in self.publishers
         ]
         return all(acknowledged)
 
@@ -356,7 +374,7 @@ class ArmHalt:
         """
         return {
             publisher.topic_name: publisher.get_subscription_count()
-            for publisher in self.publishers
+            for _, publisher in self.publishers
         }
 
     def discovered(self, timeout: float) -> bool:
@@ -366,7 +384,7 @@ class ArmHalt:
         """
         deadline = time.monotonic() + timeout
         while any(
-            publisher.get_subscription_count() == 0 for publisher in self.publishers
+            publisher.get_subscription_count() == 0 for _, publisher in self.publishers
         ):
             if time.monotonic() >= deadline:
                 return False
@@ -444,15 +462,10 @@ class ArmStandstill(ExecutorExtension):
 # %% preflight
 
 
-class OrbbecCameraTopic(StrEnum):
-    """
-    The topics the Orbbec camera's driver publishes the images RoboKudo reads on, as it
-    names them by default.
-    """
-
-    COLOR = "/camera/color/image_raw"
-    DEPTH = "/camera/depth/image_raw"
-    COLOR_CAMERA_INFO = "/camera/color/camera_info"
+ARM_WATCHDOG_MODULE = "cramera_bridge.arm_watchdog"
+"""
+The module the arm watchdog runs as.
+"""
 
 
 class ArmWatchdogTopic(StrEnum):
@@ -619,8 +632,10 @@ class PreflightReport:
         """
         return "\n".join([*(check.to_text() for check in self.checks), self.verdict()])
 
-    def refusal(self) -> str:
+    def refusal(self, guide: Optional[str] = None) -> str:
         """
+        :param guide: Where a person reads how to bring the real robot up, as the robot
+            profile names it; None names none.
         :return: Why a run was refused before anything moved and what to do, as a
             person reads it.
         """
@@ -628,26 +643,41 @@ class PreflightReport:
         remedies = []
         if RequirementKind.ARM_WATCHDOG in kinds:
             remedies.append(
-                "Restart the arm watchdog with ./aicor start in the platform folder"
+                f"Restart the arm watchdog (python -m {ARM_WATCHDOG_MODULE})"
             )
         if kinds - {RequirementKind.ARM_WATCHDOG}:
-            remedies.append("Start what is missing (see docs/real-tracy.md)")
+            remedies.append("Start what is missing")
+        if guide is not None:
+            remedies.append(f"See {guide}")
         return f"{self.verdict()} Nothing moved. {'. '.join(remedies)}."
 
 
 @dataclass(frozen=True)
 class RealRobotPreflight:
     """
-    Checks that the drivers a real run needs are up, before it starts Giskard; the
-    defaults are those of Tracy.
+    Checks that the drivers a real run needs are up, before it starts Giskard; what
+    they are is the robot's (see :mod:`cramera_bridge.real_robot_interface`).
     """
 
-    giskard_script: GiskardScript = field(
-        default_factory=lambda: GiskardScript.from_environment(os.environ)
-    )
+    giskard_script: GiskardScript
     """
     The script the run starts Giskard with; one simulating the arms needs no arm driver
     and no camera.
+    """
+
+    joint_state_topics: Sequence[str]
+    """
+    The topics the arms' drivers publish their joint positions on.
+    """
+
+    gripper_action_servers: Sequence[str]
+    """
+    The actions the grippers' drivers serve.
+    """
+
+    camera_topics: Sequence[str] = ()
+    """
+    The topics the perception reads the camera's images from.
     """
 
     wait_seconds: float = 15.0
@@ -664,24 +694,6 @@ class RealRobotPreflight:
     robot_description_topic: str = "/robot_description"
     """
     The topic Giskard reads the robot's model from.
-    """
-
-    joint_state_topics: Sequence[str] = (
-        TracyTopic.LEFT_ARM_JOINT_STATES,
-        TracyTopic.RIGHT_ARM_JOINT_STATES,
-    )
-    """
-    The topics the arms' drivers publish their joint positions on.
-    """
-
-    gripper_action_servers: Sequence[str] = tuple(TracyParallelGripperCommandTopic)
-    """
-    The actions the grippers' drivers serve.
-    """
-
-    camera_topics: Sequence[str] = tuple(OrbbecCameraTopic)
-    """
-    The topics RoboKudo reads the camera's images from.
     """
 
     requires_arm_watchdog: bool = False
@@ -706,7 +718,7 @@ class RealRobotPreflight:
         checks = [
             PreflightCheck(
                 RequirementKind.GISKARD_SCRIPT,
-                self.giskard_script.value,
+                self.giskard_script.module,
                 GiskardProcess(self.giskard_script).is_installed,
             ),
             *(
@@ -898,7 +910,7 @@ class ReportedPosture:
     Where the real robot stands, as its drivers report its joint positions.
     """
 
-    joint_state_topics: Sequence[str] = RealRobotPreflight.joint_state_topics
+    joint_state_topics: Sequence[str]
     """
     The topics the drivers publish the joint positions on.
     """
@@ -932,24 +944,5 @@ class ReportedPosture:
                 raise JointStatesNotReceived(silent)
         for message in received.values():
             for name, position in zip(message.name, message.position):
-                world.get_connection_by_name(name).position = position
+                world.get_connection_by_name(name=name).position = position
         world.notify_state_change()
-
-
-# %% command
-
-
-def main() -> None:
-    """
-    ``cramera-preflight``: print what a real run would miss of the robot's drivers,
-    ending with status 1 when anything is missing; the script the run would start
-    Giskard with is read from the environment.
-    """
-    with SpinningNode("cramera_preflight").running() as node:
-        report = RealRobotPreflight().check(node)
-    print(report.to_text(), flush=True)
-    sys.exit(0 if report.ready else 1)
-
-
-if __name__ == "__main__":
-    main()

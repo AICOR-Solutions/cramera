@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from cramera.http.messages import HttpMethod
+from cramera.http.messages import HttpMethod, json_body
 from cramera.http.server import RequestAnswerer
 from cramera.http.messages import Response
 from cramera_plan_builder.demos import DemoTemplate
@@ -45,7 +45,9 @@ from cramera_protocol.geometry import FloorRectangle, Pose
 from cramera_protocol.goal_editors import GoalEditorRoute, GoalGeneration
 from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
+    PlanBuilderCatalogKey,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanBuilderVariable,
     RunMode,
     RunRequest,
@@ -55,7 +57,7 @@ from cramera_protocol.plan_builder import (
 from cramera_protocol.robot_profile import RobotProfileVariable
 from cramera_protocol.validation import ValidationRequest
 
-from .conftest import send
+from .conftest import installed, send
 from .dataset.demo_source import demo_document
 from .dataset.given_workspace import DATASET
 from .test_goal_editors import entry_point
@@ -74,15 +76,6 @@ def standing(*, x: float, y: float, angle: float = 0.0) -> Pose:
     :return: A pose on the floor at the point, turned about the vertical.
     """
     return Pose(x, y, 0.0, 0.0, 0.0, math.sin(angle / 2), math.cos(angle / 2))
-
-
-def stand_in_modules() -> CramModules:
-    """
-    :return: Modules that say the CRAM workspace is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def furnished_plugin(
@@ -106,11 +99,11 @@ def furnished_plugin(
         demo_preparations=(),
         arrangements=EnvironmentArrangements(
             interpreter=str(DATASET / "arranging_interpreter.py"),
-            modules=stand_in_modules(),
+            modules=installed(),
         ),
         validations=PlanValidations(
             interpreter=str(DATASET / "validating_interpreter.py"),
-            modules=stand_in_modules(),
+            modules=installed(),
         ),
     )
 
@@ -190,6 +183,29 @@ def test_a_layout_the_twin_admits_is_kept_with_the_bundles_places_and_tops(answe
     expected = EnvironmentLayout(environment="lab", bodies=[moved_table()])
     assert saved == LayoutSaving(layout=expected)
     assert catalog(answerer).layouts == [expected]
+
+
+def test_a_kept_or_reset_layout_reaches_the_pages_that_follow_the_layouts_at_once(
+    answerer, plugin
+):
+    signal = plugin.routes_built.layout_changes
+    before = signal.generation
+    save(answerer, Table__table=standing(x=1.0, y=0.3))
+    assert signal.generation == before + 1
+    layouts = {topic.name: topic for topic in plugin.topics()}[PlanBuilderTopic.LAYOUTS]
+    assert (
+        json.loads(json_body(layouts.read()))
+        == json.loads(send(answerer, HttpMethod.GET, PlanBuilderRoute.CATALOG).body)[
+            PlanBuilderCatalogKey.LAYOUTS
+        ]
+    )
+    send(
+        answerer,
+        HttpMethod.POST,
+        PlanBuilderRoute.LAYOUT_RESET,
+        json.dumps(LayoutReset(environment="lab").to_json()).encode(),
+    )
+    assert signal.generation == before + 2
 
 
 def test_a_saved_layout_replaces_the_kept_one_as_a_whole(answerer):

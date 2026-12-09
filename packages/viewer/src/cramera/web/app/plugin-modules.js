@@ -3,6 +3,7 @@
  * information lists, each given the same context the built-in parts use.
  */
 
+import { SceneOffers } from '../core/scene-offers.js';
 import { PluginKey, ViewerInfoKey } from '../protocol.js';
 
 // %% offered worlds
@@ -21,8 +22,11 @@ export class WorldOffer {
    *   a world where nothing moves, such as a twin staged to be looked at, goes without.
    * @param {function(): Promise<void>=} published Settles once the world is published,
    *   so the page asks its publisher nothing before; at once by default.
+   * @param {string|null=} topics The prefix of the publisher's topics in the viewer's
+   *   update stream, such as `plan-builder/live`, which the page follows instead of
+   *   asking the publisher again and again; null when the stream does not follow it.
    */
-  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true, published = async () => {}) {
+  constructor(address, waiting = 'Waiting for the world to be published.', following = 'Showing the world, live.', ended = 'The world is no longer published; the view shows its last state.', badged = true, published = async () => {}, topics = null) {
     /**
      * The live publisher's address.
      * @type {string}
@@ -53,6 +57,11 @@ export class WorldOffer {
      * @type {function(): Promise<void>}
      */
     this.published = published;
+    /**
+     * The prefix of the publisher's topics in the update stream, or null.
+     * @type {string|null}
+     */
+    this.topics = topics;
   }
 }
 
@@ -92,7 +101,8 @@ export class WorldOffers {
 /**
  * What a plugin module receives: the event bus, the side panels, the viewer's routes,
  * the 3D view, the query slot, the viewer's information, the worlds offered to the
- * scene page, its place for next steps and its Knowledge panel.
+ * scene page, its place for next steps, its Knowledge panel and the scenes the scene
+ * picker offers to make.
  */
 export class PluginContext {
   /**
@@ -108,8 +118,10 @@ export class PluginContext {
    *   plugins offer, such as a link to their page, or null where there is none.
    * @param {import('../panels/knowledge-panel.js').KnowledgePanel|null} knowledge The
    *   scene page's Knowledge panel, which plugins add views to, or null.
+   * @param {SceneOffers=} scenes The scenes plugins offer to make when first opened,
+   *   which the scene picker offers beside the saved bundles.
    */
-  constructor(bus, panels, api, view, query, info, worlds = new WorldOffers(), actions = null, knowledge = null) {
+  constructor(bus, panels, api, view, query, info, worlds = new WorldOffers(), actions = null, knowledge = null, scenes = new SceneOffers()) {
     /**
      * The application's event bus.
      * @type {import('../core/event-bus.js').EventBus}
@@ -156,6 +168,11 @@ export class PluginContext {
      * @type {import('../panels/knowledge-panel.js').KnowledgePanel|null}
      */
     this.knowledge = knowledge;
+    /**
+     * The scenes plugins offer to make when first opened.
+     * @type {SceneOffers}
+     */
+    this.scenes = scenes;
   }
 
   /**
@@ -163,7 +180,7 @@ export class PluginContext {
    *   have no tab, as the top bar shows them.
    */
   withoutTabs() {
-    return new PluginContext(this.bus, this.panels.withoutTabs(), this.api, this.view, this.query, this.info, this.worlds, this.actions, this.knowledge);
+    return new PluginContext(this.bus, this.panels.withoutTabs(), this.api, this.view, this.query, this.info, this.worlds, this.actions, this.knowledge, this.scenes);
   }
 }
 

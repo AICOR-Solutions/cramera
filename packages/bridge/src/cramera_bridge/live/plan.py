@@ -31,7 +31,7 @@ from giskardpy.motion_statechart.graph_node import MotionStatechartNode
 from krrood.entity_query_language.core.variable import Variable
 from krrood.entity_query_language.query.match import Match
 from semantic_digital_twin.robots.robot_parts import Arm
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import (
     Body,
@@ -98,6 +98,12 @@ Separates the class a match matches from what it states about the class's fields
 OPEN_VALUE = "any"
 """
 Precedes the type of a value a designator leaves open, to be found when it runs.
+"""
+
+POSE_SET_ON_START = "set when it starts"
+"""
+Renders a pose a node is given only once it starts, such as where a place lowers the
+object it holds, which depends on how it is held then.
 """
 
 
@@ -302,7 +308,8 @@ class DesignatorSummary:
             designator; a description nested deeper is named by its class.
         :return: The value as the viewer shows it: a class by its name, an enumeration
             member by its name, a body by its published key else its name, an annotation
-            by its name, a pose by its position, or as open while it is not set yet, a boolean as on or off, a list by its
+            by its name, a pose by its position unless it is set only when the node
+            starts, a boolean as on or off, a list by its
             items, a nested description by its fields, and anything else by its text.
         """
         if isinstance(value, type):
@@ -314,10 +321,9 @@ class DesignatorSummary:
             return key if key in object_keys else str(value.name)
         if isinstance(value, SemanticAnnotation):
             return str(value.name)
-        if isinstance(value, Pose) and not value.is_constant():
-            # a pose an action sets once it starts, such as where a place releases
-            return f"{OPEN_VALUE} {type(value).__name__}"
-        if isinstance(value, Pose):
+        if isinstance(value, Pose3Dimensional) and not value.is_constant():
+            return POSE_SET_ON_START
+        if isinstance(value, Pose3Dimensional):
             return PARAMETER_SEPARATOR.join(
                 COORDINATE_FORMAT.format(float(coordinate))
                 for coordinate in value.position.to_np()[:3]

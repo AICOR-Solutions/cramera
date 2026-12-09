@@ -12,6 +12,7 @@ from pathlib import Path
 from typing_extensions import Any, List
 
 from cramera.exceptions import ViewerError
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH
 
 # %% base
 
@@ -144,8 +145,8 @@ class InvalidPlanName(PlanBuilderError):
 
     def message(self) -> str:
         return (
-            f"{self.name!r} cannot be a plan's name: use 1 to 64 letters, digits, "
-            f"spaces, '_' or '-', with no space at the start or end."
+            f"{self.name!r} cannot be a plan's name: use 1 to {MAXIMUM_SCENE_NAME_LENGTH} "
+            f"letters, digits, spaces, '_' or '-', with no space at the start or end."
         )
 
 

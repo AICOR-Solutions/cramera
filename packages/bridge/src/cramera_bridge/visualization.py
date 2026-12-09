@@ -24,6 +24,7 @@ from cramera_bridge.live.marker_topics import MarkerTopicConfiguration
 from cramera_bridge.live.publisher import LivePublisher
 from cramera_bridge.live.server import LIVE_HOST, LIVE_PORT, LiveServer
 from cramera_protocol.live_messages import RecordingState
+from cramera_protocol.robot_task import RobotTask
 from cramera_bridge.questions.live import WorldHighlightKeys
 from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
 from cramph.executor import Executor, StatechartExecutor, TickingExecutorExtension
@@ -124,7 +125,7 @@ class PublishedPlanProgress(TickingExecutorExtension, StateHistoryObserver):
     The newest state of the statechart whose changes were published.
     """
 
-    def after_compile(self, executor: Executor) -> None:
+    def after_compile(self, *, executor: Executor) -> None:
         """
         Publish the plan the executor compiled, and the nodes its first tick started,
         and follow every state its history records.
@@ -133,16 +134,16 @@ class PublishedPlanProgress(TickingExecutorExtension, StateHistoryObserver):
         executor.statechart.state_history.add_observer(observer=self)
         self.report(executor)
 
-    def after_recompile(self, executor: StatechartExecutor) -> None:
+    def after_recompile(self, *, executor: StatechartExecutor) -> None:
         """
         Publishes nothing again: the plan is read from the statechart, which keeps the
         nodes it held.
         """
 
-    def after_tick(self, executor: StatechartExecutor) -> None:
+    def after_tick(self, *, executor: StatechartExecutor) -> None:
         self.report(executor)
 
-    def on_state_change(self, history: StateHistory) -> None:
+    def on_state_change(self, *, history: StateHistory) -> None:
         """
         Publish the nodes that started and ended in the state the history recorded, and
         the plan again when any did.
@@ -151,7 +152,7 @@ class PublishedPlanProgress(TickingExecutorExtension, StateHistoryObserver):
             with self.publisher.world_lock:
                 self.publisher.refresh_plan()
 
-    def after_run(self, executor: Executor) -> None:
+    def after_run(self, *, executor: Executor) -> None:
         """
         Publish the state the plan left.
         """
@@ -253,6 +254,12 @@ class LiveVisualization:
     recording lists it; by default as the process environment says.
     """
 
+    robot_task: Optional[RobotTask] = None
+    """
+    The robot task the run performs, which the publisher names to the viewer, or None
+    when the run does not say.
+    """
+
     detections: Optional[DetectionRecorder] = field(default=None, init=False)
     """
     Segmind watching the run, once started with :attr:`detect_events`; it stops before
@@ -290,6 +297,7 @@ class LiveVisualization:
                     if self.class_index is None
                     else self.class_index
                 ),
+                robot_task=self.robot_task,
             )
             if self.read_ros_markers and all(
                 importlib.util.find_spec(module) is not None for module in ROS_MODULES
@@ -303,6 +311,7 @@ class LiveVisualization:
                 listener = self.robokudo_image_listener()
                 acquired.callback(listener.stop)
                 publisher.plan.images.cameras.append(listener)
+            acquired.callback(publisher.collision_checks.stop)
             publisher.attach(self.world)
             acquired.callback(self.finish_recording, publisher)
             if self.detect_events:
@@ -380,7 +389,7 @@ class LiveVisualization:
     def stop(self) -> None:
         """
         Write the recording and release the callbacks, the server, hand control, the
-        marker listener and the detectors.
+        marker listener, the detectors and the collision checks.
         """
         atexit.unregister(self.stop)
         self.resources.close()

@@ -1,7 +1,8 @@
 """
 Object libraries: directories of ready-made object models, each a folder with a URDF and
 its meshes, that the plan builder offers besides the meshes beside coraplex, such as the
-``private_meshes`` repository checked out under this repository's ``resources``.
+``semantic_digital_twin_meshes`` repository checked out as ``private_meshes`` under this
+repository's ``resources``.
 
 A library model is named ``<library>/<path of its URDF in the library>``, so the plan,
 the builder's file route and the generated demo all resolve it the same way; a mesh
@@ -158,6 +159,7 @@ class ObjectLibrary:
                     name=found.entry.name,
                     description=found.entry.description,
                     group=found.group,
+                    container=True if found.entry.is_container() else None,
                 )
             )
         return models
@@ -353,6 +355,39 @@ class ObjectLibraries:
         """
         return self.entry_value(model, CollectionKey.ANNOTATION)
 
+    def entry_of(self, identifier: str) -> Optional[CollectionEntry]:
+        """
+        :param identifier: An object model's identifier.
+        :return: The model's entry in its library's collection, or None for a model no
+            library entry describes.
+        """
+        library, _, relative = identifier.partition(SEPARATOR)
+        for candidate in self.libraries:
+            if relative and candidate.name == library:
+                listed = candidate.listed_models().get(
+                    ObjectLibrary.slug(Path(relative))
+                )
+                return None if listed is None else listed.entry
+        return None
+
+    def grasp_frame_of(self, identifier: str) -> Optional[str]:
+        """
+        :param identifier: An object model's identifier.
+        :return: The link of the model's description a gripper holds it at, as its
+            library's collection names it, or None for a model of none.
+        """
+        entry = self.entry_of(identifier)
+        return None if entry is None else entry.grasp_frame()
+
+    def is_container(self, identifier: str) -> bool:
+        """
+        :param identifier: An object model's identifier.
+        :return: Whether its library's collection says the model holds things put into
+            it from above.
+        """
+        entry = self.entry_of(identifier)
+        return entry is not None and entry.is_container()
+
     def color_of(self, identifier: str) -> Optional[str]:
         """
         :param identifier: An object model's identifier.
@@ -376,14 +411,16 @@ class ObjectLibraries:
                 )
         return None
 
-    def path_of(self, identifier: str, directory: Path) -> Path:
+    def path_of(self, identifier: str, directory: Optional[Path]) -> Optional[Path]:
         """
         :param identifier: An object model's identifier.
-        :param directory: The directory of the models no library holds.
-        :return: The model's file.
+        :param directory: The directory of the models no library holds, None where it
+            is not installed.
+        :return: The model's file; None for a model no library holds where that
+            directory is not installed.
         """
         library, _, relative = identifier.partition(SEPARATOR)
         roots = self.roots()
         if relative and library in roots:
             return roots[library] / relative
-        return directory / identifier
+        return None if directory is None else directory / identifier

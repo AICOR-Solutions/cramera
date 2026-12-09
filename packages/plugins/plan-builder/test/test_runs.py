@@ -241,9 +241,7 @@ def test_a_failing_demo_shows_its_output(tmp_path, demo):
     assert ended.log.startswith("Traceback")
 
 
-def test_a_failed_demo_ends_its_log_with_its_error(
-    tmp_path, demo
-):
+def test_a_failed_demo_ends_its_log_with_its_error(tmp_path, demo):
     """
     The page reads the last line of a failed run's output as why it failed; an
     exception's suggestion stands on a line of its own after the error.

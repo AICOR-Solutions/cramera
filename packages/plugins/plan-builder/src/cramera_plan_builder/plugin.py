@@ -21,6 +21,7 @@ from cramera.plugins import (
     RouteDeclaration,
     ViewerPlugin,
 )
+from cramera.updates import Topic
 from cramera_plan_builder.constraints import ConstraintCompiler
 from cramera_plan_builder.demos import DemoDirectory, DemoTemplate
 from cramera_plan_builder.plans import PlanStore
@@ -233,6 +234,13 @@ class PlanBuilderPlugin(ViewerPlugin):
             editors=self.goal_editors.load(),
             services=PlanBuilderServices.of(context, self.environment),
         ).declarations()
+
+    def topics(self) -> List[Topic]:
+        """
+        :return: The run's state, the real robot's posture and the kept layouts, once
+            the routes are built.
+        """
+        return [] if self.routes_built is None else self.routes_built.topics()
 
     def start(self) -> None:
         """

@@ -14,21 +14,13 @@ from cramera_plan_builder.workspace import CramModules
 from cramera_protocol.geometry import Vector3
 from cramera_protocol.reach import ReachRequest
 
+from .conftest import installed
 from .dataset.given_workspace import DATASET
 
 INTERPRETER = DATASET / "reaching_interpreter.py"
 """
 Writes that the robot's one arm reaches 1 m around a shoulder above the origin.
 """
-
-
-def installed() -> CramModules:
-    """
-    :return: Modules of which every one is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def test_a_models_reach_is_measured_once_and_kept(tmp_path, monkeypatch):

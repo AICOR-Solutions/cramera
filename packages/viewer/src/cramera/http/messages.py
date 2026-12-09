@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import StrEnum
 from http import HTTPStatus
@@ -135,6 +136,21 @@ class Header(StrEnum):
     A cookie the client is to keep.
     """
 
+    CONNECTION = "Connection"
+    """
+    Whether the connection stays open after the answer.
+    """
+
+    ETAG = "ETag"
+    """
+    The version of the answer, which a client that keeps it names when it asks again.
+    """
+
+    IF_NONE_MATCH = "If-None-Match"
+    """
+    The versions of the answer the client keeps.
+    """
+
 
 class CacheDirective(StrEnum):
     """
@@ -143,7 +159,14 @@ class CacheDirective(StrEnum):
 
     NO_STORE = "no-store"
     """
-    The answer must not be kept: scenes and live state change between requests.
+    The answer must not be kept: documents a route builds and live state change between
+    requests.
+    """
+
+    NO_CACHE = "no-cache"
+    """
+    The answer may be kept, but the client asks again with its version before each use,
+    so a file is sent again only once it changed.
     """
 
 
@@ -237,6 +260,11 @@ class MediaType(StrEnum):
     WebAssembly modules.
     """
 
+    EVENT_STREAM = "text/event-stream"
+    """
+    Server-sent events, written for as long as the client stays connected.
+    """
+
     BINARY = "application/octet-stream"
     """
     Anything else.
@@ -280,6 +308,17 @@ SUFFIX_MEDIA_TYPES: Dict[str, MediaType] = {
 """
 The media type of each file suffix the viewer knows.
 """
+
+
+def entity_tag(path: Path) -> str:
+    """
+    :param path: A file.
+    :return: The file's version as an HTTP entity tag: its modification time in
+        nanoseconds and its size, either of which changes when the file is written.
+    """
+    status = path.stat()
+    return f'"{status.st_mtime_ns:x}-{status.st_size:x}"'
+
 
 # %% request
 
@@ -421,6 +460,19 @@ class Request:
         """
         return parse_qs(self.query)
 
+    def keeps(self, version: str) -> bool:
+        """
+        :param version: The answer's version, an entity tag as :func:`entity_tag` names
+            it.
+        :return: Whether the request's ``If-None-Match`` names that version, or any with
+            ``*``, so the client keeps it and needs no content.
+        """
+        kept = self.header(Header.IF_NONE_MATCH)
+        if kept is None:
+            return False
+        tags = [tag.strip().removeprefix("W/") for tag in kept.split(",")]
+        return "*" in tags or version in tags
+
     def json(self) -> Any:
         """
         :return: The decoded JSON body.
@@ -443,6 +495,63 @@ class Request:
 
 
 # %% response
+
+
+def json_body(value: Any) -> bytes:
+    """
+    :param value: A protocol value or a JSON-serializable value.
+    :return: The value as compact UTF-8 JSON text.
+    """
+    data = value.to_json() if isinstance(value, JsonValue) else value
+    return json.dumps(data, separators=(",", ":")).encode("utf-8")
+
+
+class EventChannel(ABC):
+    """
+    The connection a streamed body is written to.
+    """
+
+    @abstractmethod
+    def send(self, data: bytes) -> None:
+        """
+        :param data: Bytes to write to the client at once.
+        :raises ConnectionError: When the client closed the connection.
+        """
+
+    @abstractmethod
+    def closed(self) -> bool:
+        """
+        :return: Whether the client closed the connection, as far as it can be seen
+            without writing to it.
+        """
+
+
+class StreamedBody(ABC):
+    """
+    A body written while the client stays connected, instead of all at once: entered
+    before its headers are sent and left once the connection ends, so what it holds is
+    released however the connection ends.
+    """
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        self.release()
+
+    @abstractmethod
+    def serve(self, channel: EventChannel) -> None:
+        """
+        Write the body until it ends or the client leaves.
+
+        :param channel: The connection.
+        """
+
+    @abstractmethod
+    def release(self) -> None:
+        """
+        Release what the body holds, whether or not it was served.
+        """
 
 
 @dataclass
@@ -471,6 +580,17 @@ class Response:
     Further headers.
     """
 
+    streamed: Optional[StreamedBody] = None
+    """
+    The body written while the client stays connected, in place of :attr:`body`; None
+    for a body sent at once.
+    """
+
+    cache: CacheDirective = CacheDirective.NO_STORE
+    """
+    Whether the client may keep the answer.
+    """
+
     @classmethod
     def of_json(cls, value: Any, status: HTTPStatus = HTTPStatus.OK) -> Self:
         """
@@ -478,9 +598,15 @@ class Response:
         :param status: The response status.
         :return: The value as a JSON response.
         """
-        data = value.to_json() if isinstance(value, JsonValue) else value
-        body = json.dumps(data, separators=(",", ":")).encode("utf-8")
-        return cls(status=status, body=body, media_type=MediaType.JSON)
+        return cls(status=status, body=json_body(value), media_type=MediaType.JSON)
+
+    @classmethod
+    def of_events(cls, streamed: StreamedBody) -> Self:
+        """
+        :param streamed: Writes the events.
+        :return: A stream of server-sent events.
+        """
+        return cls(media_type=MediaType.EVENT_STREAM, streamed=streamed)
 
     @classmethod
     def of_text(cls, text: str, media_type: MediaType = MediaType.TEXT) -> Self:
@@ -498,6 +624,35 @@ class Response:
         :return: The file's content with its media type.
         """
         return cls(body=path.read_bytes(), media_type=MediaType.of_path(path))
+
+    @classmethod
+    def of_revalidated_file(cls, path: Path, request: Request) -> Self:
+        """
+        A file that stays the same while a page shows it, such as a bundle's mesh or a
+        browser module, which the client keeps and asks for again with its version.
+
+        :param path: A file the caller has checked may be served.
+        :param request: The request for the file.
+        :return: The answer ``304 Not Modified`` without content when the request names
+            the file's version, else the file; either with the version, to be
+            revalidated.
+        """
+        # the version is read before the content: a file written in between is then
+        # sent again on the next request instead of being kept under its new version
+        version = entity_tag(path)
+        headers = {Header.ETAG: version}
+        if request.keeps(version):
+            return cls(
+                status=HTTPStatus.NOT_MODIFIED,
+                headers=headers,
+                cache=CacheDirective.NO_CACHE,
+            )
+        return cls(
+            body=path.read_bytes(),
+            media_type=MediaType.of_path(path),
+            headers=headers,
+            cache=CacheDirective.NO_CACHE,
+        )
 
     @classmethod
     def of_error(

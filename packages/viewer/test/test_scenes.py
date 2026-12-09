@@ -15,6 +15,7 @@ from cramera.scenes import SceneCatalog, SceneDirectory, SceneSource
 from cramera_protocol.bundle.files import BundleFile, ScenesDirectoryFile
 from cramera_protocol.bundle.index import ReservedSceneName
 from cramera_protocol.bundle.scene import SceneKey
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.viewer import EnvironmentVariable
 
 
@@ -39,18 +40,20 @@ def test_a_derived_entry_prefers_the_labels_a_person_gave(scenes):
     )
 
 
-def test_a_derived_entry_says_when_its_bundle_was_recorded(scenes, tmp_path):
-    shared = tmp_path / "stamped_scenes"
-    shutil.copytree(scenes / "shared_scenes", shared)
-    scene_file = shared / "warehouse" / BundleFile.SCENE
-    scene = json.loads(scene_file.read_text(encoding="utf-8"))
-    scene[SceneKey.RECORDED_AT] = "2026-11-20T14:03:00Z"
-    scene_file.write_text(json.dumps(scene), encoding="utf-8")
-
-    index = SceneDirectory(shared, SceneSource.SHARED).index()
-
-    assert index.entry("warehouse").recorded_at == "2026-11-20T14:03:00Z"
-    assert index.entry("cell").recorded_at is None
+def test_a_derived_entry_offers_the_robot_task_and_when_it_was_saved(scenes):
+    scene_file = scenes / "shared_scenes" / "warehouse" / BundleFile.SCENE
+    data = json.loads(scene_file.read_text(encoding="utf-8"))
+    robot_task = RobotTask(environment="warehouse", robot="pr2", task="transport")
+    data[SceneKey.ROBOT_TASK] = robot_task.to_json()
+    data[SceneKey.RECORDED_AT] = "2026-12-02T13:00:00Z"
+    scene_file.write_text(json.dumps(data), encoding="utf-8")
+    warehouse = (
+        SceneDirectory(scenes / "shared_scenes", SceneSource.SHARED)
+        .index()
+        .entry("warehouse")
+    )
+    assert warehouse.robot_task == robot_task
+    assert warehouse.recorded_at == "2026-12-02T13:00:00Z"
 
 
 def test_a_derived_entry_names_the_environment_after_its_models(scenes):

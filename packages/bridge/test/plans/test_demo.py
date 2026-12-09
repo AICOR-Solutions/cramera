@@ -17,6 +17,7 @@ from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import (
+    MoveManipulatorAction,
     MoveTorsoAction,
     ParkArmsAction,
     SetGripperAction,
@@ -60,6 +61,7 @@ from cramera_protocol.plan_builder import (
     StepConstraint,
 )
 from cramera_protocol.validation import ValidatedGrounding
+from cramera_protocol.robot_task import RobotTask
 from cramera_protocol.viewer import EnvironmentVariable
 from semantic_digital_twin.datastructures.definitions import (
     GripperState,
@@ -68,7 +70,9 @@ from semantic_digital_twin.datastructures.definitions import (
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.pr2 import PR2
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.specifications.kinematic_structure_entities import (
     BodySpecification,
 )
@@ -89,7 +93,7 @@ PLAN_FILE = PLANS / "pick_and_place.json"
 The plan the tests run: one PR2 picks the milk up and puts it down, another stands.
 """
 
-TABLE_SIZE = Scale(1.0, 0.6, 0.75)
+TABLE_SIZE = Scale(x=1.0, y=0.6, z=0.75)
 """
 The extent of the table the surface tests put the milk on, in metres.
 """
@@ -148,7 +152,7 @@ def built(demo):
 
 def test_every_robot_stands_under_its_namespace(document, built):
     world, context = built
-    robots = world.get_semantic_annotations_by_type(PR2)
+    robots = world.get_semantic_annotations_by_type(semantic_annotation_type=PR2)
     assert sorted(robot.root.name.prefix for robot in robots) == [
         robot.identifier for robot in document.plan.robots
     ]
@@ -164,9 +168,9 @@ def test_the_objects_start_where_the_plan_puts_them(document, demo, built):
 
 def test_every_robot_starts_with_its_arms_parked_clear_of_the_milk(demo, built):
     world, _ = built
-    for robot in world.get_semantic_annotations_by_type(PR2):
+    for robot in world.get_semantic_annotations_by_type(semantic_annotation_type=PR2):
         for arm in robot.all_arms:
-            parked = arm.get_joint_state_by_type(StaticJointState.PARK)
+            parked = arm.get_joint_state_by_type(state_type=StaticJointState.PARK)
             assert [connection.position for connection in parked.connections] == (
                 pytest.approx(list(parked.target_values))
             )
@@ -175,7 +179,7 @@ def test_every_robot_starts_with_its_arms_parked_clear_of_the_milk(demo, built):
     detector.sync_world_model()
     detector.sync_world_state()
     assert all(
-        detector.check_collision_between_bodies(body, milk) is None
+        detector.check_collision_between_bodies(body_a=body, body_b=milk) is None
         for body in world.bodies_with_collision
         if body is not milk
     )
@@ -227,7 +231,7 @@ def test_a_gripper_step_opens_and_closes_the_gripper(demo, built, actions):
         action.gripper_configuration.joint_state.target_values
         for action in (close, open_)
     ] == [
-        gripper.get_joint_state_by_type(state).target_values
+        gripper.get_joint_state_by_type(state_type=state).target_values
         for state in (GripperState.CLOSE, GripperState.OPEN)
     ]
 
@@ -239,12 +243,28 @@ def test_a_switch_the_action_lacks_is_left_out(demo, actions):
     assert not hasattr(actions.action(pick_up), switch)
 
 
+def test_a_step_saved_with_an_end_effector_moves_its_arm(built, actions):
+    _, context = built
+    reach = PlanStep(
+        identifier="step_9",
+        action="move_manipulator",
+        values={
+            "end_effector": "left",
+            "target_pose": [0.6, 0.2, 0.9, 0.0, 0.0, 0.0, 1.0],
+        },
+    )
+    action = actions.action(reach)
+    assert isinstance(action, MoveManipulatorAction)
+    assert action.arm is context.robot.left_arm
+
+
 def test_a_navigation_drives_to_its_target(document, actions):
     navigate = document.plan.robots[1].steps[0]
     action = actions.action(navigate)
     assert isinstance(action, NavigateAction)
-    assert action.planar_goal_pose.pose.position.to_np()[:3] == pytest.approx(
-        navigate.values["target_location"][:3]
+    goal = action.planar_goal_pose
+    assert [float(goal.x), float(goal.y)] == pytest.approx(
+        navigate.values["target_location"][:2]
     )
 
 
@@ -282,14 +302,14 @@ def test_a_surface_the_world_lacks_offers_no_spot(demo, built):
 
 def test_a_spot_on_a_surface_rests_the_object_on_it(demo, built):
     world, _ = built
-    table = BodySpecification.box("table", TABLE_SIZE).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            *TABLE_POSITION, TABLE_SIZE.z / 2
+    table = BodySpecification.box(name="table", scale=TABLE_SIZE).spawn(
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=TABLE_POSITION[0], y=TABLE_POSITION[1], z=TABLE_SIZE.z / 2
         ),
     )
     with world.modify_world():
-        world.add_semantic_annotation(Table(root=table))
+        world.add_semantic_annotation(semantic_annotation=Table(root=table))
     targets = SurfaceTargets(
         world=world, body=demo.bodies["milk"], surface_type="Table"
     )
@@ -330,11 +350,24 @@ def test_an_environment_bundle_names_the_recording(document, locations):
     assert demo.environment_name == "Test laboratory"
 
 
+def test_a_plan_names_its_robot_task_with_or_without_an_environment(
+    document, demo, locations
+):
+    assert demo.robot_task == RobotTask(robot="pr2", task=document.plan.name)
+    document.environment_directory = str(PLANS / "lab")
+    in_lab = PlannedTaskDemo.of_document(document, port=0)
+    assert in_lab.robot_task == RobotTask(
+        environment="lab", robot="pr2", task=document.plan.name
+    )
+
+
 def test_an_object_far_from_its_pose_fails_the_task(demo, built):
     world, context = built
     milk = demo.bodies["milk"]
-    milk.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-        5.0, 5.0, 0.0, reference_frame=world.root
+    milk.parent_connection.origin = (
+        HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=5.0, y=5.0, z=0.0, reference_frame=world.root
+        )
     )
     with pytest.raises(TaskFailed):
         demo.measure(context)
@@ -442,11 +475,11 @@ def test_a_field_taking_a_contributed_annotation_gets_the_objects_annotation(
 ):
     world, context = built
     tray_body = BodySpecification.box(
-        "tray", Scale(0.2, 0.3, 0.05), connection_specification=None
-    ).spawn(world, parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(3, 0, 0))
+        name="tray", scale=Scale(x=0.2, y=0.3, z=0.05), connection_specification=None
+    ).spawn(world=world, parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=3, y=0, z=0))
     with world.modify_world():
         tray = Tray(root=tray_body)
-        world.add_semantic_annotation(tray)
+        world.add_semantic_annotation(semantic_annotation=tray)
     bodies = {**demo.bodies, "tray": tray_body}
     filling = PlanStep(identifier="step_9", action="FillTrayAction", values={})
     arguments = StepArguments(

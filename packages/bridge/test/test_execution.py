@@ -34,7 +34,7 @@ from cramera_protocol.robot_profile import BaseInPhysics, ExecutorKind
 from giskardpy.motion_statechart.monitors.safety_monitors import SafetyEnvelope
 from cramph.context import StatechartContext
 from cramph.statechart import Statechart
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.datastructures.definitions import StaticJointState
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.specifications.connections import (
@@ -101,18 +101,18 @@ def tracy_with_a_block() -> World:
     """
     world = World()
     with world.modify_world():
-        world.add_kinematic_structure_entity(Body(name=PrefixedName("floor")))
-    RobotSpecification(Tracy).spawn(world)
+        world.add_kinematic_structure_entity(kinematic_structure_entity=Body(name=PrefixedName(name="floor")))
+    RobotSpecification(semantic_annotation_type=Tracy).spawn(world=world)
     block = BodySpecification.box(
-        "block",
-        Scale(0.05, 0.05, 0.05),
+        name="block",
+        scale=Scale(x=0.05, y=0.05, z=0.05),
         connection_specification=Connection6DoFSpecification(),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(0.55, 0.15, 0.906),
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(x=0.55, y=0.15, z=0.906),
     )
     with world.modify_world():
-        world.add_semantic_annotation(PlannedGraspableFromAbove(root=block))
+        world.add_semantic_annotation(semantic_annotation=PlannedGraspableFromAbove(root=block))
     return world
 
 
@@ -174,14 +174,14 @@ def test_physics_starts_with_the_arms_parked_and_free_objects_held_by_friction(
 ):
     world = tracy_with_a_block
     PhysicalExecution().prepare(world)
-    [tracy] = world.get_semantic_annotations_by_type(Tracy)
+    [tracy] = world.get_semantic_annotations_by_type(semantic_annotation_type=Tracy)
     for arm in tracy.all_arms:
-        parked = arm.get_joint_state_by_type(StaticJointState.PARK)
+        parked = arm.get_joint_state_by_type(state_type=StaticJointState.PARK)
         for connection, position in zip(parked.connections, parked.target_values):
             assert connection.position == pytest.approx(position)
-    [block] = world.get_semantic_annotations_by_type(PlannedGraspableFromAbove)
+    [block] = world.get_semantic_annotations_by_type(semantic_annotation_type=PlannedGraspableFromAbove)
     [geometry] = block.root.collision
-    contact = geometry.get_simulator_property_of_type(ContactParameters)
+    contact = geometry.get_simulator_property_of_type(property_type=ContactParameters)
     assert contact == ContactParameters.create_for_grasped_object()
 
 
@@ -208,7 +208,7 @@ def test_a_physics_run_builds_the_scenery_by_its_colliders_only(monkeypatch):
         def __post_init__(self):
             built.append(self)
 
-        def start_stepped_simulation(self):
+        def start_stepped_simulation(self, *, commanded_joint_states=()):
             pass
 
         def step_simulation(self, duration):

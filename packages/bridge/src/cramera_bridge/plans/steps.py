@@ -41,7 +41,7 @@ from cramera_bridge.exceptions import (
     PlaceTaken,
     PlacementNotFound,
 )
-from cramera_bridge.geometry import NumericPose
+from cramera_bridge.geometry import NumericPose, xyz_quaternion
 from cramera_protocol.detection import DetectionRegion
 from cramera_protocol.geometry import Pose as PlannedPose
 from cramera_protocol.plan_builder import (
@@ -56,7 +56,8 @@ from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
 from semantic_digital_twin.robots.robot_parts import Arm
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from krrood_spatial_math.spatial_types import Pose3Dimensional
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world_description.world_entity import (
     Body,
     SemanticAnnotation,
@@ -139,7 +140,7 @@ class StepArguments:
                 arguments[name] = converted[
                     configured[GripperConfigurationPart.GRIPPER]
                 ].default_configuration(
-                    converted[configured[GripperConfigurationPart.MOTION]]
+                    state_type=converted[configured[GripperConfigurationPart.MOTION]]
                 )
         for constraint in self.step.constraints:
             if constraint.switch is not None and self.is_switch(constraint.switch):
@@ -306,7 +307,7 @@ class StepArguments:
         """
         annotation_class = self.action.field_types[offered.name]
         for candidate in self.context.world.get_semantic_annotations_by_type(
-            annotation_class
+            semantic_annotation_type=annotation_class
         ):
             if str(candidate.name) == value:
                 return candidate
@@ -339,15 +340,19 @@ class StepArguments:
             DetectionRegion.from_json(value)
         )
 
-    def pose(self, offered: ActionField, value: Any) -> Pose | Pose2D:
+    def pose(
+        self, offered: ActionField, value: Any
+    ) -> Pose3Dimensional | Pose2Dimensional:
         """
         :param offered: A pose field.
         :param value: A pose, or a destination when the field accepts a surface.
         :return: The pose, or the best rated spot of the surface now; for a field
             taking a pose on the floor, the pose's position and yaw.
         """
-        if self.action.field_types[offered.name] is Pose2D:
-            return Pose2D.from_pose(self.native(PlannedPose.from_json(value)))
+        if self.action.field_types[offered.name] is Pose2Dimensional:
+            return Pose2Dimensional.from_pose(
+                pose=self.native(PlannedPose.from_json(value))
+            )
         if not offered.accepts_surface:
             return self.native(PlannedPose.from_json(value))
         destination = Destination.from_json(value)
@@ -357,7 +362,9 @@ class StepArguments:
             return self.placing().pose(destination)
         return self.surface(destination).first()
 
-    def poses(self, offered: ActionField, value: Any) -> Pose | Iterable[Pose]:
+    def poses(
+        self, offered: ActionField, value: Any
+    ) -> Pose3Dimensional | Iterable[Pose3Dimensional]:
         """
         :param offered: A field taking a pose or poses to try.
         :param value: A destination.
@@ -403,30 +410,37 @@ class StepArguments:
             object_identifier=self.object_identifier(),
         )
 
-    def late_destination_fields(self) -> List[ActionField]:
+    def destinations(self) -> Dict[str, Destination]:
         """
-        :return: The step's fields accepting a surface whose destination is only known
-            once the plan is grounded: in a zone, on top of an object or at a marker.
+        :return: The destination of each of the step's fields accepting a surface, by
+            the field's name, in the order of the action's fields.
         """
-        return [
-            offered
+        return {
+            offered.name: Destination.from_json(self.step.values[offered.name])
             for offered in self.action.schema.fields
-            if offered.accepts_surface
-            and offered.name in self.step.values
-            and Destination.from_json(self.step.values[offered.name]).is_grounded_late
-        ]
+            if offered.accepts_surface and offered.name in self.step.values
+        }
+
+    def late_destinations(self) -> Dict[str, Destination]:
+        """
+        :return: The step's destinations only known once the plan is grounded, by the
+            field's name: in a zone, on top of an object, at a marker or into a
+            container.
+        """
+        return {
+            name: destination
+            for name, destination in self.destinations().items()
+            if destination.is_grounded_late
+        }
 
     def objects_expected_in_place(self) -> List[str]:
         """
         :return: The identities of the objects the step expects where the steps before
             it left them: those it acts on that no gripper holds, unless it puts its
-            object down, which it holds then, and the object it puts it on top of.
+            object down, which it holds then, and the object it puts it on top of or
+            into.
         """
-        destinations = [
-            Destination.from_json(self.step.values[offered.name])
-            for offered in self.action.schema.fields
-            if offered.accepts_surface and offered.name in self.step.values
-        ]
+        destinations = self.destinations().values()
         if not destinations:
             return [
                 self.step.values[offered.name]
@@ -438,24 +452,28 @@ class StepArguments:
         return [
             destination.object
             for destination in destinations
-            if destination.placement is PlacementMode.ON_TOP_OF
+            if destination.placement in (PlacementMode.ON_TOP_OF, PlacementMode.INTO)
         ]
 
     def resolved_destinations(self) -> Dict[str, Any]:
         """
         :return: The value of each field whose destination is only known once the plan
-            is grounded, as the pose it resolves to in the world as it is now.
+            is grounded, as the pose it resolves to in the world as it is now; one into
+            a container keeps naming the container.
         :raises PlacementNotFound: When a destination resolves to no pose, which
             :meth:`placement_failure` tells beforehand.
         """
         resolved = {}
-        for offered in self.late_destination_fields():
-            pose = self.placing().pose(
-                Destination.from_json(self.step.values[offered.name])
-            )
-            resolved[offered.name] = Destination(
+        for name, destination in self.late_destinations().items():
+            pose = self.placing().pose(destination)
+            resolved[name] = Destination(
                 placement=PlacementMode.POSE,
                 pose=NumericPose.of_matrix(pose.to_np()).published(),
+                container=(
+                    destination.object
+                    if destination.placement is PlacementMode.INTO
+                    else None
+                ),
             ).to_json()
         return resolved
 
@@ -463,38 +481,41 @@ class StepArguments:
         """
         :return: Why the first field whose destination is only known once the plan is
             grounded resolves to no pose in the world as it is now, or why the pose a
-            field names is taken by another object; None when each destination resolves
-            to a free pose.
+            field names is taken by another object, unless it lets its object go into a
+            container; None when each destination resolves to a free pose.
         """
         placing = self.placing()
-        for offered in self.late_destination_fields():
-            destination = Destination.from_json(self.step.values[offered.name])
+        for destination in self.late_destinations().values():
             if placing.find_pose(destination) is None:
                 return placing.not_found(destination)
-        for offered in self.pose_destination_fields():
-            pose = Destination.from_json(self.step.values[offered.name]).pose
+        for destination in self.destinations().values():
+            if (
+                destination.placement is not PlacementMode.POSE
+                or destination.container is not None
+            ):
+                continue
+            pose = destination.pose
             taker = placing.find_taker(
-                Pose.from_xyz_quaternion(
-                    *pose.to_json(), reference_frame=self.context.world.root
+                Pose3Dimensional.from_xyz_quaternion(
+                    **xyz_quaternion(*pose.to_json()), reference_frame=self.context.world.root
                 )
             )
             if taker is not None:
                 return PlaceTaken(pose.x, pose.y, placing.object_identifier, taker)
         return None
 
-    def pose_destination_fields(self) -> List[ActionField]:
+    def container_destination(self) -> Optional[str]:
         """
-        :return: The step's fields accepting a surface whose destination is a pose the
-            plan names.
+        :return: The identity of the container the step lets its object go into, as
+            the plan names it or as its grounding resolved it; None for a step putting
+            none into a container.
         """
-        return [
-            offered
-            for offered in self.action.schema.fields
-            if offered.accepts_surface
-            and offered.name in self.step.values
-            and Destination.from_json(self.step.values[offered.name]).placement
-            is PlacementMode.POSE
-        ]
+        for destination in self.destinations().values():
+            if destination.placement is PlacementMode.INTO:
+                return destination.object
+            if destination.container is not None:
+                return destination.container
+        return None
 
     def object_identifier(self) -> Optional[str]:
         """
@@ -516,20 +537,27 @@ class StepArguments:
         """
         closest = GraspsByCloseness(
             graspable=graspable,
-            standing_position=Pose2D(reference_frame=self.context.robot.root),
+            standing_position=Pose2Dimensional(reference_frame=self.context.robot.root),
             number_of_grasps=1,
         )()
         if not closest:
             raise ObjectNotGraspable(identifier)
         return closest[0]
 
-    def native(self, planned: PlannedPose) -> Pose:
+    def native(self, planned: PlannedPose) -> Pose3Dimensional:
         """
         :param planned: A pose of the plan, in world coordinates.
         :return: The native pose in the world's root frame.
         """
-        return Pose.from_xyz_quaternion(
-            *planned.to_json(), reference_frame=self.context.world.root
+        return Pose3Dimensional.from_xyz_quaternion(
+            pos_x=planned.x,
+            pos_y=planned.y,
+            pos_z=planned.z,
+            quat_x=planned.qx,
+            quat_y=planned.qy,
+            quat_z=planned.qz,
+            quat_w=planned.qw,
+            reference_frame=self.context.world.root,
         )
 
 

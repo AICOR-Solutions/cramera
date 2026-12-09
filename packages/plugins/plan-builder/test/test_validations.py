@@ -13,17 +13,25 @@ import pytest
 
 from cramera_plan_builder.bridge_processes import ProcessFile
 from cramera_plan_builder.exceptions import ValidationFailed
-from cramera_plan_builder.validations import PlanValidations, ValidationGate
+from cramera_plan_builder.validations import (
+    PlanValidations,
+    ValidationGate,
+    ValidationPreviews,
+)
 from cramera_plan_builder.workspace import CramModules
 from cramera_protocol.plan_builder import DemoDocument
 from cramera_protocol.validation import (
+    MotionFrame,
+    StepMotion,
     StepValidation,
     StepVerdict,
     ValidatedGrounding,
     ValidationOrder,
+    ValidationPreview,
     ValidationReport,
 )
 
+from .conftest import installed
 from .dataset.given_workspace import DATASET
 
 INTERPRETER = DATASET / "validating_interpreter.py"
@@ -32,15 +40,6 @@ Writes a report in which every step holds.
 """
 
 # %% fixtures
-
-
-def installed() -> CramModules:
-    """
-    :return: Modules of which every one is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def report_of(verdict: StepVerdict) -> ValidationReport:
@@ -77,6 +76,103 @@ def test_the_next_validator_expects_the_order_validated_last(plan):
     expected = validations.next_process.waiting.file(ProcessFile.EXPECTED)
     assert ValidationOrder.from_json(json.loads(expected.read_text("utf-8"))) == order
     validations.close()
+
+
+# %% the motion a validation shows while it runs
+
+
+def motion_of(step: str, number: int) -> StepMotion:
+    """
+    :return: A step's motion of one frame.
+    """
+    return StepMotion(
+        step=step,
+        number=number,
+        robot="robot_1",
+        frames=[MotionFrame(pose=[0, 0, 0, 0, 0, 0, 1])],
+    )
+
+
+def line_of(motion: StepMotion) -> str:
+    """
+    :return: The motion as the validator appends it to its motion file.
+    """
+    return json.dumps(motion.to_json()) + "\n"
+
+
+def test_the_preview_holds_the_motion_of_each_step_the_validator_wrote(plan):
+    validations = PlanValidations(interpreter=str(INTERPRETER), modules=installed())
+
+    validations.validate(ValidationOrder(demo=DemoDocument(plan=plan)))
+
+    preview = ValidationPreview.from_json(
+        json.loads(validations.previews.topic_value().text)
+    )
+    robot = plan.performing_robot()
+    assert preview.validation == 1
+    assert not preview.running
+    assert [motion.step for motion in preview.steps] == [
+        step.identifier for step in robot.steps
+    ]
+    validations.close()
+
+
+def test_each_validation_shows_a_preview_of_its_own(plan):
+    validations = PlanValidations(interpreter=str(INTERPRETER), modules=installed())
+    order = ValidationOrder(demo=DemoDocument(plan=plan))
+
+    validations.validate(order)
+    first = validations.previews.read()
+    validations.validate(order)
+    second = validations.previews.read()
+
+    assert second.validation == first.validation + 1
+    assert second.steps == first.steps
+    validations.close()
+
+
+def test_the_preview_reads_the_steps_written_so_far_while_the_validation_runs(
+    tmp_path,
+):
+    motion_file = tmp_path / "motion.jsonl"
+    previews = ValidationPreviews()
+    first, second = motion_of("step_1", 1), motion_of("step_2", 2)
+
+    previews.start(motion_file)
+    assert previews.read() == ValidationPreview(validation=1, running=True)
+    whole, half = line_of(first), line_of(second)
+    motion_file.write_text(whole + half[:10], "utf-8")
+    assert previews.read().steps == [first]
+    with motion_file.open("a", encoding="utf-8") as file:
+        file.write(half[10:])
+    previews.finish()
+
+    assert previews.read() == ValidationPreview(
+        validation=1, running=False, steps=[first, second]
+    )
+
+
+def test_the_preview_changes_its_text_only_when_a_step_comes(tmp_path):
+    motion_file = tmp_path / "motion.jsonl"
+    previews = ValidationPreviews()
+    previews.start(motion_file)
+    before = previews.topic_value()
+
+    assert previews.topic_value() is before
+    motion_file.write_text(line_of(motion_of("step_1", 1)), "utf-8")
+    assert previews.topic_value() is not before
+
+
+def test_the_validator_is_told_where_to_write_its_motion_in_its_own_directory(plan):
+    validations = PlanValidations(interpreter=str(INTERPRETER), modules=installed())
+    order = ValidationOrder(demo=DemoDocument(plan=plan))
+    process = validations.next_process.take(validations.command)
+
+    addressed = validations.addressed(order, process)
+
+    assert addressed.motion_file == str(process.file(ProcessFile.MOTION))
+    assert replace(addressed, motion_file=None) == order
+    process.end()
 
 
 # %% gate

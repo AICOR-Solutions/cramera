@@ -136,15 +136,6 @@ class TableTop(JsonDocument):
     The top's height in metres.
     """
 
-    def covers(self, x: float, y: float) -> bool:
-        """
-        :return: Whether the point lies above the top.
-        """
-        return (
-            self.area.min_x <= x <= self.area.max_x
-            and self.area.min_y <= y <= self.area.max_y
-        )
-
 
 class RobotReachKey(StrEnum):
     """
@@ -214,6 +205,6 @@ class RobotReach(JsonDocument):
         :return: The height of the surface below the point: the table's top above it,
             else the floor.
         """
-        if self.table is not None and self.table.covers(x, y):
+        if self.table is not None and self.table.area.contains(x=x, y=y):
             return self.table.height
         return self.floor_height

@@ -64,6 +64,50 @@ class ViewerRoute(StrEnum):
     page has to reach.
     """
 
+    UPDATES = "/api/updates"
+    """
+    A stream of server-sent events: for each topic the query parameter
+    :attr:`UpdatesParameter.TOPICS` names, its value when the page connects and again
+    each time it changes, as an event named after the topic whose data is the value as
+    JSON.
+    """
+
+
+class UpdatesParameter(StrEnum):
+    """
+    The query parameters of :attr:`ViewerRoute.UPDATES`.
+    """
+
+    TOPICS = "topics"
+    """
+    The topics followed, separated by commas.
+    """
+
+
+class UpdateEvent(StrEnum):
+    """
+    The events of :attr:`ViewerRoute.UPDATES` that name no topic.
+    """
+
+    UNAVAILABLE = "unavailable"
+    """
+    The topics, as a JSON list, the viewer could no longer read; the stream ends after
+    it, so the page reads them by their routes instead.
+    """
+
+
+class TopicPrefix(StrEnum):
+    """
+    What the name of a topic of :attr:`ViewerRoute.UPDATES` starts with, followed by
+    ``/``; a plugin's topics start with the plugin's name.
+    """
+
+    LIVE = "live"
+    """
+    A read of the live publisher the viewer relays, named after its route:
+    ``live/state`` follows ``/api/live/state``.
+    """
+
 
 # %% answers
 

@@ -6,11 +6,14 @@ starts, so it outlives them.
 
 It only ever commands zero velocities, and only to an arm whose last command moved it
 and went stale; a commander sending fresh commands is never interrupted. It says that
-it runs on :attr:`ArmWatchdogTopic.HEARTBEAT`, which a run's preflight waits for.
+it runs on :attr:`ArmWatchdogTopic.HEARTBEAT`, which a run's preflight waits for. The
+arms it watches are the robot profile's robot's
+(:class:`~cramera_bridge.real_robot_interface.RealRobotInterface`).
 """
 
 from __future__ import annotations
 
+import os
 import signal
 import time
 from contextlib import ExitStack, contextmanager
@@ -23,9 +26,9 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Empty, Float64MultiArray
 from typing_extensions import Iterator, Optional, Sequence
 
-from cramera_bridge.real_robot import STOP_SIGNALS, ArmWatchdogTopic
+from cramera_bridge.real_robot import STOP_SIGNALS, ArmCommand, ArmWatchdogTopic
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.ros_node import SpinningNode
-from semantic_digital_twin.robots.tracy import TracyVelocityCommandTopic
 
 # %% staleness
 
@@ -88,14 +91,10 @@ class ArmCommandWatchdog:
     moving before the watchdog started is halted once :attr:`startup_wait` passed.
     """
 
-    command_topics: Sequence[str] = tuple(TracyVelocityCommandTopic)
+    commands: Sequence[ArmCommand]
     """
-    The topics the arms' velocity controllers take their commands on, one per arm.
-    """
-
-    joints_per_arm: int = 6
-    """
-    How many joints each controller commands; it refuses a command of another length.
+    Each arm's velocity command: the topic its controller takes it on and how many
+    joints it holds.
     """
 
     timeout: float = 0.5
@@ -147,7 +146,7 @@ class ArmCommandWatchdog:
         # Best effort takes reliable and best-effort commanders alike.
         commands = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
         with ExitStack() as watching:
-            for topic in self.command_topics:
+            for topic in (command.topic for command in self.commands):
                 self.staleness[topic] = CommandStaleness(
                     timeout=self.timeout, halt_due=started + self.startup_wait
                 )
@@ -192,10 +191,9 @@ class ArmCommandWatchdog:
                 for topic, staleness in self.staleness.items()
                 if staleness.needs_halt(now)
             ]
+        zeros = {command.topic: command.zero() for command in self.commands}
         for topic in stale:
-            self.publishers[topic].publish(
-                Float64MultiArray(data=[0.0] * self.joints_per_arm)
-            )
+            self.publishers[topic].publish(zeros[topic])
 
 
 def main() -> None:
@@ -203,9 +201,10 @@ def main() -> None:
     Watch the arms until SIGINT or SIGTERM arrives.
     """
     signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    commands = RealRobotInterface.configured(os.environ).arm_commands
     with (
         SpinningNode("cramera_arm_watchdog").running() as node,
-        ArmCommandWatchdog().watching(node),
+        ArmCommandWatchdog(commands=commands).watching(node),
     ):
         print("arm watchdog: watching the arms' velocity commands", flush=True)
         signal.sigwait(STOP_SIGNALS)

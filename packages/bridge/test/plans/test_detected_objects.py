@@ -87,7 +87,7 @@ def test_the_whole_table_spans_the_table_top_and_holds_the_cubes(plan):
 
     assert table.min_z == pytest.approx(context.robot.table.top_z, abs=1e-6)
     for body in demo.bodies.values():
-        assert table.contains(body.global_pose.position)
+        assert table.contains(point=body.global_pose.position)
 
 
 # %% native steps

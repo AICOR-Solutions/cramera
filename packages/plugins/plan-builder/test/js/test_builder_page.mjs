@@ -28,8 +28,10 @@ import {
   PlanBuilderCatalogKey,
   PlanBuilderPageParameter,
   PlanKey,
+  ObjectModelKey,
   PlannedObjectKey,
   PlannedRobotKey,
+  RobotInstanceKey,
   PlanRecordKey,
   PlanStepKey,
   RunMode,
@@ -47,6 +49,8 @@ import {
   StepValidationKey,
   StepVerdict,
   ValidationReportKey,
+  ValidationPreviewKey,
+  StepMotionKey,
   ViewerEvent,
   RobotProfileKey,
   RobotSync,
@@ -57,12 +61,18 @@ import {
   PlanTemplateKey,
   ZoneKey,
   SceneBuilderName,
+  LiveRoute,
+  SharedPlanAuthor,
+  SharedPlanKey,
+  SharedValidationKey,
 } from 'cramera-viewer/protocol.js';
+import { BUSY_CLASS, PROGRESS_PROPERTY } from 'cramera-viewer/core/busy.js';
 import { EventBus } from 'cramera-viewer/core/event-bus.js';
+import { StreamState, UpdateStream, liveTopic } from 'cramera-viewer/core/updates.js';
 import { PollInterval } from 'cramera-viewer/live/live-session.js';
 import { PanelHost } from 'cramera-viewer/panels/panel-host.js';
 import { IMAGE_SOURCES } from 'cramera-viewer/panels/perception-panel.js';
-import { BuilderEnvironment, BuilderPage, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
+import { AgentText, BuilderEnvironment, BuilderPage, BuilderTopic, PREVIEW_POLL_INTERVAL, CONTINUE_FROM_RUN, DEVELOPER_MODE_KEY, DRAFT_KEY, EXECUTOR_TITLES, FAILURE_LENGTH_LIMIT, RUN_LABELS, LENIENT_CHECK, IDLE_POLL_INTERVAL, POLL_INTERVAL, PageChange, ROBOT_MODEL_KEY, ROBOT_RUN_ROW, RUN_RESULT_VIEW, RunResultText, SCENE_TOLERANCE, TASK_HINT, TOOL_TITLES, URDF_FOLDER_KEY, VALIDATED_FOR_THIS_RUN, VALIDATION_CANCELLED, VALIDATION_LOST, VALIDATION_USED, ViewMode, failureMessage, loadedMessage, scanMessage, viewMode } from '../../src/cramera_plan_builder/web/builder/builder-page.js';
 import { NEW_PLAN_NAME } from '../../src/cramera_plan_builder/web/builder/plan-state.js';
 import { CONSTRAINT_PLACEHOLDER, NO_SENTENCES, SENTENCES_KEY } from '../../src/cramera_plan_builder/web/builder/constraints-view.js';
 import { DRAG_MEDIA_TYPE, DragKind, DragText, DomEvent, PlanAction, PoseAxis } from '../../src/cramera_plan_builder/web/builder/elements.js';
@@ -80,6 +90,7 @@ import { READY, READY_FOR_REAL_ROBOT, cutOffOutcome } from '../../src/cramera_pl
 import { RequestRefused } from '../../src/cramera_plan_builder/web/builder/builder-api.js';
 import { SyncText, unseenInLatestLook } from '../../src/cramera_plan_builder/web/builder/object-sync.js';
 import { actionPalette } from '../../src/cramera_plan_builder/web/builder/step-card.js';
+import { SHOW_CHECKED_PATH } from '../../src/cramera_plan_builder/web/builder/validation-preview.js';
 import { PANEL_TITLE, register } from '../../src/cramera_plan_builder/web/index.js';
 import { FakeDocument, FakeStorage } from 'cramera-testing/fake-document.mjs';
 
@@ -141,6 +152,20 @@ class FakeApi {
     this.validated.push(plan);
     const robot = plan[PlanKey.ROBOTS].find((candidate) => candidate[PlannedRobotKey.IDENTIFIER] === plan[PlanKey.SELECTED_ROBOT]) ?? plan[PlanKey.ROBOTS][0];
     return { [ValidationReportKey.STEPS]: this.validationAnswer(robot[PlannedRobotKey.STEPS]), [ValidationReportKey.SECONDS]: 2.5 };
+  }
+
+  async validationPreview() {
+    this.previewsAsked = (this.previewsAsked ?? 0) + 1;
+    return structuredClone(this.preview ?? { [ValidationPreviewKey.VALIDATION]: 0, [ValidationPreviewKey.RUNNING]: false, [ValidationPreviewKey.STEPS]: [] });
+  }
+
+  async sharedPlan() {
+    return structuredClone(this.shared ?? { [SharedPlanKey.VERSION]: 0 });
+  }
+
+  async sharePlan(plan, identifier) {
+    this.shares = [...(this.shares ?? []), { plan: structuredClone(plan), identifier }];
+    return { [SharedPlanKey.VERSION]: 100 + this.shares.length, [SharedPlanKey.PLAN]: plan, [SharedPlanKey.AUTHOR]: SharedPlanAuthor.PERSON };
   }
 
   async cancelValidation() {
@@ -327,14 +352,44 @@ class FakeScene {
     this.selected = null;
     this.framed = 0;
     this.disposed = false;
+    this.holding = null;
   }
 
-  async showEnvironment(name) {
+  async showEnvironment(name, layout = null, onProgress = () => {}) {
     this.environments.push(name);
+    if (name) onProgress(1, 2);
+    await this.holding;
+  }
+
+  arrange(name, before, after) {
+    this.arranged = [...(this.arranged ?? []), { name, before, after }];
+    return this.environments.at(-1) === name;
   }
 
   show(state, live, overlay) {
     this.shown = { document: state.document, live, overlay };
+  }
+
+  startValidationPreview() {
+    this.motions = [];
+    this.previewEnded = false;
+    this.trailCleared = false;
+  }
+
+  takeValidationMotion(motions) {
+    this.motions.push(...motions);
+  }
+
+  endValidationPreview() {
+    this.previewEnded = true;
+  }
+
+  clearValidationTrail() {
+    this.trailCleared = true;
+  }
+
+  showValidationTrail(shown) {
+    this.trailShown = shown;
   }
 
   select(selection) {
@@ -429,13 +484,13 @@ class FakeTimer {
 }
 
 /**
- * Open the page, by default adding one robot as the person would.
+ * Build the page without starting it.
  * @param {string} query The page's query.
  * @param {function(Object): void} prepare Prepares the fake API and storage.
- * @param {{robot: boolean, pageShown: function(string): boolean}} options Whether to add
- *   a robot once the page started, and which pages the top bar links.
+ * @param {{pageShown: function(string): boolean}} options Which pages the top bar links,
+ *   the plugin modules the page imports and the viewer's update stream.
  */
-async function openPage(query = '', prepare = () => {}, { robot = true, pageShown = undefined, importModule = undefined } = {}) {
+function newPage(query = '', prepare = () => {}, { pageShown = undefined, importModule = undefined, updates = undefined } = {}) {
   const document = new FakeDocument();
   const api = new FakeApi();
   const live = new FakeLive();
@@ -458,19 +513,34 @@ async function openPage(query = '', prepare = () => {}, { robot = true, pageShow
     pageShown,
     importModule,
     sdk: { SDK_VERSION: 'test' },
+    updates,
   });
   const root = document.createElement('div');
   document.body.append(root);
   const page = new BuilderPage(root, environment);
-  await page.start();
-  await settled();
-  if (robot) byAction(root, PlanAction.ADD_ROBOT)[0]?.click();
   return { document, api, live, timer, storage, root, page, clock, window, scene: () => scene };
+}
+
+/**
+ * Open the page, by default adding one robot as the person would.
+ * @param {string} query The page's query.
+ * @param {function(Object): void} prepare Prepares the fake API and storage.
+ * @param {{robot: boolean}} options Whether to add a robot once the page started, and
+ *   the options of `newPage`.
+ */
+async function openPage(query = '', prepare = () => {}, { robot = true, ...options } = {}) {
+  const opened = newPage(query, prepare, options);
+  await opened.page.start();
+  await settled();
+  if (robot) byAction(opened.root, PlanAction.ADD_ROBOT)[0]?.click();
+  return opened;
 }
 
 const message = (root) => root.findAll((element) => element.className === 'message')[0].textContent;
 const flow = (root) => root.findAll((element) => element.className === 'flow-status')[0];
 const headline = (root) => root.findAll((element) => element.className === 'run-state')[0].textContent;
+const statusLine = (root) => root.findAll((element) => element.className === 'status-line')[0];
+const runState = (root) => root.findAll((element) => element.className === 'run-state')[0];
 const block = (root, action) => root.findAll((element) => element.dataset.action === PlanAction.ADD_STEP && element.dataset.name === action)[0];
 const parameter = (root, field) => byAction(root, PlanAction.STEP_PARAMETER).find((element) => element.dataset.field === field);
 const steps = (root) => root.findAll((element) => element.dataset.step !== undefined);
@@ -612,6 +682,90 @@ test('the side column offers the skills first and the environment last', async (
   assert.deepEqual(headings, ['Skills', 'Constraints', 'Objects', 'Robots', 'Environment']);
 });
 
+test('while the catalog loads the page shows only its status line, with the waiting sign', async () => {
+  let answer;
+  const { root, page, document } = newPage('', ({ api }) => {
+    const catalog = api.catalog();
+    api.catalog = () => catalog.then((loaded) => new Promise((resolve) => { answer = () => resolve(loaded); }));
+  });
+  const started = page.start();
+  const [line] = root.children;
+  assert.equal(root.children.length, 1);
+  assert.equal(line.className, 'status-line');
+  assert.equal(line.textContent, 'Loading the catalog…');
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
+  await settled();
+  answer();
+  await started;
+  await settled();
+  assert.notEqual(root.children[0], line);
+  assert.equal(statusLine(root), line);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
+});
+
+test('a catalog that cannot be loaded is said in the status line, without the waiting sign', async () => {
+  const { root, page, document } = newPage('', ({ api }) => {
+    api.catalog = async () => { throw new Error('The viewer does not answer.'); };
+  });
+  await page.start();
+  const [line] = root.children;
+  assert.match(line.textContent, /does not answer/);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.FAILED);
+});
+
+test('a page that fails after the catalog arrived says so in its status line, without the waiting sign', async () => {
+  const { root, page, document } = newPage('', ({ api }) => {
+    delete api.catalogAnswer[PlanBuilderCatalogKey.ENVIRONMENTS];
+  });
+  await page.start().catch((error) => page.fail(error.message));
+  const line = statusLine(root);
+  assert.equal(root.findAll((element) => element.className === 'status-line').length, 1);
+  assert.match(line.textContent, /^The plan builder could not start: /);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.FAILED);
+});
+
+test('an environment loads into the 3D view with the waiting sign and how many files arrived', async () => {
+  const { root, page, scene, document } = await openPage();
+  const ready = statusLine(root).textContent;
+  let release;
+  scene().holding = new Promise((resolve) => { release = resolve; });
+  await page.loadEnvironment('/home/vee/worlds/kitchen.urdf');
+  const line = statusLine(root);
+  assert.equal(line.textContent, 'Loading kitchen: 1 of 2 files');
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  assert.equal(line.style.getPropertyValue(PROGRESS_PROPERTY), '0.500');
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
+  release();
+  await settled();
+  assert.equal(line.textContent, ready);
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
+});
+
+test('an environment replaced while it still loads leaves the status line to the newer one', async () => {
+  const { root, page, scene, document } = await openPage();
+  let releaseKitchen;
+  scene().holding = new Promise((resolve) => { releaseKitchen = resolve; });
+  await page.loadEnvironment('/home/vee/worlds/kitchen.urdf');
+  let releaseApartment;
+  scene().holding = new Promise((resolve) => { releaseApartment = resolve; });
+  await page.loadEnvironment('/home/vee/worlds/apartment.urdf');
+  releaseKitchen();
+  await settled();
+  const line = statusLine(root);
+  assert.equal(line.textContent, 'Loading apartment: 1 of 2 files');
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.LOADING);
+  releaseApartment();
+  await settled();
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
+  assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
+});
+
 test('the page starts in the environment its query names, with the last robot model', async () => {
   const { page } = await openPage(`${PlanBuilderPageParameter.ENVIRONMENT}=nowhere`, ({ storage }) => storage.setItem(ROBOT_MODEL_KEY, 'tracy'));
   assert.equal(page.state.activeRobot()[PlannedRobotKey.MODEL], 'tracy');
@@ -693,6 +847,24 @@ test('a drag or click started on the palette or a sentence outlives the page sho
   assert.deepEqual(page.state.steps().map((step) => step[PlanStepKey.ACTION]), ['park_arms', 'park_arms']);
 });
 
+test('a step card is replaced only when what it shows changed, and the others stay in place', async () => {
+  const { root, page } = await openPage();
+  await pickObject(root);
+  block(root, 'pick_up').click();
+  chooseFirstObject(root, page);
+  block(root, 'park_arms').click();
+  const list = root.findAll((element) => element.className === 'steps')[0];
+  const [first, second, end] = list.children;
+  const listeners = first.listenerCount(DomEvent.DROP);
+  page.render();
+  assert.deepEqual(list.children, [first, second, end]);
+  assert.equal(first.listenerCount(DomEvent.DROP), listeners);
+  page.edit(() => page.state.removeStep(page.state.steps()[0][PlanStepKey.IDENTIFIER]));
+  assert.equal(list.children.length, 2);
+  assert.notEqual(list.children[0], first);
+  assert.equal(list.children[1], end);
+});
+
 test('a drop on a step or below the last one lands after the page showed itself again', async () => {
   const { root, page } = await openPage();
   await pickObject(root);
@@ -700,10 +872,11 @@ test('a drop on a step or below the last one lands after the page showed itself 
   chooseFirstObject(root, page);
   const list = root.findAll((element) => element.className === 'steps')[0];
   const [card, end] = list.children;
-  // the browser keeps sending a drag that rests over an element to it after a render
-  // replaced it
+  // a render that changes nothing of them keeps the step and the place below it, with
+  // the drag that rests over them
   page.render();
-  assert.ok(list.children[1] !== end, 'the steps were not shown again');
+  assert.equal(list.children[0], card);
+  assert.equal(list.children[1], end);
   // a drag entering the new element is taken at once, not only at its next dragover:
   // a release in between would otherwise be refused
   let accepted = 0;
@@ -1026,6 +1199,16 @@ test('a URDF loaded from its path is offered and becomes the environment', async
   assert.equal(environmentNote(root), EnvironmentNote.chosen('apartment'));
   assert.equal(scene().environments.at(-1), 'apartment');
   assert.equal(message(root), 'Loaded apartment.');
+});
+
+test('loading a URDF shows the waiting sign until it is offered', async () => {
+  const { root, page } = await openPage();
+  const loading = page.loadEnvironment('/home/vee/worlds/kitchen.urdf');
+  const line = root.findAll((element) => element.className === 'message')[0];
+  assert.equal(line.textContent, 'Loading /home/vee/worlds/kitchen.urdf…');
+  assert.equal(line.classList.contains(BUSY_CLASS), true);
+  await loading;
+  assert.equal(line.classList.contains(BUSY_CLASS), false);
 });
 
 test('a path the viewer refuses keeps the environment and says why', async () => {
@@ -1538,11 +1721,17 @@ test('an object dropped in the 3D view rests where the view says it rests', asyn
 });
 
 /**
+ * Press a key on the page's window.
  * @param {Object} window The page's window.
- * @param {string} key The key pressed.
- * @param {Object=} target What has the keyboard focus.
+ * @param {Object} keys The key and its modifiers, as a `KeyboardEvent` has them.
+ * @param {Object} target What has the keyboard focus.
+ * @returns {boolean} Whether the page kept the browser from acting on the key.
  */
-const pressKey = (window, key, target = null) => window.dispatch(DomEvent.KEY_DOWN, { key, target });
+const press = (window, keys, target = {}) => {
+  let prevented = false;
+  window.dispatch(DomEvent.KEY_DOWN, { target, ...keys, preventDefault: () => (prevented = true) });
+  return prevented;
+};
 
 test('Q and E turn the picked object about the vertical by one step, resting it again, and undo', async () => {
   const { root, page, scene, window } = await openPage();
@@ -1551,12 +1740,12 @@ test('Q and E turn the picked object about the vertical by one step, resting it 
   const pose = () => page.state.objects()[0][PlannedObjectKey.POSE];
   const before = PlanPose.yaw(pose());
   scene().rest = 0.9;
-  pressKey(window, 'q');
+  press(window, { key: 'q' });
   assert.ok(Math.abs(PlanPose.yaw(pose()) - (before + TURN_STEP)) < 1e-9);
   assert.equal(PlanPose.position(pose())[2], 0.9);
   assert.equal(scene().restedFor.identifier, page.state.objects()[0][PlannedObjectKey.IDENTIFIER]);
-  pressKey(window, 'E');
-  pressKey(window, 'e');
+  press(window, { key: 'E' });
+  press(window, { key: 'e' });
   assert.ok(Math.abs(PlanPose.yaw(pose()) - (before - TURN_STEP)) < 1e-9);
   byAction(root, PlanAction.UNDO)[0].click();
   assert.ok(Math.abs(PlanPose.yaw(pose()) - before) < 1e-9);
@@ -1567,11 +1756,11 @@ test('a key typed into a field or with no object picked turns nothing', async ()
   await settled();
   await pickObject(root, 'milk.stl');
   const pose = structuredClone(page.state.objects()[0][PlannedObjectKey.POSE]);
-  pressKey(window, 'q', { tagName: 'INPUT', type: 'text' });
-  pressKey(window, 'q', { tagName: 'INPUT', type: 'number' });
+  press(window, { key: 'q' }, { tagName: 'INPUT', type: 'text' });
+  press(window, { key: 'q' }, { tagName: 'INPUT', type: 'number' });
   assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
   scene().listeners.onPick(null);
-  pressKey(window, 'e');
+  press(window, { key: 'e' });
   assert.deepEqual(page.state.objects()[0][PlannedObjectKey.POSE], pose);
 });
 
@@ -1716,6 +1905,18 @@ test('a run in physics asks for the physics run mode and attaches its constraint
   assert.equal(live.attached.length, 1);
 });
 
+test('a started run shows the waiting sign until its world is live', async () => {
+  const { root, timer } = await openPage();
+  assert.equal(runState(root).classList.contains(BUSY_CLASS), false);
+  byAction(root, PlanAction.STAGE)[0].click();
+  await settled();
+  assert.equal(runState(root).dataset.state, RunState.RUNNING);
+  assert.equal(runState(root).classList.contains(BUSY_CLASS), true);
+  await timer.tick();
+  assert.match(runState(root).textContent, /live/);
+  assert.equal(runState(root).classList.contains(BUSY_CLASS), false);
+});
+
 test('live poses are captured into the plan and the surfaces offered', async () => {
   const { root, page, live, timer } = await openPage();
   await addMilk(root);
@@ -1729,6 +1930,7 @@ test('live poses are captured into the plan and the surfaces offered', async () 
   const robot = page.state.activeRobot();
   assert.deepEqual(robot[PlannedRobotKey.POSE], live.world.robots.robots[0].pose);
   assert.deepEqual(robot[PlannedRobotKey.JOINT_POSITIONS], live.world.robots.robots[0].jointPositions);
+  assert.deepEqual(robot[PlannedRobotKey.HELD_OBJECTS], {});
   const table = live.world.surfaces.surfaces[0].type;
   page.state.setValue(page.state.steps()[0][PlanStepKey.IDENTIFIER], 'target_location', { [DestinationKey.PLACEMENT]: PlacementMode.SURFACE, [DestinationKey.SURFACE_TYPE]: table });
   page.render();
@@ -2352,7 +2554,7 @@ test('the scene twin staged in simulation is not the plan\'s scene, so its objec
   await timer.tick();
   await timer.tickEvery(PollInterval.STATE);
   assert.equal(robotRun(root).disabled, false);
-  assert.equal(validationLine(root), 'Validated.');
+  assert.equal(validationState(root), 'Validated.');
 });
 
 test('a failed validation keeps saying why it failed once the live scene changes', async () => {
@@ -2367,7 +2569,7 @@ test('a failed validation keeps saying why it failed once the live scene changes
   await timer.tick();
   await timer.tickEvery(PollInterval.STATE);
   assert.equal(headline(root), reason);
-  assert.match(validationLine(root), /^Validation failed/);
+  assert.match(validationState(root), /^Validation failed/);
 });
 
 test('a simulation of a plan that failed its validation says so while it runs and when it ends', async () => {
@@ -2722,6 +2924,31 @@ test('a place step goes into a zone or on top of another object', async () => {
   assert.deepEqual(page.state.problems(page.state.step(place)), []);
 });
 
+test('a place step goes into a container object the plan holds, offered once it holds one', async () => {
+  const tote = { [ObjectModelKey.IDENTIFIER]: 'library/objects/tote/model.urdf', [ObjectModelKey.NAME]: 'Tote', [ObjectModelKey.CONTAINER]: true };
+  const opened = await openPage('', ({ api }) => {
+    api.catalogAnswer[PlanBuilderCatalogKey.PROFILE] = ZONED_PROFILE;
+    api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS] = [...api.catalogAnswer[PlanBuilderCatalogKey.OBJECTS], tote];
+  }, { robot: false });
+  await settled();
+  await pickObject(opened.root);
+  for (const action of ['pick_up', 'place']) block(opened.root, action).click();
+  chooseFirstObject(opened.root, opened.page);
+  const place = opened.page.state.steps()[1][PlanStepKey.IDENTIFIER];
+  const modes = () => parameter(opened.root, 'target_location').children.map((option) => option.value);
+  assert.ok(!modes().includes(PlacementMode.INTO));
+  await pickObject(opened.root, tote[ObjectModelKey.IDENTIFIER]);
+  assert.ok(modes().includes(PlacementMode.INTO));
+  const select = parameter(opened.root, 'target_location');
+  select.value = PlacementMode.INTO;
+  select.dispatch(DomEvent.CHANGE);
+  const [, container] = opened.page.state.objects().map((item) => item[PlannedObjectKey.IDENTIFIER]);
+  assert.equal(target(opened.page, place)[DestinationKey.PLACEMENT], PlacementMode.INTO);
+  assert.equal(target(opened.page, place)[DestinationKey.OBJECT], container);
+  assert.deepEqual(parameter(opened.root, DestinationKey.OBJECT).children.map((option) => option.value), [container]);
+  assert.deepEqual(opened.page.state.problems(opened.page.state.step(place)), []);
+});
+
 test('dragging the marker updates its numeric fields and editing them moves the marker', async () => {
   const { root, page, place, choose, scene } = await tracyPlacing();
   choose(PlacementMode.MARKER);
@@ -2858,6 +3085,121 @@ test('a plan changed while it is validated cancels the validation at once and sa
   assert.equal(robotRun(root).disabled, true);
 });
 
+// %% watching the validation
+
+/**
+ * @returns {Object} A `ValidationPreview` of the validation with the number, of a step
+ *   motion per number given.
+ */
+const validationPreview = (validation, running, numbers) => ({
+  [ValidationPreviewKey.VALIDATION]: validation,
+  [ValidationPreviewKey.RUNNING]: running,
+  [ValidationPreviewKey.STEPS]: numbers.map((number) => ({ [StepMotionKey.STEP]: `step_${number}`, [StepMotionKey.NUMBER]: number, [StepMotionKey.ROBOT]: 'robot_1', [StepMotionKey.FRAMES]: [] })),
+});
+
+const motionSteps = (scene) => scene.motions.map((motion) => motion[StepMotionKey.NUMBER]);
+const trailToggle = (root) => byAction(root, PlanAction.SHOW_CHECKED_PATH)[0];
+
+/**
+ * Validate the plan while the test hands out the validation's motion.
+ * @returns {Promise<Object>} The opened page, with `answer` resolving the validation.
+ */
+async function validatingWithPreview(prepare = () => {}) {
+  const opened = await pickAndPlace(prepare);
+  const { api, root } = opened;
+  api.preview = validationPreview(3, false, [1, 2]);
+  const answer = deferred();
+  const validate = api.validate.bind(api);
+  api.validate = (plan) => answer.promise.then(() => validate(plan));
+  validateButton(root).click();
+  await settled();
+  return { ...opened, answer };
+}
+
+test('while it validates, the 3D view plays each step of the page\'s own validation as it comes, not one before', async () => {
+  const { api, scene, timer, answer } = await validatingWithPreview();
+  assert.deepEqual(scene().motions, []);
+
+  api.preview = validationPreview(4, true, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  assert.deepEqual(motionSteps(scene()), [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  assert.deepEqual(motionSteps(scene()), [1]);
+  assert.equal(scene().previewEnded, false);
+
+  api.preview = validationPreview(4, false, [1, 2, 3]);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2, 3]);
+  assert.equal(scene().previewEnded, true);
+  assert.ok(![...timer.intervals.values()].includes(PREVIEW_POLL_INTERVAL));
+});
+
+test('the validation\'s motion comes by the update stream while it is open, without asking', async () => {
+  const opened = await openStreamedPage();
+  const { api, root, stream, scene } = opened;
+  await pickObject(root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(7, false, [1]));
+  await settled();
+  const answer = deferred();
+  const validate = api.validate.bind(api);
+  api.validate = (plan) => answer.promise.then(() => validate(plan));
+  validateButton(root).click();
+  await settled();
+
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(8, true, [1, 2]));
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2]);
+  assert.equal(api.previewsAsked, undefined);
+  api.preview = validationPreview(8, false, [1, 2]);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.equal(scene().previewEnded, true);
+});
+
+test('the checked path can be hidden and shown once the validation left one', async () => {
+  const { root, api, timer, scene, answer } = await validatingWithPreview();
+  assert.equal(trailToggle(root).parentElement.hidden, true);
+  api.preview = validationPreview(4, false, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  answer.resolve();
+  await settled();
+  await settled();
+
+  const toggle = trailToggle(root);
+  assert.equal(toggle.parentElement.hidden, false);
+  assert.ok(toggle.parentElement.findAll((element) => element.textContent === SHOW_CHECKED_PATH).length > 0);
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  toggle.dispatch(DomEvent.CHANGE);
+  assert.equal(scene().trailShown, false);
+  toggle.checked = true;
+  toggle.dispatch(DomEvent.CHANGE);
+  assert.equal(scene().trailShown, true);
+});
+
+test('editing the plan after its validation removes the checked path and its toggle', async () => {
+  const { root, page, api, timer, scene, answer } = await validatingWithPreview();
+  api.preview = validationPreview(4, false, [1]);
+  await timer.tickEvery(PREVIEW_POLL_INTERVAL);
+  answer.resolve();
+  await settled();
+  await settled();
+  assert.equal(scene().trailCleared, false);
+
+  block(root, 'park_arms').click();
+  await settled();
+
+  assert.equal(scene().trailCleared, true);
+  assert.equal(trailToggle(root).parentElement.hidden, true);
+  api.preview = validationPreview(4, false, [1, 2]);
+  page.render();
+  assert.deepEqual(motionSteps(scene()), [1]);
+});
+
 test('a render that leaves the plan as it is validated does not cancel the validation', async () => {
   const { root, page, api } = await pickAndPlace();
   const answer = deferred();
@@ -2970,7 +3312,6 @@ test('while the run\'s record is saved the page says so, offers only Stop and sh
 
 // %% what the run on the real robot tells
 
-const validationLine = (root) => root.findAll((element) => element.className === 'validation-state')[0].title;
 const runtimeCheckLabel = (root) => root.findAll((element) => element.className === 'runtime-check')[0];
 
 /**
@@ -2992,23 +3333,23 @@ async function runningOnTracy(prepare = () => {}) {
 test('a run of a validated plan on the real robot keeps saying the plan was validated for it', async () => {
   const { root, api, timer } = await runningOnTracy();
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATED_FOR_THIS_RUN);
+  assert.equal(validationState(root), VALIDATED_FOR_THIS_RUN);
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.SAVING };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATED_FOR_THIS_RUN);
+  assert.equal(validationState(root), VALIDATED_FOR_THIS_RUN);
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
 });
 
 test('after a run on the real robot the page says the run used the validation, not that the plan was never validated', async () => {
   const { root, api, timer } = await runningOnTracy();
   api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
   await timer.tick();
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
   assert.equal(robotRun(root).title, VALIDATION_USED);
   block(root, 'park_arms').click();
-  assert.equal(validationLine(root), 'Not validated.');
+  assert.equal(validationState(root), 'Not validated.');
 });
 
 test('a finished run with a step that went ahead without the camera confirming its object is a notice naming the step', async () => {
@@ -3165,7 +3506,7 @@ test('a plan builder silent for a while is asked less often, says to start the p
   await passSeconds(5);
   assert.match(headline(root), /^The plan builder does not answer \(Failed to fetch\); retrying\.$/);
   await passSeconds(15);
-  assert.match(headline(root), /Start it with \.\/aicor start\./);
+  assert.match(headline(root), /Is the viewer still running\? Start it again\./);
   assert.ok(asked.runs <= 8, `asked for the run ${asked.runs} times in 20 s`);
   assert.ok(asked.postures <= 10, `asked for the posture ${asked.postures} times in 20 s`);
   api.runStatus = runStatus;
@@ -3834,6 +4175,18 @@ async function moveLiveMilk(opened, pose) {
 }
 
 /**
+ * Move the robot of the live world and let the page follow it.
+ * @param {Object} opened The opened page.
+ * @param {Object<string, *>} changes The robot's changed `RobotInstanceKey` entries.
+ */
+async function moveLiveRobot(opened, changes) {
+  const moved = structuredClone(opened.live.world);
+  Object.assign(moved.robots.robots[0], changes);
+  opened.live.world = moved;
+  await opened.timer.tickEvery(PollInterval.STATE);
+}
+
+/**
  * End the page's run in a state.
  * @param {Object} opened The opened page.
  * @param {string} state The `RunState` it ends in.
@@ -3956,18 +4309,217 @@ test('continuing leaves an object the live world shows no pose of where it was',
   assert.deepEqual(opened.page.state.objects()[1], other);
 });
 
-test('a run that leaves the objects where they were offers no continuing', async () => {
+test('a run that leaves the robot and the objects where they were offers no continuing', async () => {
   const opened = await runningWithMilk();
   const { root, page, window } = opened;
   byAction(root, PlanAction.SAVE)[0].click();
   await settled();
   await settled();
   await moveLiveMilk(opened, structuredClone(milkPose(page)));
+  const robot = page.state.robots()[0];
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: structuredClone(robot[PlannedRobotKey.POSE]), [RobotInstanceKey.JOINT_POSITIONS]: structuredClone(robot[PlannedRobotKey.JOINT_POSITIONS]) });
   page.report('');
   await endRun(opened, RunState.FINISHED);
   assert.equal(leavingAsks(window), false);
   assert.equal(message(root), '');
   assert.equal(continueButton(root).hidden, true);
+});
+
+// %% the robot after a run
+
+const LEFT_POSE = [0.9, 0.1, 0.0, 0.0, 0.0, 0.38268, 0.92388];
+const LEFT_POSTURE = { 'robot_1/torso_lift_joint': 0.25, 'robot_1/l_gripper_joint': 0.01 };
+const LEFT_HOLDING = { milk: 'robot_1/l_gripper_tool_frame' };
+
+/**
+ * End a simulated run that picked the milk up and holds it, the robot moved.
+ * @param {string} action The `PlanAction` of the button starting the run.
+ * @returns {Promise<Object>} The opened page.
+ */
+async function endedHoldingMilk(action = PlanAction.PERFORM) {
+  const opened = await runningWithMilk(action);
+  await moveLiveMilk(opened, STACKED);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE, [RobotInstanceKey.JOINT_POSITIONS]: LEFT_POSTURE, [RobotInstanceKey.HELD_OBJECTS]: LEFT_HOLDING });
+  await endRun(opened, RunState.FINISHED);
+  return opened;
+}
+
+const plannedRobot = (page) => page.state.robots()[0];
+const robotIdentity = (page) => plannedRobot(page)[PlannedRobotKey.IDENTIFIER];
+
+test('the 3D view shows the robot where the simulated run left it, the plan\'s robot unchanged', async () => {
+  const opened = await endedHoldingMilk();
+  const { page } = opened;
+  const shown = opened.scene().shown.live;
+  assert.deepEqual(shown.robots.get(robotIdentity(page)), LEFT_POSE);
+  assert.deepEqual(shown.postures.get(robotIdentity(page)), LEFT_POSTURE);
+  assert.notDeepEqual(plannedRobot(page)[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(plannedRobot(page)[PlannedRobotKey.JOINT_POSITIONS], {});
+});
+
+test('continuing starts the plan with the robot where the run left it, holding what it held, undone in one step', async () => {
+  const opened = await endedHoldingMilk();
+  const { root, page, storage } = opened;
+  const before = structuredClone(plannedRobot(page));
+  keepNoDraft(storage);
+  continueButton(root).click();
+  await settled();
+  const robot = plannedRobot(page);
+  assert.deepEqual(robot[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(robot[PlannedRobotKey.JOINT_POSITIONS], LEFT_POSTURE);
+  assert.deepEqual(robot[PlannedRobotKey.HELD_OBJECTS], LEFT_HOLDING);
+  assert.deepEqual(milkPose(page), STACKED);
+  undoButton(root).click();
+  assert.deepEqual(plannedRobot(page), before);
+});
+
+test('an object held at the run\'s end keeps its exact pose in the gripper, another is rounded', async () => {
+  const inHand = [1.23456, 0.25432, 1.10987, 0, 0, 0, 1];
+  const opened = await runningWithMilk();
+  await moveLiveMilk(opened, inHand);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE, [RobotInstanceKey.HELD_OBJECTS]: LEFT_HOLDING });
+  await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
+  assert.deepEqual(milkPose(opened.page), inHand);
+  const dropped = await runningWithMilk();
+  await moveLiveMilk(dropped, inHand);
+  await endRun(dropped, RunState.FINISHED);
+  continueButton(dropped.root).click();
+  await settled();
+  assert.deepEqual(milkPose(dropped.page), inHand.map(PlanPose.rounded));
+});
+
+test('the plan continued from a run shows its robot in the posture it starts in', async () => {
+  const opened = await endedHoldingMilk();
+  continueButton(opened.root).click();
+  await settled();
+  const shown = opened.scene().shown.live;
+  assert.deepEqual(shown.postures.get(robotIdentity(opened.page)), LEFT_POSTURE);
+  assert.equal(shown.robots.size, 0);
+});
+
+test('a run that moved only the robot offers continuing from where it left it', async () => {
+  const opened = await runningWithMilk();
+  await moveLiveMilk(opened, structuredClone(milkPose(opened.page)));
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE });
+  await endRun(opened, RunState.FINISHED);
+  assert.equal(continueButton(opened.root).hidden, false);
+  continueButton(opened.root).click();
+  await settled();
+  assert.deepEqual(plannedRobot(opened.page)[PlannedRobotKey.POSE], LEFT_POSE);
+});
+
+test('a plan continued from a run runs from where the run left the robot', async () => {
+  const opened = await endedHoldingMilk();
+  continueButton(opened.root).click();
+  await settled();
+  byAction(opened.root, PlanAction.SIMULATE)[0].click();
+  await settled();
+  const ran = opened.api.runs.at(-1).plan[PlanKey.ROBOTS][0];
+  assert.deepEqual(ran[PlannedRobotKey.POSE], LEFT_POSE);
+  assert.deepEqual(ran[PlannedRobotKey.JOINT_POSITIONS], LEFT_POSTURE);
+  assert.deepEqual(ran[PlannedRobotKey.HELD_OBJECTS], LEFT_HOLDING);
+});
+
+// %% the mode of the run continued from
+
+const modeNote = (root) => root.findAll((element) => element.className === 'mode-note')[0];
+const offeredFirst = (root, action) => byAction(root, action)[0].classList.contains('primary');
+
+/**
+ * @param {string} action The `PlanAction` of the button starting the run continued from.
+ * @returns {Promise<Object>} The opened page, its plan continued from a run of that
+ *   button that left the robot holding the milk.
+ */
+async function continuedHoldingMilk(action) {
+  const opened = await endedHoldingMilk(action);
+  continueButton(opened.root).click();
+  await settled();
+  return opened;
+}
+
+test('after continuing, the run of the mode continued from is offered first', async () => {
+  const opened = await endedHoldingMilk(PlanAction.PERFORM);
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), false);
+  continueButton(opened.root).click();
+  await settled();
+  assert.equal(plannedRobot(opened.page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), true);
+  assert.equal(offeredFirst(opened.root, PlanAction.SIMULATE), false);
+  const physical = await continuedHoldingMilk(PlanAction.SIMULATE);
+  assert.equal(plannedRobot(physical.page)[PlannedRobotKey.CONTINUED_FROM], RunMode.SIMULATE);
+  assert.equal(offeredFirst(physical.root, PlanAction.SIMULATE), true);
+  assert.equal(offeredFirst(physical.root, PlanAction.PERFORM), false);
+});
+
+test('a robot holding an object from a run without physics notes that a run with physics may drop it', async () => {
+  const opened = await endedHoldingMilk(PlanAction.PERFORM);
+  assert.equal(modeNote(opened.root).hidden, true);
+  continueButton(opened.root).click();
+  await settled();
+  const label = plannedRobot(opened.page)[PlannedRobotKey.LABEL];
+  assert.equal(modeNote(opened.root).hidden, false);
+  assert.equal(modeNote(opened.root).textContent, `${label} holds the milk from a run without physics. Running with physics may drop it.`);
+});
+
+test('a robot holding an object from a run with physics notes that a run without physics may hold it differently', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.SIMULATE);
+  const label = plannedRobot(page)[PlannedRobotKey.LABEL];
+  assert.equal(modeNote(root).hidden, false);
+  assert.equal(modeNote(root).textContent, `${label} holds the milk from a run with physics. Running without physics may hold it differently.`);
+});
+
+test('the note on the mode goes once the robot holds nothing, the mode stays offered first', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.PERFORM);
+  page.edit(() => page.state.setObjectPose(page.state.objects()[0][PlannedObjectKey.IDENTIFIER], structuredClone(STACKED)));
+  await settled();
+  assert.equal(modeNote(root).hidden, true);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+});
+
+test('a robot continued from a run that held nothing offers the mode first without a note', async () => {
+  const opened = await runningWithMilk(PlanAction.SIMULATE);
+  await moveLiveRobot(opened, { [RobotInstanceKey.POSE]: LEFT_POSE });
+  await endRun(opened, RunState.FINISHED);
+  continueButton(opened.root).click();
+  await settled();
+  assert.equal(offeredFirst(opened.root, PlanAction.SIMULATE), true);
+  assert.equal(modeNote(opened.root).hidden, true);
+});
+
+test('undoing the continuing takes the mode and its note back, redoing brings them again', async () => {
+  const { root, page } = await continuedHoldingMilk(PlanAction.PERFORM);
+  undoButton(root).click();
+  await settled();
+  assert.equal(PlannedRobotKey.CONTINUED_FROM in plannedRobot(page), false);
+  assert.equal(modeNote(root).hidden, true);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), false);
+  redoButton(root).click();
+  await settled();
+  assert.equal(plannedRobot(page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(modeNote(root).hidden, false);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+});
+
+test('a reload keeps the mode continued from and its note', async () => {
+  const opened = await continuedHoldingMilk(PlanAction.PERFORM);
+  const { root, page } = await reload(opened);
+  assert.equal(plannedRobot(page)[PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  assert.equal(offeredFirst(root, PlanAction.PERFORM), true);
+  assert.equal(modeNote(root).hidden, false);
+});
+
+test('a saved plan continued from a run opens with the mode continued from and its note', async () => {
+  const { root, api } = await continuedHoldingMilk(PlanAction.PERFORM);
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  await settled();
+  const saved = api.saved.at(-1);
+  assert.equal(saved[PlanRecordKey.DOCUMENT][PlanKey.ROBOTS][0][PlannedRobotKey.CONTINUED_FROM], RunMode.PERFORM);
+  const opened = await openPage(`${PlanBuilderPageParameter.PLAN}=${saved[PlanRecordKey.IDENTIFIER]}`, (fresh) => fresh.api.saved.push(structuredClone(saved)), { robot: false });
+  assert.equal(offeredFirst(opened.root, PlanAction.PERFORM), true);
+  assert.equal(modeNote(opened.root).hidden, false);
 });
 
 test('an edit after a simulated run shows the plan\'s objects again', async () => {
@@ -4005,7 +4557,7 @@ test('a simulated run that moved objects still asks for a new validation before 
   await endRun(opened, RunState.FINISHED);
   // the page's check of the scene stays as strict as before
   assert.equal(robotRun(opened.root).disabled, true);
-  assert.equal(validationLine(opened.root), 'Scene changed since its validation.');
+  assert.equal(validationState(opened.root), 'Scene changed since its validation.');
   validateButton(opened.root).click();
   await settled();
   assert.deepEqual(opened.api.validated.at(-1)[PlanKey.OBJECTS][0][PlannedObjectKey.POSE], started);
@@ -4026,7 +4578,7 @@ test('objects a simulated run moved invalidate the validation once the user cont
   continueButton(opened.root).click();
   await settled();
   assert.equal(robotRun(opened.root).disabled, true);
-  assert.equal(validationLine(opened.root), 'Plan changed since its validation.');
+  assert.equal(validationState(opened.root), 'Plan changed since its validation.');
 });
 
 test('after a run on the real robot the plan\'s objects stand where the run left them, and the page says so', async () => {
@@ -4047,7 +4599,7 @@ test('after a run on the real robot the plan\'s objects stand where the run left
   assert.equal(message(root), RunResultText.REAL);
   assert.equal(undoButton(root).title, `Undo: ${PageChange.KEEP_OBJECTS} (Ctrl+Z)`);
   assert.equal(continueButton(root).hidden, true);
-  assert.equal(validationLine(root), VALIDATION_USED);
+  assert.equal(validationState(root), VALIDATION_USED);
   assert.equal(robotRun(root).disabled, true);
 });
 
@@ -4128,19 +4680,6 @@ test('the page starts with a skip link to the flow buttons, landing on Stop whil
 const undoButton = (root) => byAction(root, PlanAction.UNDO)[0];
 const redoButton = (root) => byAction(root, PlanAction.REDO)[0];
 const stepActions = (page) => page.state.activeRobot()[PlannedRobotKey.STEPS].map((planned) => planned[PlanStepKey.ACTION]);
-
-/**
- * Press a key on the page's window.
- * @param {Object} window The page's window.
- * @param {Object} keys The key and its modifiers, as a `KeyboardEvent` has them.
- * @param {Object} target What has the keyboard focus.
- * @returns {boolean} Whether the page kept the browser from acting on the key.
- */
-const press = (window, keys, target = {}) => {
-  let prevented = false;
-  window.dispatch(DomEvent.KEY_DOWN, { target, ...keys, preventDefault: () => (prevented = true) });
-  return prevented;
-};
 
 test('Undo and Redo stand beside Save, take back a change and name it', async () => {
   const { root, page } = await openPage();
@@ -4744,4 +5283,399 @@ test('an object out of view in the next look keeps its last-seen time and is dra
   assert.equal(red[PlannedObjectKey.LAST_SEEN], '2026-11-28T14:02:00.000Z');
   assert.deepEqual([...scene().shown.live.unseen].sort(), ['red_cube', 'yellow_cube']);
   assert.deepEqual([...unseenInLatestLook(page.state.objects())].sort(), ['red_cube', 'yellow_cube']);
+});
+
+// %% the update stream
+
+/**
+ * An `EventSource` the test drives as the viewer's update stream.
+ */
+class FakeSource extends EventTarget {
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = 0;
+    this.closed = false;
+  }
+
+  opened() {
+    this.readyState = 1;
+    this.dispatchEvent(new Event('open'));
+  }
+
+  send(topic, value) {
+    this.dispatchEvent(new MessageEvent(topic, { data: JSON.stringify(value) }));
+  }
+
+  dropped() {
+    this.readyState = 0;
+    this.dispatchEvent(new Event('error'));
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+/**
+ * Open the page with an update stream the test drives, and open the stream.
+ * @returns {Promise<Object>} The opened page, with `sources` (every stream the page
+ *   connected, the newest last) and `asked` (how often each route was asked for).
+ */
+async function openStreamedPage() {
+  const sources = [];
+  const updates = new UpdateStream({ open: (url) => { const source = new FakeSource(url); sources.push(source); return source; }, timers: { setTimeout: () => 0, clearTimeout: () => {} }, base: 'http://viewer/' });
+  const asked = { run: 0, posture: 0, robots: 0 };
+  const opened = await openPage('', ({ api }) => {
+    const runStatus = api.runStatus.bind(api);
+    const posture = api.posture.bind(api);
+    api.runStatus = async () => { asked.run += 1; return runStatus(); };
+    api.posture = async () => { asked.posture += 1; return posture(); };
+  }, { updates });
+  const robots = opened.live.robots.bind(opened.live);
+  opened.live.robots = async () => { asked.robots += 1; return robots(); };
+  const stream = () => sources.at(-1);
+  const result = { ...opened, updates, sources, stream, asked };
+  await connected(result);
+  return result;
+}
+
+/**
+ * Open the page's newest stream and send what the viewer sends at once: the run, the
+ * posture and the layouts.
+ * @param {Object} opened The opened page.
+ */
+async function connected(opened) {
+  const { api, stream, page } = opened;
+  stream().opened();
+  stream().send(BuilderTopic.RUN, api.status);
+  stream().send(BuilderTopic.POSTURE, { [RobotPostureKey.JOINT_POSITIONS]: {} });
+  stream().send(BuilderTopic.LAYOUTS, page.state.catalog[PlanBuilderCatalogKey.LAYOUTS] ?? []);
+  await settled();
+}
+
+/**
+ * Push what the test's live world holds now, as the viewer does once a run publishes.
+ * @param {Object} opened The opened page.
+ */
+async function pushWorld(opened) {
+  const { live, stream } = opened;
+  const answers = { [LiveRoute.INFO]: live.world.info, [LiveRoute.OBJECTS]: live.world.objects, [LiveRoute.CAPTURED_OBJECTS]: live.world.captured, [LiveRoute.ROBOTS]: live.world.robots, [LiveRoute.PLAN]: live.planAnswer, [LiveRoute.SURFACES]: live.world.surfaces };
+  for (const [route, value] of Object.entries(answers)) stream().send(liveTopic(BuilderTopic.LIVE, route), value);
+  await settled();
+}
+
+test('with the update stream open, the page asks for nothing and shows each run as it is pushed', async () => {
+  const opened = await openStreamedPage();
+  const { root, timer, api, asked, stream } = opened;
+  assert.equal(opened.updates.state, StreamState.OPEN);
+  assert.equal(timer.callbacks.size, 0);
+  assert.match(stream().url, /plan-builder%2Frun/);
+  assert.doesNotMatch(stream().url, /plan-builder%2Flive/);
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.match(headline(root), /^Simulation: /);
+  // the run publishes its world, which the page follows in a stream of its own
+  await connected(opened);
+  await pushWorld(opened);
+  const before = { ...asked };
+  api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.doesNotMatch(headline(root), /^Simulation: /);
+  await connected(opened);
+  assert.deepEqual(asked, before);
+  assert.equal(timer.callbacks.size, 0);
+});
+
+test('when the update stream drops, the page asks again until it is open again', async () => {
+  const { timer, stream } = await openStreamedPage();
+  stream().dropped();
+  assert.deepEqual(pollIntervals(timer), [IDLE_POLL_INTERVAL]);
+  assert.ok([...timer.intervals.values()].includes(PollInterval.STATE));
+  stream().opened();
+  assert.equal(timer.callbacks.size, 0);
+});
+
+test('while a run publishes its world, the page follows the world in the stream and moves what is pushed', async () => {
+  const opened = await openStreamedPage();
+  const { root, page, api, live, asked, stream, sources, scene } = opened;
+  await addMilk(root);
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  // the page follows the run's world from now on, in a stream of its own
+  assert.equal(sources.length, 2);
+  assert.match(stream().url, /plan-builder%2Flive%2Frobots/);
+  await connected(opened);
+  await pushWorld(opened);
+  const robotsAsked = asked.robots;
+  const moved = structuredClone(live.world);
+  moved.robots.robots[0].jointPositions = { 'robot_1/torso_lift_joint': 0.1 };
+  stream().send(liveTopic(BuilderTopic.LIVE, LiveRoute.ROBOTS), moved.robots);
+  await settled();
+  const robot = page.state.activeRobot()[PlannedRobotKey.IDENTIFIER];
+  assert.deepEqual(scene().shown.live.postures.get(robot), moved.robots.robots[0].jointPositions);
+  assert.equal(asked.robots, robotsAsked);
+  // the run over, the world is no longer followed
+  api.status = { ...api.status, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.doesNotMatch(stream().url, /plan-builder%2Flive/);
+});
+
+test('a run pushed while the page reads the one before is shown once that one is read', async () => {
+  const opened = await openStreamedPage();
+  const { root, api, stream } = opened;
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.PERFORM)[0].click();
+  await settled();
+  // two values in a row, the second while the first is still being shown
+  const running = api.status;
+  api.status = { ...running, [RunStatusKey.STATE]: RunState.FINISHED };
+  stream().send(BuilderTopic.RUN, running);
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  await settled();
+  assert.doesNotMatch(headline(root), /^Simulation: /);
+});
+
+test('furniture another page moved is shown where it now stands', async () => {
+  const opened = await openStreamedPage();
+  const { page, stream, scene } = opened;
+  const environment = page.state.field(PlanKey.ENVIRONMENT);
+  const shown = scene().environments.length;
+  stream().send(BuilderTopic.LAYOUTS, page.state.catalog[PlanBuilderCatalogKey.LAYOUTS] ?? []);
+  await settled();
+  assert.equal(scene().environments.length, shown);
+  const moved = { environment, bodies: [{ body: 'Table__table', pose: [1, 0.3, 0, 0, 0, 0, 1] }] };
+  stream().send(BuilderTopic.LAYOUTS, [moved]);
+  await settled();
+  // the shown environment's furniture moves in place, nothing is loaded again
+  assert.equal(scene().environments.length, shown);
+  assert.deepEqual(scene().arranged.at(-1), { name: environment, before: null, after: moved });
+});
+
+// %% the plan an agent works on
+
+const agentNote = (root) => root.findAll((element) => element.className === 'agent-note')[0];
+
+/**
+ * @param {Object} page The page.
+ * @param {string} name The agent's plan's name.
+ * @returns {Object} A plan an agent made: the page's plan under another name.
+ */
+const agentPlanFrom = (page, name = 'agent_kitting') => ({ ...structuredClone(page.state.document), [PlanKey.NAME]: name });
+
+/**
+ * @returns {Object} A `SharedPlan` an agent shared.
+ */
+const sharedByAgent = (version, plan, validation = undefined) => ({
+  [SharedPlanKey.VERSION]: version,
+  [SharedPlanKey.PLAN]: plan,
+  [SharedPlanKey.AUTHOR]: SharedPlanAuthor.AGENT,
+  ...(validation ? { [SharedPlanKey.VALIDATION]: validation } : {}),
+});
+
+/**
+ * Open a streamed page whose saved plan parks the arms, picks an object up and places
+ * it, and push the agent's copy of it under another name.
+ * @returns {Promise<Object>} The opened page, with the agent's `plan`.
+ */
+async function showingAgentPlan() {
+  const opened = await openStreamedPage();
+  const { root, page, stream } = opened;
+  await pickObject(root);
+  for (const action of ['park_arms', 'pick_up', 'place']) block(root, action).click();
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  const plan = agentPlanFrom(page);
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan));
+  await settled();
+  return { ...opened, plan };
+}
+
+test('a plan an agent shares shows at once, with a note, and starts nothing', async () => {
+  const { root, page, api, plan } = await showingAgentPlan();
+
+  assert.equal(page.state.field(PlanKey.NAME), plan[PlanKey.NAME]);
+  assert.equal(page.state.steps().length, 3);
+  assert.equal(agentNote(root).hidden, false);
+  assert.equal(agentNote(root).textContent, AgentText.EDITING);
+  assert.equal(confirmation(root).hidden, true);
+  assert.deepEqual([api.runs, api.validated, api.shares ?? []], [[], [], []]);
+});
+
+test('each change the agent shares next replaces the plan shown', async () => {
+  const { page, stream, plan } = await showingAgentPlan();
+  const changed = { ...plan, [PlanKey.TASK]: 'Carry it further.' };
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, changed));
+  await settled();
+
+  assert.equal(page.state.field(PlanKey.TASK), 'Carry it further.');
+});
+
+test('a plan an agent shared before the page opened is not shown', async () => {
+  const sources = [];
+  const updates = new UpdateStream({ open: (url) => { const source = new FakeSource(url); sources.push(source); return source; }, timers: { setTimeout: () => 0, clearTimeout: () => {} }, base: 'http://viewer/' });
+  const earlier = sharedByAgent(4, { [PlanKey.NAME]: 'earlier', [PlanKey.ROBOTS]: [] });
+  const { root, page } = await openPage('', ({ api }) => { api.shared = earlier; }, { updates });
+  sources.at(-1).opened();
+  sources.at(-1).send(BuilderTopic.SHARED_PLAN, earlier);
+  await settled();
+
+  assert.notEqual(page.state.field(PlanKey.NAME), 'earlier');
+  assert.equal(agentNote(root).hidden, true);
+});
+
+test('with unsaved changes of the person, the page asks before it takes the agent\'s plan', async () => {
+  const { root, page, stream, api, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+  const mine = structuredClone(page.state.document);
+  const changed = { ...plan, [PlanKey.TASK]: 'Carry it further.' };
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, changed));
+  await settled();
+
+  assert.deepEqual(page.state.document, mine);
+  assert.equal(confirmation(root).hidden, false);
+  assert.match(confirmation(root).innerText, /An agent changed this plan, and your changes are not saved\./);
+  assert.equal(byAction(root, PlanAction.KEEP_PLAN)[0].textContent, AgentText.KEEP);
+  assert.equal(byAction(root, PlanAction.REPLACE_PLAN)[0].textContent, AgentText.TAKE);
+  byAction(root, PlanAction.REPLACE_PLAN)[0].click();
+  await settled();
+  assert.equal(page.state.field(PlanKey.TASK), 'Carry it further.');
+  assert.equal(confirmation(root).hidden, true);
+  // the person's own questions keep their own words
+  block(root, 'park_arms').click();
+  byAction(root, PlanAction.NEW)[0].click();
+  assert.equal(byAction(root, PlanAction.KEEP_PLAN)[0].textContent, 'Keep editing');
+  // the person's edit before and the one after taking the agent's plan
+  assert.equal(api.shares.length, 2);
+});
+
+test('keeping the person\'s plan shares it back, so the agent works on it next', async () => {
+  const { root, page, stream, api, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+  const sharedBefore = api.shares.length;
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(2, { ...plan, [PlanKey.TASK]: 'Carry it further.' }));
+  await settled();
+  assert.equal(api.shares.length, sharedBefore);
+
+  byAction(root, PlanAction.KEEP_PLAN)[0].click();
+  await settled();
+
+  assert.equal(page.state.steps().length, 4);
+  assert.equal(api.shares.length, sharedBefore + 1);
+  assert.deepEqual(api.shares.at(-1).plan, page.state.document);
+});
+
+test('the person\'s edits of the agent\'s plan are shared back, each once', async () => {
+  const { root, page, api } = await showingAgentPlan();
+
+  block(root, 'park_arms').click();
+  await settled();
+  page.render();
+
+  assert.equal(api.shares.length, 1);
+  assert.deepEqual(api.shares[0].plan, page.state.document);
+  assert.equal(api.shares[0].identifier, null);
+});
+
+test('a page that never showed an agent\'s plan shares nothing', async () => {
+  const { root, api } = await openStreamedPage();
+  await addMilk(root);
+  block(root, 'park_arms').click();
+  await settled();
+
+  assert.equal(api.shares, undefined);
+});
+
+/**
+ * @returns {Object} The latest validation of a shared plan.
+ */
+const sharedValidation = (since, ended = {}) => ({ [SharedValidationKey.RUNNING]: Object.keys(ended).length === 0, [SharedValidationKey.SINCE]: since, ...ended });
+
+test('an agent\'s validation of the plan shown plays as if the person pressed Validate', async () => {
+  const { root, page, stream, scene, plan, api } = await showingAgentPlan();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6)));
+  await settled();
+  assert.equal(page.busy(), true);
+  assert.equal(validateButton(root).dataset.busy, 'true');
+  stream().send(BuilderTopic.VALIDATION_PREVIEW, validationPreview(7, true, [1, 2]));
+  await settled();
+  assert.deepEqual(motionSteps(scene()), [1, 2]);
+
+  const report = await api.validate(page.state.document);
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6, { [SharedValidationKey.REPORT]: report })));
+  await settled();
+  await settled();
+
+  assert.equal(page.busy(), false);
+  assert.deepEqual(page.validatedReport(), report);
+  assert.equal(flow(root).dataset.tone, 'success');
+  assert.equal(scene().previewEnded, true);
+});
+
+test('an agent\'s refused validation shows why, as the person\'s would', async () => {
+  const { root, page, stream, plan } = await showingAgentPlan();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6, { [SharedValidationKey.REFUSAL]: 'A plan runs.' })));
+  await settled();
+  await settled();
+
+  assert.equal(page.busy(), false);
+  assert.equal(page.validatedReport(), null);
+  assert.equal(flow(root).dataset.tone, 'error');
+  assert.match(flow(root).innerText, /A plan runs\./);
+});
+
+test('an agent\'s validation of another plan than the one shown is not followed', async () => {
+  const { root, page, stream, plan } = await showingAgentPlan();
+  block(root, 'park_arms').click();
+  await settled();
+
+  stream().send(BuilderTopic.SHARED_PLAN, sharedByAgent(1, plan, sharedValidation(6)));
+  await settled();
+
+  assert.equal(page.busy(), false);
+});
+
+test('an agent\'s simulation shows as a run, and the page\'s Stop stops it', async () => {
+  const { root, stream, api } = await showingAgentPlan();
+
+  api.status = { [RunStatusKey.STATE]: RunState.RUNNING, [RunStatusKey.MODE]: RunMode.PERFORM, [RunStatusKey.LOG]: 'building the world' };
+  stream().send(BuilderTopic.RUN, api.status);
+  await settled();
+  assert.match(headline(root), /^Simulation: /);
+  const stop = byAction(root, PlanAction.STOP)[0];
+  assert.equal(stop.disabled, false);
+  stop.click();
+  await settled();
+
+  assert.equal(api.stopped, 1);
+  assert.deepEqual(api.runs, []);
+});
+
+test('without the update stream, the page asks for the shared plan with the run', async () => {
+  const opened = await pickAndPlace();
+  const { root, page, api, timer } = opened;
+  byAction(root, PlanAction.SAVE)[0].click();
+  await settled();
+  api.shared = sharedByAgent(1, agentPlanFrom(page));
+
+  await timer.tickEvery(IDLE_POLL_INTERVAL);
+  await settled();
+
+  assert.equal(page.state.field(PlanKey.NAME), 'agent_kitting');
 });

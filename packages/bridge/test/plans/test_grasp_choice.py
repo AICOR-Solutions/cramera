@@ -74,7 +74,7 @@ def object_closing_axis(document: DemoDocument) -> np.ndarray:
     grasp = arguments.body(grasp_field, pick.values["grasp"])
     cube = grasp.graspable.root
     world = cube._world
-    cube_R_grasp = world.transform(grasp.grasp_pose, cube).to_np()[:3, :3]
+    cube_R_grasp = world.transform(spatial_object=grasp.grasp_pose, target_frame=cube).to_np()[:3, :3]
     # a grasp pose's x-axis is its approach, its y-axis the direction it closes along
     return cube_R_grasp[:, 1]
 

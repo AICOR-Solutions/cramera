@@ -163,7 +163,7 @@ def test_a_perception_step_the_motion_server_ran_reports_what_it_saw(
     publisher, detection, kitchen
 ):
     progress = PublishedPlanProgress(publisher=publisher)
-    progress.after_compile(detection.executor)
+    progress.after_compile(executor=detection.executor)
     reported_by_the_motion_server(detection, LifeCycleValue.SUCCEEDED)
     *_, step = nodes(publisher)
     assert step.perceived == [str(kitchen.milk.id)]

@@ -56,9 +56,15 @@ import {
   SurfacesKey,
   GoalEditorKey,
   GoalEditorListKey,
+  LiveRoute,
+  SharedPlanAuthor,
+  SharedPlanKey,
+  SharedValidationKey,
 } from '../../../protocol.js';
+import { showBusy } from '../../../core/busy.js';
 import { PageStatus } from '../../../core/page-status.js';
-import { RequestRefused } from './builder-api.js';
+import { liveTopic } from '../../../core/updates.js';
+import { BuilderTopic, RequestRefused } from './builder-api.js';
 import { seenImageFigures } from './seen-images.js';
 import { ConstraintSentences, ConstraintsView } from './constraints-view.js';
 import { layoutOf } from './environment-layout.js';
@@ -82,6 +88,7 @@ import { RunProgress, RunView, withoutStopTraceback } from './run-view.js';
 import { SafetyBannerState, SafetyStopBanner } from './safety-stop.js';
 import { FlowFacts, FlowRequest, READY, Tone, cutOffOutcome, flowStatus, runOutcome } from './flow-status.js';
 import { REASON_TEXTS, StepsView, stepParameters } from './steps-view.js';
+import { CHECKED_PATH_TITLE, PreviewFeed, SHOW_CHECKED_PATH } from './validation-preview.js';
 
 /**
  * How often a started demo and its live world are asked for their state, in
@@ -95,6 +102,19 @@ export const POLL_INTERVAL = 1000;
  * once, so it asks rarely, for a run started from elsewhere, such as the scene page.
  */
 export const IDLE_POLL_INTERVAL = 5000;
+
+/**
+ * How often, in milliseconds, the page asks for the motion of the validation it waits
+ * for while the update stream is not open.
+ */
+export const PREVIEW_POLL_INTERVAL = 250;
+
+/**
+ * The reads of the live world the page follows while a run publishes one: the parts
+ * besides the 3D view, read with the run, and the robots and objects the 3D view moves.
+ */
+const WORLD_PARTS = Object.freeze([LiveRoute.INFO, LiveRoute.OBJECTS, LiveRoute.PLAN, LiveRoute.SURFACES]);
+const MOVING_PARTS = Object.freeze([LiveRoute.ROBOTS, LiveRoute.CAPTURED_OBJECTS]);
 
 /**
  * The longest wait, in milliseconds, between two polls of a plan builder that does not
@@ -255,7 +275,7 @@ export const VALIDATION_USED = 'The last run used this validation; validate agai
  */
 export const PageChange = Object.freeze({
   KEEP_OBJECTS: 'Keep the objects where the run left them',
-  CONTINUE_FROM_RUN: 'Continue from where the run left the objects',
+  CONTINUE_FROM_RUN: 'Continue from where the run left the robot and the objects',
   CAPTURE: 'Capture the live poses',
   SCAN: 'Fill the objects from the scan',
   SYNC: 'Take the objects the robot sees',
@@ -265,6 +285,24 @@ export const PageChange = Object.freeze({
  * What the page says once it cancelled a validation as the plan changed while it ran.
  */
 export const VALIDATION_CANCELLED = 'Validation cancelled: the plan changed.';
+
+/**
+ * What the page says while it shows the plan an agent works on, and when it asks.
+ */
+export const AgentText = Object.freeze({
+  EDITING: 'An agent is editing this plan. Its changes show here as it makes them, and it sees your edits.',
+  CHANGED_UNSAVED: 'An agent changed this plan, and your changes are not saved.',
+  CHANGED: 'An agent changed this plan.',
+  KEEP: 'Keep my plan',
+  TAKE: 'Take the agent\'s plan',
+  NOT_SHARED: 'The agent could not be shown your changes',
+  VALIDATION_ENDED: 'The agent\'s validation ended without a report.',
+});
+
+/**
+ * The buttons of the question before a plan with unsaved changes is replaced.
+ */
+const REPLACE_LABELS = Object.freeze({ keep: 'Keep editing', replace: 'Replace and lose the changes' });
 
 /**
  * What the page says once the plan builder no longer holds the validation the page
@@ -328,6 +366,23 @@ export const EXECUTOR_TITLES = Object.freeze({
 });
 
 /**
+ * @param {string} robot The robot's name.
+ * @param {Array<string>} objects The identities of the objects the robot holds when the
+ *   plan starts, as a run left them in its grippers.
+ * @param {boolean} physical Whether that run ran with physics.
+ * @returns {string} The note beside the run buttons that a run of the other kind may
+ *   not hold the objects as that run did: without physics the fingers close through an
+ *   object, which a physics start then pushes out; with physics friction holds it.
+ */
+export function heldModeNote(robot, objects, physical) {
+  const names = objects.map((identifier) => `the ${identifier.replaceAll('_', ' ')}`);
+  const held = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const them = names.length === 1 ? 'it' : 'them';
+  const risk = physical ? `Running without physics may hold ${them} differently.` : `Running with physics may drop ${them}.`;
+  return `${robot} holds ${held} from a run ${physical ? 'with' : 'without'} physics. ${risk}`;
+}
+
+/**
  * What the button starting the live scene says when pointed at, while the scene is
  * simulated.
  */
@@ -347,7 +402,7 @@ export const TASK_HINT = Object.freeze({
  * `PlanAction` value.
  */
 export const TOOL_TITLES = Object.freeze({
-  [PlanAction.CONTINUE_FROM_RUN]: 'Move the plan\'s objects to where the run left them (Undo takes them back).',
+  [PlanAction.CONTINUE_FROM_RUN]: 'Start the plan with the robot and the objects where the run left them, holding what it held (Undo takes them back).',
   [PlanAction.CAPTURE]: 'Write the live scene\'s poses into the plan.',
   [PlanAction.FRAME]: 'Fit the plan into the 3D view.',
   [PlanAction.WRITE_DEMO]: 'Save the plan\'s Python script to the demos folder.',
@@ -445,7 +500,8 @@ export const ViewMode = Object.freeze({ PLAN: 'plan', SIMULATION: 'simulation', 
 export const RUN_RESULT_VIEW = 'Where the run left the objects';
 
 /**
- * The button that moves the plan's objects to where a simulated run left them.
+ * The button that starts the plan with its robots and objects where a simulated run
+ * left them.
  */
 export const CONTINUE_FROM_RUN = 'Continue from here';
 
@@ -455,7 +511,7 @@ export const CONTINUE_FROM_RUN = 'Continue from here';
  * real robot moved the real objects, so the plan's objects follow them.
  */
 export const RunResultText = Object.freeze({
-  SIMULATED: `The plan's objects stay where they started, so the plan can run again; the 3D view shows where the run left them. "${CONTINUE_FROM_RUN}" moves them there.`,
+  SIMULATED: `The plan's robot and objects stay where they started, so the plan can run again; the 3D view shows where the run left them. "${CONTINUE_FROM_RUN}" starts the plan there.`,
   REAL: 'The robot moved the objects: the plan\'s objects now stand where the run left them. Undo takes them back.',
 });
 
@@ -483,11 +539,23 @@ export function viewMode(facts) {
   return { mode: ViewMode.SIMULATION, text: facts.mode === RunMode.STAGE ? 'Simulation (live scene)' : 'Simulation (live)' };
 }
 
+/**
+ * @param {Array<Object>} surfaces Surfaces or annotations, each with a type and a name.
+ * @returns {Map<string, Array<string>>} Their names by type.
+ */
+function namesByType(surfaces) {
+  const byType = new Map();
+  for (const surface of surfaces) byType.set(surface[SurfaceKey.TYPE], [...(byType.get(surface[SurfaceKey.TYPE]) ?? []), surface[SurfaceKey.NAME]]);
+  return byType;
+}
+
 // %% environment
 
 /**
  * What the page needs of the browser.
  */
+export { BuilderTopic };
+
 export class BuilderEnvironment {
   /**
    * @param {Object} parts The parts, by name: `document`, `api` (a `PlanBuilderApi`),
@@ -501,7 +569,8 @@ export class BuilderEnvironment {
    *   `snapshot` (renders an object model's picture as a PNG data URL, or null when the
    *   browser cannot render; null by default), `importModule` (imports a browser module
    *   by its URL, a goal editor's; `import()` by default) and `sdk` (the plugin SDK a
-   *   goal editor is handed; empty by default).
+   *   goal editor is handed; empty by default) and `updates` (the viewer's update
+   *   stream, `UpdateStream`; null by default, which asks for every change).
    */
   constructor(parts) {
     /**
@@ -570,6 +639,12 @@ export class BuilderEnvironment {
      * @type {Object}
      */
     this.sdk = parts.sdk ?? {};
+    /**
+     * The viewer's update stream, which delivers the run, the posture, the layouts
+     * and a run's live world as they change; null to ask for them by their routes.
+     * @type {import('../../../core/updates.js').UpdateStream|null}
+     */
+    this.updates = parts.updates ?? null;
   }
 }
 
@@ -637,6 +712,52 @@ export class BuilderPage {
    * @type {function(): void|null}
    */
   #pendingReplace = null;
+
+  /**
+   * Called when the person keeps their plan instead of the replacement asked about, or
+   * null.
+   * @type {function(): void|null}
+   */
+  #pendingKept = null;
+
+  /**
+   * The version of the shared plan the page knows, which it shows when it is an
+   * agent's that came after the page opened.
+   * @type {number}
+   */
+  #sharedVersion = 0;
+
+  /**
+   * Whether the page shows the plan an agent works on, so the person's edits are
+   * shared back; from the first plan the agent shared after the page opened.
+   * @type {boolean}
+   */
+  #sharing = false;
+
+  /**
+   * The agent's plan the page took last, as JSON text: edits beyond it are the
+   * person's, which a new plan of the agent never replaces without asking.
+   * @type {string|null}
+   */
+  #agentPlan = null;
+
+  /**
+   * The plan and identity the page shared or took last, as `#sharedKey` gives them.
+   * @type {string|null}
+   */
+  #sharedSent = null;
+
+  /**
+   * The agent's validation the page followed last, by its `SharedValidationKey.SINCE`.
+   * @type {number|null}
+   */
+  #followedValidation = null;
+
+  /**
+   * Settles the agent's validation the page follows now, or null.
+   * @type {{since: number, resolve: function(Object): void, reject: function(Error): void}|null}
+   */
+  #agentAnswer = null;
 
   /**
    * The plan's changes Undo and Redo travel, cleared for another plan.
@@ -734,6 +855,32 @@ export class BuilderPage {
   #validating = null;
 
   /**
+   * Picks the steps of the page's own validation out of the motions the plan builder
+   * sends, which the 3D view plays back.
+   * @type {PreviewFeed}
+   */
+  #previewFeed = new PreviewFeed();
+
+  /**
+   * The trail the latest validation left in the 3D view: the plan it validated, as
+   * JSON text, and how many steps it played; null while there is none.
+   * @type {{plan: string, steps: number}|null}
+   */
+  #trail = null;
+
+  /**
+   * Whether the 3D view shows the trail of the latest validation.
+   * @type {boolean}
+   */
+  #trailShown = true;
+
+  /**
+   * Asks for the validation's motion while the update stream is not open, or null.
+   * @type {*}
+   */
+  #previewPolling = null;
+
+  /**
    * The validation a run on the real robot took away as it started, which it gives
    * back when its check refused it before anything moved; null otherwise.
    * @type {{plan: string, report: Object, sceneChanged: boolean}|null}
@@ -819,6 +966,20 @@ export class BuilderPage {
   #polled = false;
 
   /**
+   * Whether the stream delivered something while a poll was answered, so the poll
+   * runs again once it is answered.
+   * @type {boolean}
+   */
+  #pollAgain = false;
+
+  /**
+   * Whether the stream delivered a moved robot or object while the live world was
+   * asked for, so it is followed again once answered.
+   * @type {boolean}
+   */
+  #followAgain = false;
+
+  /**
    * Whether a validation, a scan or the start of a run waits for its answer, during
    * which no other of them starts.
    * @type {boolean}
@@ -887,11 +1048,19 @@ export class BuilderPage {
   #runObjects = null;
 
   /**
-   * The poses a simulated run of the plan that ended left its objects at, by identity,
-   * which the 3D view shows as the run's result while the plan stays as the run ran
-   * it, and which "Continue from here" writes into the plan; null when none differs
-   * from the plan's or no such run ended.
-   * @type {Map<string, Array<number>>|null}
+   * The live robots of the run of the plan as its live world last showed them, by the
+   * plan's robot identity, kept with {@link #runObjects}; null while no run of the plan
+   * published its world.
+   * @type {Map<string, Object>|null}
+   */
+  #runRobots = null;
+
+  /**
+   * Where a simulated run of the plan that ended left its objects and robots, each
+   * that differs from the plan's, which the 3D view shows as the run's result while the
+   * plan stays as the run ran it, and which "Continue from here" writes into the plan;
+   * null when none differs or no such run ended.
+   * @type {RunEnd|null}
    */
   #runResult = null;
 
@@ -974,10 +1143,22 @@ export class BuilderPage {
   #beforeGoal = null;
 
   /**
+   * What the status line says once the page waits for nothing.
+   * @type {string}
+   */
+  #readyText = '';
+
+  /**
    * The page's root element.
    * @type {HTMLElement}
    */
   #root;
+
+  /**
+   * The line showing the page's state, alone in the page until the catalog arrived.
+   * @type {HTMLElement}
+   */
+  #statusLine;
 
   /**
    * @param {HTMLElement} root The page's root element.
@@ -987,6 +1168,8 @@ export class BuilderPage {
     this.#root = root;
     this.#environment = environment;
     this.#elements = new Elements(environment.document);
+    this.#statusLine = this.#elements.create('p', 'status-line');
+    this.#pageStatus = new PageStatus(environment.document.documentElement, this.#statusLine);
   }
 
   /**
@@ -994,11 +1177,13 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the page shows the plan.
    */
   async start() {
-    const elements = this.#elements;
-    const statusLine = elements.create('p', 'status-line');
-    this.#pageStatus = new PageStatus(this.#environment.document.documentElement, statusLine);
     this.#pageStatus.loading('Loading the catalog…');
-    const catalog = await this.#environment.api.catalog();
+    this.#root.replaceChildren(this.#statusLine);
+    const catalog = await this.#environment.api.catalog().catch((error) => {
+      this.#pageStatus.failed(`Could not load the catalog: ${error.message}`);
+      return null;
+    });
+    if (!catalog) return;
     this.#live = this.#environment.live(catalog[PlanBuilderCatalogKey.LIVE_URL]);
     const query = this.#environment.query;
     const environments = catalog[PlanBuilderCatalogKey.ENVIRONMENTS].map((entry) => entry[IndexEntryKey.NAME]);
@@ -1007,33 +1192,112 @@ export class BuilderPage {
     const configured = profile?.[RobotProfileKey.ENVIRONMENT] ?? null;
     const environment = environments.includes(asked) ? asked : (configured ?? environments[0] ?? null);
     this.#adopt(PlanState.fresh(catalog, environment, profile?.[RobotProfileKey.ROBOT] ?? null));
-    this.#layout(statusLine);
+    this.#layout();
     await this.#loadGoalEditors();
     const saved = query.get(PlanBuilderPageParameter.PLAN);
     const draft = this.#environment.storage.getItem(draftKey(profile));
     const kept = draft === null ? null : JSON.parse(draft);
     if (saved) await this.#open(saved);
     else if (restoresDraft(kept)) this.#restore(kept);
-    this.render();
     const missing = catalog[PlanBuilderCatalogKey.MISSING];
-    this.#pageStatus.ready(missing.length ? `CRAM is missing ${missing.join(', ')}: plans can be edited, not run.` : READY);
+    this.#readyText = missing.length ? `CRAM is missing ${missing.join(', ')}: plans can be edited, not run.` : READY;
+    this.#pageStatus.ready(this.#readyText);
+    this.render();
     if (this.#environment.window) {
       this.#elements.listen(this.#environment.window, DomEvent.BEFORE_UNLOAD, (event) => this.#beforeLeaving(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#historyKey(event));
       this.#elements.listen(this.#environment.window, DomEvent.KEY_DOWN, (event) => this.#turnKey(event));
     }
+    // a plan an agent shared before the page opened is not shown: only its next change
+    this.#sharedVersion = (await this.#environment.api.sharedPlan?.().catch(() => null))?.[SharedPlanKey.VERSION] ?? 0;
+    this.#listenToUpdates();
     this.#schedulePolls();
-    this.#following = this.#environment.timer.repeat(() => this.#follow(), PollInterval.STATE);
     // the run and the posture are known at once, not only after the first interval
     await this.#poll();
   }
 
   /**
+   * Say in the status line that the page could not start, ending the waiting sign.
+   * @param {string} message Why.
+   */
+  fail(message) {
+    this.#pageStatus.failed(`The plan builder could not start: ${message}`);
+  }
+
+  /**
+   * Follow the run, the posture, the layouts and a run's live world in the viewer's
+   * update stream, which shows each change as it arrives; while the stream is not
+   * open, the page asks for them as before.
+   */
+  #listenToUpdates() {
+    const updates = this.#environment.updates;
+    if (!updates) return;
+    updates.on(BuilderTopic.RUN, () => this.#poll());
+    for (const route of WORLD_PARTS) updates.on(liveTopic(BuilderTopic.LIVE, route), () => this.#poll());
+    for (const route of MOVING_PARTS) updates.on(liveTopic(BuilderTopic.LIVE, route), () => this.#follow());
+    updates.on(BuilderTopic.POSTURE, () => this.#follow());
+    updates.on(BuilderTopic.LAYOUTS, (layouts) => this.#takeLayouts(layouts));
+    updates.on(BuilderTopic.VALIDATION_PREVIEW, (preview) => this.#takePreview(preview));
+    updates.on(BuilderTopic.SHARED_PLAN, (shared) => this.#takeShared(shared));
+    updates.onState(() => this.#schedulePolls());
+    updates.follow(this.#followedTopics());
+    updates.start();
+  }
+
+  /**
+   * @returns {Array<string>} The topics the page follows now: the run, the posture, the
+   *   layouts and the validation's motion, and the live world while a run publishes one
+   *   the page shows.
+   */
+  #followedTopics() {
+    const world = this.#publishes(this.#run) && !this.#quietTwin() ? [...WORLD_PARTS, ...MOVING_PARTS].map((route) => liveTopic(BuilderTopic.LIVE, route)) : [];
+    return [BuilderTopic.RUN, BuilderTopic.POSTURE, BuilderTopic.LAYOUTS, BuilderTopic.VALIDATION_PREVIEW, BuilderTopic.SHARED_PLAN, ...world];
+  }
+
+  /**
+   * @param {string} topic A topic of the update stream.
+   * @param {function(): Promise<*>} ask Reads it by its route.
+   * @returns {Promise<*>} What the open stream delivered last, else the route's answer.
+   */
+  #read(topic, ask) {
+    const updates = this.#environment.updates;
+    return updates ? updates.read(topic, ask) : ask();
+  }
+
+  /**
+   * Show the furniture of the plan's environment where another page moved it.
+   * @param {Array<Object>} layouts The kept `EnvironmentLayout`s.
+   */
+  #takeLayouts(layouts) {
+    const catalog = this.state?.catalog;
+    if (!catalog) return;
+    const environment = this.state.field(PlanKey.ENVIRONMENT) || null;
+    const before = layoutOf(catalog[PlanBuilderCatalogKey.LAYOUTS] ?? [], environment);
+    const after = layoutOf(layouts, environment);
+    catalog[PlanBuilderCatalogKey.LAYOUTS] = layouts;
+    if (environment === null || JSON.stringify(after) === JSON.stringify(before)) return;
+    // the shown furniture moves in place; an environment still loading is shown anew
+    if (environment === this.#shownEnvironment && this.#scene?.arrange(environment, before, after)) return;
+    this.#shownEnvironment = undefined;
+    this.#showScene();
+  }
+
+  /**
    * Ask for the run every `POLL_INTERVAL` while the page follows one (or waits for its
    * own request, or for a plan builder that does not answer), else every
-   * `IDLE_POLL_INTERVAL`.
+   * `IDLE_POLL_INTERVAL`, and for the live robots and objects as often as the scene
+   * page did; nothing while the update stream is open.
    */
   #schedulePolls() {
+    const timer = this.#environment.timer;
+    if (this.#environment.updates?.open) {
+      // the stream delivers each change; nothing is asked meanwhile
+      for (const handle of [this.#polling, this.#following]) if (handle !== null) timer.cancel(handle);
+      this.#polling = null;
+      this.#following = null;
+      return;
+    }
+    if (this.#following === null) this.#following = timer.repeat(() => this.#follow(), PollInterval.STATE);
     const interval = this.#followsRun() ? POLL_INTERVAL : IDLE_POLL_INTERVAL;
     if (this.#polling !== null && this.#pollInterval === interval) return;
     if (this.#polling !== null) this.#environment.timer.cancel(this.#polling);
@@ -1087,6 +1351,8 @@ export class BuilderPage {
     const robot = state.activeRobot();
     if (robot) this.#environment.storage.setItem(ROBOT_MODEL_KEY, robot[PlannedRobotKey.MODEL]);
     this.#keepDraft();
+    this.#shareEdits();
+    parts.agentNote.hidden = !this.#sharing;
     parts.replaceConfirm.hidden = this.#pendingReplace === null;
     parts.describeGoal.hidden = this.#goalEditors.length === 0;
     parts.describeGoal.disabled = this.lockedByRun() !== null;
@@ -1179,7 +1445,7 @@ export class BuilderPage {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
       const key = this.#world.keys.get(identifier);
       if (!key || poses.get(identifier) === JSON.stringify(object[PlannedObjectKey.POSE])) continue;
-      this.#live.move(key, object[PlannedObjectKey.POSE], true).catch((error) => this.report(error.message, Tone.ERROR));
+      this.#live.move(key, object[PlannedObjectKey.POSE], true).catch((error) => this.#reportError(error));
     }
   }
 
@@ -1241,11 +1507,8 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the environment is chosen or refused.
    */
   async loadEnvironment(path) {
-    this.report(`Loading ${path}…`);
-    const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    this.report(`Loading ${path}…`, Tone.PROGRESS, true);
+    const loaded = await this.#environment.api.loadEnvironment(path).catch((error) => this.#reportError(error));
     if (!loaded) return;
     const entry = loaded[LoadedEnvironmentKey.ENTRY];
     this.state.catalog[PlanBuilderCatalogKey.ENVIRONMENTS].push(entry);
@@ -1281,10 +1544,7 @@ export class BuilderPage {
     const api = this.#environment.api;
     // a remembered folder that is gone opens the home folder instead
     const listing = remembered === null ? api.urdfFolder(path) : api.urdfFolder(remembered).catch(() => api.urdfFolder(null));
-    const folder = await listing.catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const folder = await listing.catch((error) => this.#reportError(error));
     if (folder) storage.setItem(URDF_FOLDER_KEY, folder[UrdfFolderKey.PATH]);
     return folder;
   }
@@ -1350,10 +1610,23 @@ export class BuilderPage {
   /**
    * @param {string} message What the person should know.
    * @param {string} tone A `Tone` value: `Tone.ERROR` for a failure.
+   * @param {boolean=} waiting Whether it says what the page waits for, shown with the
+   *   waiting sign until the next message.
    */
-  report(message, tone = Tone.IDLE) {
+  report(message, tone = Tone.IDLE, waiting = false) {
     this.#parts.message.textContent = message;
     this.#parts.message.dataset.tone = tone;
+    showBusy(this.#parts.message, waiting);
+  }
+
+  /**
+   * Report a refused request as an error.
+   * @param {Error} error Why it was refused.
+   * @returns {null} Nothing, as the request's answer.
+   */
+  #reportError(error) {
+    this.report(error.message, Tone.ERROR);
+    return null;
   }
 
   /**
@@ -1398,10 +1671,7 @@ export class BuilderPage {
    *   it was refused.
    */
   async compileSentence(text) {
-    return this.#environment.api.compile({ [ConstraintTextKey.TEXT]: text }).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    return this.#environment.api.compile({ [ConstraintTextKey.TEXT]: text }).catch((error) => this.#reportError(error));
   }
 
   /**
@@ -1419,10 +1689,7 @@ export class BuilderPage {
     };
     const subject = this.state.stepObject(step);
     if (subject !== undefined) request[ConstraintTextKey.STEP_OBJECT] = subject;
-    const compiled = await this.#environment.api.compile(request).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const compiled = await this.#environment.api.compile(request).catch((error) => this.#reportError(error));
     if (!compiled) return;
     if (!compiled[StepConstraintKey.MONITOR_TYPE]) {
       this.report(`No rule reads “${text}”; it is not attached.`);
@@ -1466,16 +1733,9 @@ export class BuilderPage {
   async #readAnnotations(environment) {
     this.#environmentAnnotations = new Map();
     if (environment === null) return;
-    const answer = await this.#environment.api.environmentAnnotations(environment).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const answer = await this.#environment.api.environmentAnnotations(environment).catch((error) => this.#reportError(error));
     if (!answer || environment !== this.#shownEnvironment) return;
-    const byType = new Map();
-    for (const annotation of answer[EnvironmentAnnotationsKey.ANNOTATIONS]) {
-      byType.set(annotation[SurfaceKey.TYPE], [...(byType.get(annotation[SurfaceKey.TYPE]) ?? []), annotation[SurfaceKey.NAME]]);
-    }
-    this.#environmentAnnotations = byType;
+    this.#environmentAnnotations = namesByType(answer[EnvironmentAnnotationsKey.ANNOTATIONS]);
     this.render();
   }
 
@@ -1571,12 +1831,27 @@ export class BuilderPage {
       replace();
       return;
     }
-    this.#parts.replaceText.textContent = `“${this.state.field(PlanKey.NAME)}” has unsaved changes.`;
+    this.#askReplace(`“${this.state.field(PlanKey.NAME)}” has unsaved changes.`, REPLACE_LABELS, replace);
+  }
+
+  /**
+   * Ask the person whether to replace the plan.
+   * @param {string} text The question.
+   * @param {{keep: string, replace: string}} labels The buttons' texts.
+   * @param {function(): void} replace Replaces the plan once the person confirms.
+   * @param {function(): void|null} kept Called once the person keeps the plan.
+   */
+  #askReplace(text, labels, replace, kept = null) {
+    const parts = this.#parts;
+    parts.replaceText.textContent = text;
+    parts.keepPlan.textContent = labels.keep;
+    parts.replacePlan.textContent = labels.replace;
+    if (this.#pendingReplace === null) this.#focusBeforeConfirm = this.#environment.document.activeElement ?? null;
     this.#pendingReplace = replace;
-    this.#focusBeforeConfirm = this.#environment.document.activeElement ?? null;
+    this.#pendingKept = kept;
     this.render();
     // the keyboard answers the question first, with the choice that loses nothing
-    this.#parts.keepPlan.focus();
+    parts.keepPlan.focus();
   }
 
   /**
@@ -1605,12 +1880,138 @@ export class BuilderPage {
    */
   #settleReplace(confirmed) {
     const replace = this.#pendingReplace;
+    const kept = this.#pendingKept;
     const focused = this.#focusBeforeConfirm;
     this.#pendingReplace = null;
+    this.#pendingKept = null;
     this.#focusBeforeConfirm = null;
     if (confirmed && replace) replace();
-    else this.render();
+    else {
+      if (replace) kept?.();
+      this.render();
+    }
     focused?.focus();
+  }
+
+  // %% the plan an agent works on
+
+  /**
+   * Show the plan an agent shared, and follow its validation, as the plan builder
+   * pushes or, while the update stream is not open, answers them. Only shown: nothing
+   * is validated, staged or run by the page.
+   * @param {Object|null} shared The `SharedPlan`, or null.
+   */
+  #takeShared(shared) {
+    if (!shared || !this.state) return;
+    const version = shared[SharedPlanKey.VERSION] ?? 0;
+    if (version !== this.#sharedVersion) {
+      this.#sharedVersion = version;
+      if (shared[SharedPlanKey.AUTHOR] === SharedPlanAuthor.AGENT && shared[SharedPlanKey.PLAN]) this.#offerAgentPlan(shared);
+    }
+    this.#followSharedValidation(shared);
+  }
+
+  /**
+   * Show an agent's plan at once, unless the person has unsaved edits of their own or
+   * a run holds the plan: then the person is asked first.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #offerAgentPlan(shared) {
+    const take = () => this.#takeAgentPlan(shared);
+    const edited = this.#unsaved() && JSON.stringify(this.state.document) !== this.#agentPlan;
+    if (!edited && this.#planLocked() === null) {
+      take();
+      return;
+    }
+    // the agent sees the plan the person keeps
+    const kept = () => {
+      this.#sharing = true;
+      this.#sharedSent = null;
+    };
+    this.#askReplace(edited ? AgentText.CHANGED_UNSAVED : AgentText.CHANGED, { keep: AgentText.KEEP, replace: AgentText.TAKE }, take, kept);
+  }
+
+  /**
+   * Show an agent's plan, as the person opening it would.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #takeAgentPlan(shared) {
+    this.#forgetRun();
+    this.#planIdentifier = shared[SharedPlanKey.IDENTIFIER] ?? null;
+    this.#adopt(new PlanState(this.state.catalog, structuredClone(shared[SharedPlanKey.PLAN])));
+    // a plan the agent has not saved is not saved here either
+    if (this.#planIdentifier === null) this.#baseline = null;
+    this.#agentPlan = JSON.stringify(this.state.document);
+    this.#sharedSent = this.#sharedKey();
+    this.#sharing = true;
+    this.render();
+  }
+
+  /**
+   * @returns {string} The plan and the identity it is saved under, as the page shares
+   *   them.
+   */
+  #sharedKey() {
+    return JSON.stringify([this.#planIdentifier, this.state.document]);
+  }
+
+  /**
+   * Share the person's edits of the agent's plan, so the agent's next tool works on
+   * them; nothing while the person is asked about a plan of the agent's.
+   */
+  #shareEdits() {
+    if (!this.#sharing || this.#pendingKept !== null) return;
+    const key = this.#sharedKey();
+    if (key === this.#sharedSent) return;
+    this.#sharedSent = key;
+    // User-facing (approved exception): a share that fails leaves the person's plan as
+    // it is and says the agent does not see it.
+    this.#environment.api.sharePlan(this.state.document, this.#planIdentifier).then(
+      (shared) => {
+        this.#sharedVersion = Math.max(this.#sharedVersion, shared[SharedPlanKey.VERSION] ?? 0);
+      },
+      (error) => this.report(`${AgentText.NOT_SHARED}: ${error.message}`, Tone.WARNING),
+    );
+  }
+
+  /**
+   * @param {Object} shared The `SharedPlan`.
+   * @returns {boolean} Whether the page shows that very plan, unasked.
+   */
+  #showsShared(shared) {
+    return this.#sharing && this.#pendingReplace === null && shared[SharedPlanKey.VERSION] === this.#sharedVersion && this.#sharedSent === this.#sharedKey();
+  }
+
+  /**
+   * Follow an agent's validation of the plan the page shows as if the person had
+   * pressed *Validate*: the 3D view plays it, the status area says it runs, and its
+   * findings are shown once it ended.
+   * @param {Object} shared The `SharedPlan`.
+   */
+  #followSharedValidation(shared) {
+    const validation = shared[SharedPlanKey.VALIDATION] ?? null;
+    const following = this.#agentAnswer;
+    if (following !== null && validation?.[SharedValidationKey.SINCE] !== following.since) {
+      // the plan changed under the validation: it is cancelled and noted nowhere
+      this.#agentAnswer = null;
+      following.reject(new Error(AgentText.VALIDATION_ENDED));
+    }
+    if (validation === null || !this.#showsShared(shared)) return;
+    const since = validation[SharedValidationKey.SINCE];
+    if (this.#agentAnswer === null) {
+      if (this.#followedValidation === since || this.busy()) return;
+      this.#followedValidation = since;
+      const answer = new Promise((resolve, reject) => {
+        this.#agentAnswer = { since, resolve, reject };
+      });
+      this.#validateWith(structuredClone(this.state.document), () => answer, since);
+    }
+    if (validation[SharedValidationKey.RUNNING]) return;
+    const { resolve, reject } = this.#agentAnswer;
+    this.#agentAnswer = null;
+    const report = validation[SharedValidationKey.REPORT];
+    if (report) resolve(report);
+    else reject(new Error(validation[SharedValidationKey.REFUSAL] ?? AgentText.VALIDATION_ENDED));
   }
 
   /**
@@ -1770,10 +2171,7 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the plan is shown or refused.
    */
   async #open(identifier) {
-    const record = await this.#environment.api.plan(identifier).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const record = await this.#environment.api.plan(identifier).catch((error) => this.#reportError(error));
     if (!record) return;
     this.#planIdentifier = record[PlanRecordKey.IDENTIFIER];
     this.#adopt(new PlanState(this.state.catalog, record[PlanRecordKey.DOCUMENT]));
@@ -1799,10 +2197,7 @@ export class BuilderPage {
     this.#savingPlan = true;
     this.render();
     const sent = JSON.stringify(this.state.document);
-    const saved = await this.#environment.api.save(this.state.document, this.#planIdentifier).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    }).finally(() => {
+    const saved = await this.#environment.api.save(this.state.document, this.#planIdentifier).catch((error) => this.#reportError(error)).finally(() => {
       this.#savingPlan = false;
       this.render();
     });
@@ -1822,10 +2217,7 @@ export class BuilderPage {
    * @returns {Promise<?Object>} The generated demo, or null once it was refused.
    */
   async #generateDemo() {
-    const demo = await this.#environment.api.demo(this.state.document).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const demo = await this.#environment.api.demo(this.state.document).catch((error) => this.#reportError(error));
     if (!demo) return null;
     this.#parts.output.textContent = demo[DemoSourceKey.SOURCE];
     return demo;
@@ -1838,10 +2230,7 @@ export class BuilderPage {
   async #writeDemo() {
     if (!(await this.#generateDemo())) return;
     this.#parts.output.parentElement.open = true;
-    const saved = await this.#environment.api.writeDemo(this.state.document).catch((error) => {
-      this.report(error.message, Tone.ERROR);
-      return null;
-    });
+    const saved = await this.#environment.api.writeDemo(this.state.document).catch((error) => this.#reportError(error));
     if (saved) this.report(`Wrote ${saved[SavedDemoKey.PATH]}; run it with: ${saved[SavedDemoKey.COMMAND]}`);
   }
 
@@ -1870,6 +2259,7 @@ export class BuilderPage {
     this.#runPlan = JSON.stringify(this.state.document);
     this.#runFailedValidation = mode === RunMode.STAGE || real ? null : this.#validationFailure();
     this.#runObjects = null;
+    this.#runRobots = null;
     this.#runResult = null;
     this.#cameraImages = [];
     this.#world = PageWorld.empty();
@@ -1917,20 +2307,128 @@ export class BuilderPage {
   async validate() {
     if (this.busy()) return;
     const plan = structuredClone(this.state.document);
+    await this.#validateWith(plan, () => this.#environment.api.validate(plan));
+  }
+
+  /**
+   * Validate a plan, or follow its validation by an agent, showing it as it runs and
+   * its report once it ended.
+   * @param {Object} plan The plan validated.
+   * @param {function(): Promise<Object>} ask Asks for the validation, or waits for the
+   *   agent's; settles with its `ValidationReport`.
+   * @param {number|undefined} since The number of the validation before the agent's;
+   *   undefined for the page's own.
+   * @returns {Promise<void>} Settles once the report is shown or the validation refused.
+   */
+  async #validateWith(plan, ask, since = undefined) {
     const validating = { plan: JSON.stringify(plan), cancelled: false };
     this.#validating = validating;
-    const send = () => this.#environment.api.validate(plan).finally(() => {
-      this.#validating = null;
-    });
+    const send = async () => {
+      await this.#beginPreview(validating.plan, since);
+      return ask().finally(() => {
+        this.#validating = null;
+      });
+    };
     const report = await this.#waitFor(send, new FlowRequest(FlowRequest.VALIDATE)).catch((error) => {
       if (validating.cancelled) this.#announce(Tone.WARNING, VALIDATION_CANCELLED);
       else this.#announceFailure('The validation', error);
       return null;
     });
+    await this.#endPreview();
     if (!report) return;
     this.#validation = { plan: validating.plan, report, sceneChanged: false };
     if (validating.cancelled) this.#announce(Tone.WARNING, VALIDATION_CANCELLED);
     else this.#announce(this.#validationPassed() ? Tone.SUCCESS : Tone.ERROR, validationMessage(report, this.state.steps(), (step) => this.state.stepLabel(step)), true);
+  }
+
+  // %% watching the validation
+
+  /**
+   * Play the validation about to start in the 3D view: the trail of the one before
+   * goes, and each step comes as it is grounded, by the update stream or, while that is
+   * not open, by asking every `PREVIEW_POLL_INTERVAL`.
+   * @param {string} plan The plan validated, as JSON text.
+   * @param {number|undefined} since The number of the validation before an agent's
+   *   the page follows; undefined for the page's own.
+   * @returns {Promise<void>} Settles once the page knows which validations came before.
+   */
+  async #beginPreview(plan, since = undefined) {
+    if (!this.#scene) return;
+    const stream = this.#environment.updates?.open;
+    // a page that never heard of a validation learns the latest, so it plays no old one
+    if (!stream && this.#previewFeed.known === null) await this.#pollPreview();
+    this.#previewFeed.begin(since);
+    this.#scene.startValidationPreview?.();
+    this.#scene.showValidationTrail?.(this.#trailShown);
+    this.#trail = { plan, steps: 0 };
+    this.#showTrailToggle();
+    if (!stream) this.#previewPolling = this.#environment.timer.repeat(() => this.#pollPreview(), PREVIEW_POLL_INTERVAL);
+  }
+
+  /**
+   * Take the validation's last steps, which the plan builder holds once it answered, and
+   * let the 3D view return the robot once it played them.
+   * @returns {Promise<void>} Settles once the last steps are taken.
+   */
+  async #endPreview() {
+    if (this.#previewPolling !== null) this.#environment.timer.cancel(this.#previewPolling);
+    this.#previewPolling = null;
+    if (!this.#scene || !this.#previewFeed.active) return;
+    await this.#pollPreview();
+    this.#scene.endValidationPreview?.();
+  }
+
+  /**
+   * Ask the plan builder for the validation's motion.
+   * @returns {Promise<void>} Settles once it is taken.
+   */
+  async #pollPreview() {
+    // User-facing (approved exception): the motion is only shown; a failed read of it
+    // leaves the validation and its report as they are.
+    const preview = await this.#environment.api.validationPreview?.().catch(() => null);
+    this.#takePreview(preview ?? null);
+  }
+
+  /**
+   * Hand the steps of the page's own validation that a preview brings to the 3D view.
+   * @param {Object|null} preview A `ValidationPreview`, or null.
+   */
+  #takePreview(preview) {
+    const steps = this.#previewFeed.take(preview);
+    if (!steps.length || !this.#scene || this.#trail === null) return;
+    this.#scene.takeValidationMotion?.(steps);
+    this.#trail.steps += steps.length;
+    this.#showTrailToggle();
+  }
+
+  /**
+   * Remove the latest validation's trail once the plan differs from the one it
+   * validated; its steps no longer describe the plan.
+   */
+  #dropOutdatedTrail() {
+    if (this.#trail === null || this.#trail.plan === JSON.stringify(this.state.document)) return;
+    this.#trail = null;
+    this.#previewFeed.stop();
+    this.#scene?.clearValidationTrail?.();
+    this.#showTrailToggle();
+  }
+
+  /**
+   * Offer the toggle of the trail while the 3D view shows one.
+   */
+  #showTrailToggle() {
+    const toggle = this.#parts.trailToggle;
+    if (!toggle) return;
+    toggle.hidden = this.#goalMode !== null || this.#trail === null || this.#trail.steps === 0;
+    this.#parts.trailCheckbox.checked = this.#trailShown;
+  }
+
+  /**
+   * @param {boolean} shown Whether the 3D view shows the latest validation's trail.
+   */
+  #setTrailShown(shown) {
+    this.#trailShown = shown;
+    this.#scene?.showValidationTrail?.(shown);
   }
 
   /**
@@ -2115,6 +2613,8 @@ export class BuilderPage {
       for (const [identifier, robot] of this.#world.robots) {
         this.state.setRobotPose(identifier, robot[RobotInstanceKey.POSE].map(PlanPose.rounded));
         this.state.setRobotPosture(identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {});
+        const objects = new Set(this.state.objects().map((object) => object[PlannedObjectKey.IDENTIFIER]));
+        this.state.setRobotHeldObjects(identifier, Object.fromEntries(Object.entries(robot[RobotInstanceKey.HELD_OBJECTS] ?? {}).filter(([object]) => objects.has(object))));
       }
       this.report('Captured the live poses into the plan.');
     }, PageChange.CAPTURE);
@@ -2123,19 +2623,40 @@ export class BuilderPage {
   // %% live world
 
   /**
-   * Ask the demo process and, while it runs, its live world for their state.
+   * Ask the demo process and, while it runs, its live world for their state; a poll
+   * asked for while one is answered, as when the stream delivers a change meanwhile,
+   * runs once that one is answered.
    * @returns {Promise<void>} Settles once both answered.
    */
   async #poll() {
+    if (this.#polled) {
+      this.#pollAgain = true;
+      return;
+    }
+    await this.#pollOnce();
+    if (!this.#pollAgain) return;
+    this.#pollAgain = false;
+    await this.#poll();
+  }
+
+  /**
+   * Ask the demo process and, while it runs, its live world for their state; read from
+   * the update stream while it is open.
+   * @returns {Promise<void>} Settles once both answered.
+   */
+  async #pollOnce() {
     if (this.#polled || !this.state) return;
     if (this.#unanswered !== null && this.#environment.clock() < this.#retry.at) {
       this.#showFlowStatus();
       return;
     }
     this.#polled = true;
+    // the open stream pushes the shared plan; else it is asked with the run, and a
+    // failed read of it is only a missed look, asked again with the next poll
+    if (!this.#environment.updates?.open) this.#takeShared(await this.#environment.api.sharedPlan?.().catch(() => null));
     const validation = this.#validation;
     let answered = false;
-    const run = await this.#environment.api.runStatus().then(
+    const run = await this.#read(BuilderTopic.RUN, () => this.#environment.api.runStatus()).then(
       (answer) => {
         answered = true;
         this.#unanswered = null;
@@ -2169,6 +2690,7 @@ export class BuilderPage {
     this.#noteRunObjects();
     this.#noteSceneChange();
     this.#schedulePolls();
+    this.#environment.updates?.follow(this.#followedTopics());
     // without a world to follow, the posture of a robot not mirrored is asked with this poll
     if (!this.#world.published && !this.#postureFollowed()) await this.#followPosture();
     if (changed) this.render();
@@ -2187,11 +2709,13 @@ export class BuilderPage {
   }
 
   /**
-   * Note the object poses a published live world of a run of the plan shows as the
-   * last ones the run left its objects at.
+   * Note the object poses and the robots a published live world of a run of the plan
+   * shows as the last ones the run left them at.
    */
   #noteRunObjects() {
-    if (this.#world.published && this.#run[RunStatusKey.MODE] !== RunMode.STAGE) this.#runObjects = this.#world.objects;
+    if (!this.#world.published || this.#run[RunStatusKey.MODE] === RunMode.STAGE) return;
+    this.#runObjects = this.#world.objects;
+    this.#runRobots = this.#world.robots;
   }
 
   /**
@@ -2199,52 +2723,100 @@ export class BuilderPage {
    * showed the objects. A run on the real robot moved the real objects, so the plan's
    * objects follow them and the page says so; a simulated run leaves the plan as it
    * ran, so the same plan runs again, and the 3D view shows where the run left them
-   * as its result, from which "Continue from here" continues. An object it showed no
-   * pose of keeps its pose.
+   * as its result, with its robots where it left them, from which "Continue from here"
+   * continues. An object it showed no pose of keeps its pose. The real robot starts
+   * every run where it stands, so a real run leaves the plan's robots alone.
    */
   #keepRunObjects() {
     const left = this.#runObjects;
+    const robots = this.#runRobots ?? new Map();
     this.#runObjects = null;
+    this.#runRobots = null;
     if (left === null) return;
-    const moved = this.#movedByRun(left);
-    if (moved.size === 0) return;
     const real = this.#run[RunStatusKey.MODE] === RunMode.ROBOT && this.#robotExecutor() === ExecutorKind.REAL;
     if (real) {
-      this.#takeRunObjects(moved, PageChange.KEEP_OBJECTS);
+      const moved = this.#movedByRun(left);
+      if (moved.size === 0) return;
+      this.#takeRunObjects(new RunEnd(moved, new Map()), PageChange.KEEP_OBJECTS);
       this.report(RunResultText.REAL);
       return;
     }
-    this.#runResult = moved;
+    const movedRobots = this.#robotsMovedByRun(robots);
+    const held = new Set([...movedRobots.values()].flatMap((robot) => Object.keys(robot[PlannedRobotKey.HELD_OBJECTS])));
+    const end = new RunEnd(this.#movedByRun(left, held), movedRobots, this.#run[RunStatusKey.MODE]);
+    if (end.isEmpty()) return;
+    this.#runResult = end;
     this.report(RunResultText.SIMULATED);
     this.render();
   }
 
   /**
+   * @param {Map<string, Object>} left The live robots a run's live world last showed,
+   *   by the plan's robot identity.
+   * @returns {Map<string, Object>} Each plan robot the run left elsewhere than the plan
+   *   starts it, in another posture or holding other objects: its pose and joint
+   *   positions as the live world reports them, exactly where the run left it, and the
+   *   plan's objects its grippers hold, as a `PlannedRobot`'s entries, by identity.
+   */
+  #robotsMovedByRun(left) {
+    const objects = new Set(this.state.objects().map((object) => object[PlannedObjectKey.IDENTIFIER]));
+    const moved = new Map();
+    for (const robot of this.state.robots()) {
+      const identifier = robot[PlannedRobotKey.IDENTIFIER];
+      const instance = left.get(identifier);
+      if (instance === undefined) continue;
+      const held = Object.entries(instance[RobotInstanceKey.HELD_OBJECTS] ?? {}).filter(([object]) => objects.has(object));
+      const end = {
+        [PlannedRobotKey.POSE]: [...instance[RobotInstanceKey.POSE]],
+        [PlannedRobotKey.JOINT_POSITIONS]: { ...(instance[RobotInstanceKey.JOINT_POSITIONS] ?? {}) },
+        [PlannedRobotKey.HELD_OBJECTS]: Object.fromEntries(held),
+      };
+      const planned = {
+        [PlannedRobotKey.POSE]: robot[PlannedRobotKey.POSE],
+        [PlannedRobotKey.JOINT_POSITIONS]: robot[PlannedRobotKey.JOINT_POSITIONS] ?? {},
+        [PlannedRobotKey.HELD_OBJECTS]: robot[PlannedRobotKey.HELD_OBJECTS] ?? {},
+      };
+      if (JSON.stringify(end) !== JSON.stringify(planned)) moved.set(identifier, end);
+    }
+    return moved;
+  }
+
+  /**
    * @param {Map<string, Array<number>>} left Where a run's live world last showed the
    *   objects, by identity.
-   * @returns {Map<string, Array<number>>} The rounded poses of the plan's objects that
-   *   differ from the plan's, by identity.
+   * @param {Set<string>} held The objects a robot's gripper holds, whose poses are kept
+   *   as the live world reports them, so they stand in the gripper exactly as the run
+   *   left them, rather than rounded to the decimals a person edits.
+   * @returns {Map<string, Array<number>>} The poses of the plan's objects that differ
+   *   from the plan's, by identity, rounded but those held.
    */
-  #movedByRun(left) {
+  #movedByRun(left, held = new Set()) {
     const moved = new Map();
     for (const object of this.state.objects()) {
       const identifier = object[PlannedObjectKey.IDENTIFIER];
-      const pose = left.get(identifier)?.map(PlanPose.rounded);
+      const pose = held.has(identifier) ? left.get(identifier) : left.get(identifier)?.map(PlanPose.rounded);
       if (pose !== undefined && JSON.stringify(pose) !== JSON.stringify(object[PlannedObjectKey.POSE])) moved.set(identifier, pose);
     }
     return moved;
   }
 
   /**
-   * Put the plan's objects where a run left them, as a change of the plan like any
-   * other: unsaved and no longer validated, but the run still counts against it and
-   * its validation stays used by the run.
-   * @param {Map<string, Array<number>>} moved The poses, by identity.
+   * Put the plan's objects and robots where a run left them, its robots holding what
+   * they held and remembering the mode of that run, as a change of the plan like any other: unsaved and no longer
+   * validated, but the run still counts against it and its validation stays used by
+   * the run.
+   * @param {RunEnd} end Where the run left them.
    * @param {string} label What Undo names the change.
    */
-  #takeRunObjects(moved, label) {
+  #takeRunObjects(end, label) {
     const ran = JSON.stringify(this.state.document);
-    for (const [identifier, pose] of moved) this.state.setObjectPose(identifier, pose);
+    for (const [identifier, pose] of end.objects) this.state.setObjectPose(identifier, pose);
+    for (const [identifier, robot] of end.robots) {
+      this.state.setRobotPose(identifier, robot[PlannedRobotKey.POSE]);
+      this.state.setRobotPosture(identifier, robot[PlannedRobotKey.JOINT_POSITIONS]);
+      this.state.setRobotHeldObjects(identifier, robot[PlannedRobotKey.HELD_OBJECTS]);
+      if (end.mode !== null) this.state.setRobotContinuedFrom(identifier, end.mode);
+    }
     const kept = JSON.stringify(this.state.document);
     this.#runResult = null;
     if (kept === ran) return;
@@ -2256,8 +2828,9 @@ export class BuilderPage {
   }
 
   /**
-   * Continue from where the simulated run that ended last left the objects: the
-   * plan's objects take those poses, which Undo takes back.
+   * Continue from where the simulated run that ended last left the robots and the
+   * objects: the plan starts them there, its robots holding what they held, which
+   * Undo takes back.
    */
   #continueFromRun() {
     if (!this.#runResultShown() || this.lockedByRun() !== null) return;
@@ -2267,7 +2840,7 @@ export class BuilderPage {
 
   /**
    * @returns {boolean} Whether the 3D view shows where the simulated run that ended
-   *   last left the objects: while no world is published and the plan stays as the run
+   *   last left the robots and the objects: while no world is published and the plan stays as the run
    *   ran it.
    */
   #runResultShown() {
@@ -2295,21 +2868,24 @@ export class BuilderPage {
    */
   async #readWorld() {
     const live = this.#live;
-    const info = await live.info();
+    const read = (route, ask) => this.#read(liveTopic(BuilderTopic.LIVE, route), ask);
+    const info = await read(LiveRoute.INFO, () => live.info());
     if (!info[LiveInfoKey.RUNNING]) return PageWorld.empty();
-    const [catalog, captured, roster, plan, surfaces] = await Promise.all([live.objects(), live.capturedObjects(), live.robots(), live.plan(), live.surfaces()]);
+    const [catalog, captured, roster, plan, surfaces] = await Promise.all([
+      read(LiveRoute.OBJECTS, () => live.objects()),
+      read(LiveRoute.CAPTURED_OBJECTS, () => live.capturedObjects()),
+      read(LiveRoute.ROBOTS, () => live.robots()),
+      read(LiveRoute.PLAN, () => live.plan()),
+      read(LiveRoute.SURFACES, () => live.surfaces()),
+    ]);
     const keys = LiveNames.objectKeys(catalog);
     const nodes = LiveNames.stepNodes(plan);
     const statuses = this.state.steps().map((step, index) => nodes[index]?.[LivePlanNodeKey.STATUS] ?? null);
     const observations = this.state.steps().map((step, index) => new Map((nodes[index]?.[LivePlanNodeKey.CONSTRAINTS] ?? []).map((observed) => [observed[ConstraintObservationKey.TEXT], observed[ConstraintObservationKey.OBSERVATION] ?? null])));
-    const byType = new Map();
-    for (const surface of surfaces[SurfacesKey.SURFACES] ?? []) {
-      byType.set(surface[SurfaceKey.TYPE], [...(byType.get(surface[SurfaceKey.TYPE]) ?? []), surface[SurfaceKey.NAME]]);
-    }
     if (this.#run[RunStatusKey.MODE] !== RunMode.STAGE) await this.#sendConstraints(plan);
     const seen = (plan[LivePlanKey.NODES] ?? []).filter((node) => (node[LivePlanNodeKey.IMAGES] ?? []).length > 0).at(-1);
     const images = (seen?.[LivePlanNodeKey.IMAGES] ?? []).map((image) => ({ ...image, url: live.perceptionImageUrl(image[PerceptionImageKey.FILE]) }));
-    const world = new PageWorld({ keys, objects: new Map(), robots: new Map(), statuses, observations, surfaces: byType, images, published: true });
+    const world = new PageWorld({ keys, objects: new Map(), robots: new Map(), statuses, observations, surfaces: namesByType(surfaces[SurfacesKey.SURFACES] ?? []), images, published: true });
     world.move(roster, captured, this.#robotIdentities());
     return world;
   }
@@ -2320,13 +2896,31 @@ export class BuilderPage {
    * @returns {Promise<void>} Settles once the live world answered.
    */
   async #follow() {
+    if (this.#followed) {
+      this.#followAgain = true;
+      return;
+    }
+    await this.#followOnce();
+    if (!this.#followAgain) return;
+    this.#followAgain = false;
+    await this.#follow();
+  }
+
+  /**
+   * Move the robots and objects of a published live world in the 3D view once.
+   * @returns {Promise<void>} Settles once the live world answered.
+   */
+  async #followOnce() {
     if (this.#followed || this.#unanswered !== null) return;
     if (!this.#world.published) return this.#postureFollowed() ? this.#followPosture() : undefined;
     // nothing moves in the twin staged in simulation for the scene page
     if (this.#quietTwin()) return;
     this.#followed = true;
     const live = this.#live;
-    const answer = await Promise.all([live.robots(), live.capturedObjects()]).catch(() => null);
+    const answer = await Promise.all([
+      this.#read(liveTopic(BuilderTopic.LIVE, LiveRoute.ROBOTS), () => live.robots()),
+      this.#read(liveTopic(BuilderTopic.LIVE, LiveRoute.CAPTURED_OBJECTS), () => live.capturedObjects()),
+    ]).catch(() => null);
     this.#followed = false;
     if (!answer || !this.#world.published || !this.state) return;
     this.#world.move(...answer, this.#robotIdentities());
@@ -2342,7 +2936,7 @@ export class BuilderPage {
    */
   async #followPosture() {
     this.#followed = true;
-    const answer = await this.#environment.api.posture().catch((error) => error);
+    const answer = await this.#read(BuilderTopic.POSTURE, () => this.#environment.api.posture()).catch((error) => error);
     this.#followed = false;
     if (this.#world.published || !this.state) return;
     if (answer instanceof Error) {
@@ -2413,19 +3007,9 @@ export class BuilderPage {
    */
   async scanScene() {
     if (this.busy()) return;
-    const scan = await this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
-      this.#announceFailure('The scan', error);
-      return null;
-    });
+    const scan = await this.#scan('The scan');
     if (!scan) return;
-    // Where a scan finds the objects is the robot's view of the table, not the person's
-    // edit, and a new scan finds it again: a plan without unsaved changes keeps none. A
-    // plan with some keeps them, so no edit of the person's is ever replaced unasked.
-    const unchanged = !this.#unsaved();
-    this.edit(() => {
-      this.state.replaceObjects(scan[SceneScanKey.OBJECTS]);
-      if (unchanged) this.#baseline = JSON.stringify(this.state.document);
-    }, PageChange.SCAN);
+    this.#takeFoundObjects(scan[SceneScanKey.OBJECTS], PageChange.SCAN);
     this.#showScanImages(scan);
     this.#announce(Tone.SUCCESS, scanMessage(scan));
   }
@@ -2444,10 +3028,7 @@ export class BuilderPage {
     if (sync === null || this.busy()) return;
     this.#settleSync(null);
     const before = JSON.stringify(this.state.objects());
-    const scan = await this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
-      this.#announceFailure(SyncText.request(sync), error);
-      return null;
-    });
+    const scan = await this.#scan(SyncText.request(sync));
     if (!scan) return;
     this.#showScanImages(scan);
     if (JSON.stringify(this.state.objects()) !== before) {
@@ -2460,13 +3041,25 @@ export class BuilderPage {
     }
     const result = syncObjects(this.state.objects(), scan, sync, new Date(this.#environment.clock()).toISOString());
     if (!result.changes()) {
-      this.#applySync(result);
+      this.#takeFoundObjects(result.objects, PageChange.SYNC);
       this.#announce(Tone.SUCCESS, SyncText.unchanged(sync));
       return;
     }
     this.#pendingSync = { result, before, sync, unrecognized: scan[SceneScanKey.UNRECOGNIZED] ?? 0 };
     this.#showSyncConfirm();
     this.render();
+  }
+
+  /**
+   * @param {string} request What the person asked for, as the subject of a sentence.
+   * @returns {Promise<Object|null>} The `SceneScan` of the plan's scene, or null once its
+   *   failure is shown.
+   */
+  #scan(request) {
+    return this.#waitFor(() => this.#environment.api.scan(this.state.document), new FlowRequest(FlowRequest.SCAN)).catch((error) => {
+      this.#announceFailure(request, error);
+      return null;
+    });
   }
 
   /**
@@ -2481,17 +3074,19 @@ export class BuilderPage {
   }
 
   /**
-   * Take over the objects a sync leaves, as one Undo step. Where a sync finds the
-   * objects is the robot's view, not the person's edit: a plan without unsaved changes
-   * keeps none, as after *Scan scene*.
-   * @param {import('./object-sync.js').SyncResult} result The sync.
+   * Take over the objects a scan or a sync found, as one Undo step. Where they are found
+   * is the robot's view, not the person's edit, and a new scan finds it again: a plan
+   * without unsaved changes keeps none, one with some keeps them, so no edit of the
+   * person's is ever replaced unasked.
+   * @param {Array<Object>} objects The `PlannedObject`s found.
+   * @param {string} label What Undo names the change.
    */
-  #applySync(result) {
+  #takeFoundObjects(objects, label) {
     const unchanged = !this.#unsaved();
     this.edit(() => {
-      this.state.replaceObjects(result.objects);
+      this.state.replaceObjects(objects);
       if (unchanged) this.#baseline = JSON.stringify(this.state.document);
-    }, PageChange.SYNC);
+    }, label);
   }
 
   /**
@@ -2545,7 +3140,7 @@ export class BuilderPage {
       this.#announce(Tone.WARNING, SyncText.CHANGED_MEANWHILE);
       return;
     }
-    this.#applySync(pending.result);
+    this.#takeFoundObjects(pending.result.objects, PageChange.SYNC);
     this.#announce(Tone.SUCCESS, SyncText.applied(pending.result));
   }
 
@@ -2596,7 +3191,7 @@ export class BuilderPage {
   placeObject(identifier, pose) {
     this.edit(() => this.state.setObjectPose(identifier, pose));
     const key = this.#quietTwin() ? undefined : this.#world.keys.get(identifier);
-    if (key) this.#live.move(key, pose, true).catch((error) => this.report(error.message, Tone.ERROR));
+    if (key) this.#live.move(key, pose, true).catch((error) => this.#reportError(error));
   }
 
   // %% showing
@@ -2616,6 +3211,7 @@ export class BuilderPage {
     const active = ACTIVE_STATES.includes(state);
     const parts = this.#parts;
     parts.runState.dataset.state = state;
+    showBusy(parts.runState, active && !this.#world.published);
     const log = this.#run[RunStatusKey.LOG] ?? '';
     showText(parts.log, this.#failureOutput ?? (this.#progressHidden ? '' : state === RunState.STOPPED ? withoutStopTraceback(log) : log));
     // the scene page's twin is no run of this page: there is nothing here to stop
@@ -2640,6 +3236,7 @@ export class BuilderPage {
     parts.validationState.dataset.passed = String(passed);
     this.#showFlowStatus();
     this.#showButtons(blocked, passed, active);
+    this.#showContinuedMode();
   }
 
   /**
@@ -2766,6 +3363,36 @@ export class BuilderPage {
   }
 
   /**
+   * Offer first the simulated run of the mode the active robot was continued from, and,
+   * while it holds what that run left in its grippers, note beside the run buttons that
+   * a run of the other kind, with or without physics, may not hold it so. Nothing is
+   * refused: the person may run either.
+   */
+  #showContinuedMode() {
+    const parts = this.#parts;
+    const robot = this.state.activeRobot();
+    const mode = robot?.[PlannedRobotKey.CONTINUED_FROM] ?? null;
+    const offered = [[RunMode.PERFORM, parts.perform], [RunMode.SIMULATE, parts.simulate]];
+    for (const [shown, button] of offered) button.classList.toggle('primary', shown === mode && !button.hidden);
+    const held = Object.keys(robot?.[PlannedRobotKey.HELD_OBJECTS] ?? {});
+    const physical = PHYSICAL_EXECUTORS.has(this.#executorOf(mode));
+    const otherKind = offered.some(([shown, button]) => !button.hidden && PHYSICAL_EXECUTORS.has(this.#executorOf(shown)) !== physical);
+    const note = mode !== null && held.length > 0 && otherKind ? heldModeNote(robot[PlannedRobotKey.LABEL], held, physical) : '';
+    showText(parts.modeNote, note);
+    parts.modeNote.hidden = note === '';
+  }
+
+  /**
+   * @param {string|null} mode A `RunMode`.
+   * @returns {string|undefined} The `ExecutorKind` a run of the mode executes with: the
+   *   robot profile's, else the mode's default.
+   */
+  #executorOf(mode) {
+    const executors = this.state.catalog[PlanBuilderCatalogKey.PROFILE]?.[RobotProfileKey.EXECUTORS] ?? {};
+    return executors[mode] ?? DEFAULT_EXECUTORS[mode];
+  }
+
+  /**
    * @returns {string|null} Why the robots and the plan may not be changed while a run
    *   starts or goes, or null when no run does.
    */
@@ -2831,6 +3458,7 @@ export class BuilderPage {
    */
   #showScene() {
     if (!this.#scene) return;
+    this.#dropOutdatedTrail();
     // the robot's own table holds dragged objects, as the environment's furniture does
     this.#scene.setSupports(this.freePlace().supports());
     if (this.#goalMode && this.#showGoalScene()) return;
@@ -2838,17 +3466,28 @@ export class BuilderPage {
     if (environment !== this.#shownEnvironment) {
       this.#shownEnvironment = environment;
       this.#readAnnotations(environment);
-      this.#scene.showEnvironment(environment, layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment)).then(() => this.#scene?.frame());
+      this.#showEnvironment(environment);
     }
-    const robots = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.POSE]]));
-    const postures = new Map([...this.#world.robots].map(([identifier, robot]) => [identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {}]));
+    const result = this.#runResultShown();
+    // the plan's own posture, unless the live world, the run's result or the real robot shows another
+    const postures = new Map(this.state.robots().filter((robot) => Object.keys(robot[PlannedRobotKey.JOINT_POSITIONS] ?? {}).length > 0).map((robot) => [robot[PlannedRobotKey.IDENTIFIER], robot[PlannedRobotKey.JOINT_POSITIONS]]));
+    const robots = new Map();
+    for (const [identifier, robot] of this.#world.robots) {
+      robots.set(identifier, robot[RobotInstanceKey.POSE]);
+      postures.set(identifier, robot[RobotInstanceKey.JOINT_POSITIONS] ?? {});
+    }
+    if (result) {
+      for (const [identifier, robot] of this.#runResult.robots) {
+        robots.set(identifier, robot[PlannedRobotKey.POSE]);
+        postures.set(identifier, robot[PlannedRobotKey.JOINT_POSITIONS]);
+      }
+    }
     const edited = this.state.activeRobot()?.[PlannedRobotKey.IDENTIFIER];
     if (!this.#world.published && edited !== undefined && Object.keys(this.#mirrored).length > 0) postures.set(edited, this.#mirrored);
     const stale = !this.#world.published && this.#postureStale !== null ? new Set([edited]) : new Set();
     this.#parts.posture.hidden = stale.size === 0;
     showText(this.#parts.posture, stale.size === 0 ? '' : `${this.#postureStale} — the picture may not match the robot.`);
-    const result = this.#runResultShown();
-    const objects = result ? this.#runResult : this.#world.objects;
+    const objects = result ? this.#runResult.objects : this.#world.objects;
     this.#scene.show(this.state, { objects, robots, postures, colors: this.#perceivedColors(), stale, unseen: unseenInLatestLook(this.state.objects()) }, this.#overlay());
     const shown = viewMode({ published: this.#world.published, result, starting: LIVE_STATES.includes(this.#run[RunStatusKey.STATE]), mode: this.#run[RunStatusKey.MODE] ?? null, real: this.#robotExecutor() === ExecutorKind.REAL, mirroring: this.#mirroring });
     showText(this.#parts.viewMode, shown.text);
@@ -2955,6 +3594,7 @@ export class BuilderPage {
     for (const part of parts.planParts) part.hidden = true;
     // what the view shows is the editor's, not a run's
     if (parts.viewMode) parts.viewMode.hidden = true;
+    if (parts.trailToggle) parts.trailToggle.hidden = true;
     parts.builderBar.after(mode.bar);
     parts.main.prepend(mode.side);
     parts.main.classList.add(GOAL_MODE_CLASS);
@@ -2977,6 +3617,7 @@ export class BuilderPage {
     mode.side.remove();
     for (const part of parts.planParts) part.hidden = false;
     if (parts.viewMode) parts.viewMode.hidden = false;
+    this.#showTrailToggle();
     parts.main.classList.remove(GOAL_MODE_CLASS);
     const before = this.#beforeGoal;
     this.#beforeGoal = null;
@@ -3008,23 +3649,33 @@ export class BuilderPage {
   #showGoalScene() {
     const shown = this.#goalMode.shown();
     if (shown === null) return false;
-    const live = { objects: new Map(), robots: new Map() };
-    if (shown.plan) {
-      const preview = new PlanState(this.state.catalog, shown.plan);
-      this.#scene.show(preview, live, new SceneOverlay(this.freePlace().zones(preview.zones())));
-      return true;
-    }
-    this.#scene.show(shown.view, live, shown.overlay ?? new SceneOverlay(this.freePlace().zones(this.state.zones())));
+    const preview = shown.plan ? new PlanState(this.state.catalog, shown.plan) : null;
+    const overlay = (preview === null && shown.overlay) || new SceneOverlay(this.freePlace().zones((preview ?? this.state).zones()));
+    this.#scene.show(preview ?? shown.view, { objects: new Map(), robots: new Map() }, overlay);
     return true;
+  }
+
+  /**
+   * Load an environment into the 3D view, moved as its kept layout says, saying in the
+   * status line how far it is.
+   * @param {string|null} environment The environment's bundle, or null for the floor.
+   */
+  #showEnvironment(environment) {
+    if (environment) this.#pageStatus.loadingFiles(environment);
+    const layout = layoutOf(this.state.catalog[PlanBuilderCatalogKey.LAYOUTS], environment);
+    this.#scene.showEnvironment(environment, layout, (done, total) => this.#pageStatus.loadingFiles(environment, done, total)).then(() => {
+      if (environment !== this.#shownEnvironment) return;
+      this.#pageStatus.ready(this.#readyText);
+      this.#scene?.frame();
+    });
   }
 
   // %% layout
 
   /**
    * Build the page's frame.
-   * @param {HTMLElement} statusLine The line showing the page's state.
    */
-  #layout(statusLine) {
+  #layout() {
     const elements = this.#elements;
     const parts = this.#parts;
     const document = this.#environment.document;
@@ -3059,14 +3710,17 @@ export class BuilderPage {
       plansRow.append(elements.label('developer mode', parts.developer));
     }
     parts.replaceText = elements.create('span');
-    parts.replacePlan = elements.button('Replace and lose the changes', PlanAction.REPLACE_PLAN, () => this.#settleReplace(true));
-    parts.keepPlan = elements.button('Keep editing', PlanAction.KEEP_PLAN, () => this.#settleReplace(false));
+    parts.replacePlan = elements.button(REPLACE_LABELS.replace, PlanAction.REPLACE_PLAN, () => this.#settleReplace(true));
+    parts.keepPlan = elements.button(REPLACE_LABELS.keep, PlanAction.KEEP_PLAN, () => this.#settleReplace(false));
     parts.replaceConfirm = elements.create('div', 'replace-confirm');
     parts.replaceConfirm.setAttribute('role', 'alert');
     parts.replaceConfirm.hidden = true;
     parts.replaceConfirm.append(parts.replaceText, parts.keepPlan, parts.replacePlan);
     elements.listen(parts.replaceConfirm, DomEvent.KEY_DOWN, (event) => this.#confirmKey(event));
-    bar.append(elements.create('strong', 'builder-title', 'Plan builder'), elements.label('name', parts.name), elements.label('task', parts.task), plansRow, parts.replaceConfirm);
+    parts.agentNote = elements.create('p', 'agent-note', AgentText.EDITING);
+    parts.agentNote.setAttribute('role', 'status');
+    parts.agentNote.hidden = true;
+    bar.append(elements.create('strong', 'builder-title', 'Plan builder'), elements.label('name', parts.name), elements.label('task', parts.task), plansRow, parts.agentNote, parts.replaceConfirm);
 
     parts.robots = new RobotsView(document, this);
     parts.steps = new StepsView(document, this);
@@ -3164,7 +3818,10 @@ export class BuilderPage {
     parts.runtimeCheck.title = LENIENT_CHECK.TITLE;
     flowRow.append(parts.scan, parts.validate, parts.stop, parts.runtimeCheck);
     const simulatedRow = elements.create('div', 'button-row');
-    simulatedRow.append(parts.stage, parts.perform, parts.simulate);
+    parts.modeNote = elements.create('span', 'mode-note');
+    parts.modeNote.setAttribute('aria-live', 'polite');
+    parts.modeNote.hidden = true;
+    simulatedRow.append(parts.stage, parts.perform, parts.simulate, parts.modeNote);
     const toolRow = elements.create('div', 'button-row tool-actions');
     toolRow.append(
       parts.continueRun,
@@ -3196,7 +3853,7 @@ export class BuilderPage {
     const controls = elements.create('div', 'builder-controls');
     const lines = elements.create('div', 'status-row');
     lines.append(parts.posture, parts.message);
-    controls.append(parts.safety, parts.flow, runRow, lines, statusLine);
+    controls.append(parts.safety, parts.flow, runRow, lines, this.#statusLine);
     const output = elements.create('div', 'builder-output');
     parts.logDetails = this.#details('Run output', parts.log);
     parts.scanFigures = elements.create('div');
@@ -3221,7 +3878,12 @@ export class BuilderPage {
     this.#root.replaceChildren(skip, bar, main);
     if (this.#environment.createScene) {
       parts.viewMode = elements.create('span', 'scene-mode');
-      stage.append(parts.viewMode, this.#legend());
+      parts.trailCheckbox = elements.input('checkbox', PlanAction.SHOW_CHECKED_PATH, () => this.#setTrailShown(parts.trailCheckbox.checked));
+      parts.trailCheckbox.checked = this.#trailShown;
+      parts.trailToggle = elements.label(SHOW_CHECKED_PATH, parts.trailCheckbox, 'scene-trail');
+      parts.trailToggle.title = CHECKED_PATH_TITLE;
+      parts.trailToggle.hidden = true;
+      stage.append(parts.viewMode, this.#legend(), parts.trailToggle);
       this.#scene = this.#environment.createScene(
         stage,
         new PlanSceneListeners(
@@ -3344,9 +4006,11 @@ export class BuilderPage {
    * Stop polling and release every part, the 3D view and the listeners.
    */
   dispose() {
-    for (const handle of [this.#polling, this.#following]) if (handle !== null) this.#environment.timer.cancel(handle);
+    this.#environment.updates?.stop();
+    for (const handle of [this.#polling, this.#following, this.#previewPolling]) if (handle !== null) this.#environment.timer.cancel(handle);
     this.#polling = null;
     this.#following = null;
+    this.#previewPolling = null;
     for (const part of [this.#parts.environment, this.#parts.robots, this.#parts.steps, this.#parts.objects, this.#parts.constraints]) part?.dispose();
     this.#goalMode?.close();
     this.#goalMode = null;
@@ -3358,6 +4022,44 @@ export class BuilderPage {
 }
 
 // %% live world
+
+/**
+ * Where a run left the plan's objects and robots: each that differs from the plan's.
+ */
+export class RunEnd {
+  /**
+   * @param {Map<string, Array<number>>} objects The rounded poses of the objects, by
+   *   identity.
+   * @param {Map<string, Object>} robots The pose, joint positions and held objects of
+   *   the robots, as a `PlannedRobot`'s entries, by identity.
+   * @param {string|null} mode The `RunMode` of the run, or null where the plan's robots
+   *   do not start from where it left them.
+   */
+  constructor(objects, robots, mode = null) {
+    /**
+     * The rounded poses of the objects, by identity.
+     * @type {Map<string, Array<number>>}
+     */
+    this.objects = objects;
+    /**
+     * The pose, joint positions and held objects of the robots, by identity.
+     * @type {Map<string, Object>}
+     */
+    this.robots = robots;
+    /**
+     * The `RunMode` of the run, or null.
+     * @type {string|null}
+     */
+    this.mode = mode;
+  }
+
+  /**
+   * @returns {boolean} Whether the run left everything where the plan starts it.
+   */
+  isEmpty() {
+    return this.objects.size === 0 && this.robots.size === 0;
+  }
+}
 
 /**
  * What the live world showed at one poll, by the plan's identities.

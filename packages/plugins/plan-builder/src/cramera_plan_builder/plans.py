@@ -24,6 +24,7 @@ from typing_extensions import (
     Iterable,
     List,
     Optional,
+    Set,
     Sized,
     Type,
     Union,
@@ -224,8 +225,10 @@ class PlanCheck:
         self.unique(PlanKey.OBJECTS, (item.identifier for item in plan.objects))
         for planned_object in plan.objects:
             self.planned_object(planned_object)
+        objects = {planned_object.identifier for planned_object in plan.objects}
         for robot in plan.robots:
             self.robot(robot)
+            self.held_objects(robot, objects)
         robots = {robot.identifier for robot in plan.robots}
         if plan.selected_robot is not None and plan.selected_robot not in robots:
             raise UnknownReference(PlanKey.SELECTED_ROBOT, plan.selected_robot)
@@ -252,6 +255,22 @@ class PlanCheck:
         self.unique(steps_location, (step.identifier for step in robot.steps))
         for step in robot.steps:
             self.step(self.location(steps_location, step.identifier), step)
+
+    def held_objects(self, robot: PlannedRobot, objects: Set[str]) -> None:
+        """
+        :param robot: One robot of a plan.
+        :param objects: The identities of the plan's objects.
+        :raises UnknownReference: For a held object the plan lacks.
+        :raises InvalidPlanText: For a blank or overly long tool frame name.
+        """
+        location = self.location(
+            self.location(PlanKey.ROBOTS, robot.identifier),
+            PlannedRobotKey.HELD_OBJECTS,
+        )
+        for held, tool_frame in robot.held_objects.items():
+            if held not in objects:
+                raise UnknownReference(location, held)
+            self.text(self.location(location, held), tool_frame)
 
     def step(self, location: str, step: PlanStep) -> None:
         """
@@ -555,7 +574,7 @@ class StepValueCheck:
                 destination.zone,
             )
             return
-        if destination.placement is PlacementMode.ON_TOP_OF:
+        if destination.placement in (PlacementMode.ON_TOP_OF, PlacementMode.INTO):
             object_location = PlanCheck.location(location, DestinationKey.OBJECT)
             if destination.object is None:
                 raise self.missing(

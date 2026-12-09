@@ -6,7 +6,7 @@
  */
 
 import { PlanBuilderCatalogKey, PlannedObjectKey } from '../../../protocol.js';
-import { Elements, PlanAction, POSITION_AXES, PoseAxis } from './elements.js';
+import { Elements, KeyedChildren, PlanAction } from './elements.js';
 import { ObjectPicker } from './object-picker.js';
 import { lastSeenText } from './object-sync.js';
 import { PlanPose } from './poses.js';
@@ -43,7 +43,7 @@ export class ObjectsView {
   #editor;
 
   /**
-   * Owns the listeners of the shown controls, replaced on every render.
+   * Owns the listeners of the parts kept across renders: Add object.
    * @type {Elements}
    */
   #shown;
@@ -66,6 +66,30 @@ export class ObjectsView {
    * @type {{button: HTMLElement|null, confirm: HTMLElement|null}}
    */
   #sync;
+
+  /**
+   * Add object and the page's sync button, kept across renders.
+   * @type {HTMLElement}
+   */
+  #adding;
+
+  /**
+   * The list of the objects, kept across renders.
+   * @type {HTMLElement}
+   */
+  #list;
+
+  /**
+   * The view's parts: Add object, the sync's confirmation and the list.
+   * @type {KeyedChildren}
+   */
+  #parts;
+
+  /**
+   * The objects' entries, by object, each kept while it shows the same.
+   * @type {KeyedChildren}
+   */
+  #entries;
 
   /**
    * @param {Document} document The page's document.
@@ -92,6 +116,13 @@ export class ObjectsView {
     this.#shown = new Elements(document);
     this.element = this.#shown.create('div', 'objects');
     this.#picker = new ObjectPicker(document, pictures, (model) => this.#add(model));
+    this.#adding = this.#shown.create('div', 'button-row');
+    const add = this.#shown.button('Add object', PlanAction.ADD_OBJECT, () => this.#picker.open(this.#editor.state.catalog[PlanBuilderCatalogKey.OBJECTS]));
+    add.setAttribute('aria-haspopup', 'dialog');
+    this.#adding.append(add, ...[this.#sync.button].filter(Boolean));
+    this.#list = this.#shown.create('ul', 'object-list');
+    this.#parts = new KeyedChildren(this.element, document);
+    this.#entries = new KeyedChildren(this.#list, document);
   }
 
   /**
@@ -99,53 +130,40 @@ export class ObjectsView {
    * @param {string|null} selected The identity of the selected object, or null.
    */
   render(selected = null) {
-    const document = this.#shown.document;
-    this.#shown.dispose();
-    const elements = (this.#shown = new Elements(document));
     const state = this.#editor.state;
     const models = state.catalog[PlanBuilderCatalogKey.OBJECTS];
     if (models.length === 0) {
-      this.element.replaceChildren(elements.create('p', 'empty', NO_OBJECT_MODELS));
+      this.#parts.show([{ key: 'empty', build: (elements) => elements.create('p', 'empty', NO_OBJECT_MODELS) }]);
       return;
     }
-    const adding = elements.create('div', 'button-row');
-    const add = elements.button('Add object', PlanAction.ADD_OBJECT, () => this.#picker.open(models));
-    add.setAttribute('aria-haspopup', 'dialog');
-    adding.append(add, ...[this.#sync.button].filter(Boolean));
-    const list = elements.create('ul', 'object-list');
-    list.append(...state.objects().map((item) => this.#entry(item, selected)));
-    this.element.replaceChildren(adding, ...[this.#sync.confirm].filter(Boolean), list);
+    // an entry is kept only for the same object at the same pose, so its listeners act
+    // on what it shows
+    this.#entries.show(state.objects().map((item) => ({ key: JSON.stringify(item), build: (elements) => this.#entry(elements, item, selected) })));
+    this.#parts.show([
+      { key: 'adding', build: () => this.#adding },
+      ...[this.#sync.confirm].filter(Boolean).map((confirm) => ({ key: 'confirm', build: () => confirm })),
+      { key: 'list', build: () => this.#list },
+    ]);
   }
 
   /**
+   * @param {Elements} elements Make the entry and own its listeners.
    * @param {Object} item An object of the plan.
    * @param {string|null} selected The identity of the selected object, or null.
    * @returns {HTMLElement} The object's entry: its name, start position and heading.
    */
-  #entry(item, selected) {
-    const elements = this.#shown;
+  #entry(elements, item, selected) {
     const state = this.#editor.state;
     const identifier = item[PlannedObjectKey.IDENTIFIER];
     const pose = item[PlannedObjectKey.POSE];
-    const position = PlanPose.position(pose);
     const entry = elements.create('li', identifier === selected ? 'object selected' : 'object');
     entry.dataset.object = identifier;
     const head = elements.create('div', 'object-head');
     head.append(
       elements.button(identifier, PlanAction.SELECT_OBJECT, () => this.#editor.select({ object: identifier })),
-      elements.button('×', PlanAction.REMOVE_OBJECT, () => this.#editor.edit(() => state.removeObject(identifier))),
+      elements.button('×', PlanAction.REMOVE_OBJECT, () => this.#editor.edit(() => this.#editor.state.removeObject(identifier))),
     );
-    const row = elements.create('div', 'pose-row');
-    row.append(
-      ...POSITION_AXES.map((axis, index) =>
-        elements.number(axis, position[index], PlanAction.POSE, (value) => {
-          const moved = [...position];
-          moved[index] = value;
-          this.#editor.placeObject(identifier, PlanPose.moved(pose, moved));
-        }),
-      ),
-      elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(pose)), PlanAction.POSE, (value) => this.#editor.placeObject(identifier, PlanPose.turned(pose, PlanPose.radians(value)))),
-    );
+    const row = elements.poseRow(pose, (moved) => this.#editor.placeObject(identifier, moved));
     entry.append(head, row);
     if (identifier === selected) {
       const turns = elements.create('div', 'button-row');
@@ -192,6 +210,8 @@ export class ObjectsView {
    * Remove every listener and the picker's dialog.
    */
   dispose() {
+    this.#entries.dispose();
+    this.#parts.dispose();
     this.#shown.dispose();
     this.#picker.dispose();
   }

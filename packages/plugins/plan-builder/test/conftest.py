@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,15 @@ DEMO_PORT = "18765"
 """
 The port the test environment lets demos publish on.
 """
+
+
+def installed() -> CramModules:
+    """
+    :return: Modules of which every one is installed.
+    """
+    return CramModules(
+        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
+    )
 
 
 @pytest.fixture

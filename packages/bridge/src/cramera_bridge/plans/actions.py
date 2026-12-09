@@ -73,7 +73,8 @@ from semantic_digital_twin.datastructures.robots.gripper_configuration import (
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.robot_parts import AbstractRobotPart, EndEffector
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from krrood_spatial_math.spatial_types import Pose3Dimensional
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
 from semantic_digital_twin.world_description.world_entity import (
     Body,
@@ -346,10 +347,10 @@ class SurfaceSampleRule(FieldKindRule):
 
     def kind_of(self, annotation: Any) -> Optional[ActionFieldKind]:
         members = UnionMembers(annotation).present()
-        if len(members) != 2 or Pose not in members:
+        if len(members) != 2 or Pose3Dimensional not in members:
             return None
-        (other,) = [member for member in members if member is not Pose]
-        if get_origin(other) is Iterable and get_args(other) == (Pose,):
+        (other,) = [member for member in members if member is not Pose3Dimensional]
+        if get_origin(other) is Iterable and get_args(other) == (Pose3Dimensional,):
             return ActionFieldKind.POSE_OR_SURFACE
         return None
 
@@ -419,8 +420,8 @@ FIELD_KIND_RULES: Tuple[FieldKindRule, ...] = (
     ),
     SubclassRule(Body, ActionFieldKind.BODY),
     SubclassRule(VolumetricBoundingBox, ActionFieldKind.REGION),
-    SubclassRule(Pose, ActionFieldKind.POSE),
-    SubclassRule(Pose2D, ActionFieldKind.POSE),
+    SubclassRule(Pose3Dimensional, ActionFieldKind.POSE),
+    SubclassRule(Pose2Dimensional, ActionFieldKind.POSE),
     SubclassRule(bool, ActionFieldKind.BOOLEAN),
     SubclassRule(int, ActionFieldKind.INTEGER),
     SubclassRule(float, ActionFieldKind.NUMBER),
@@ -428,7 +429,8 @@ FIELD_KIND_RULES: Tuple[FieldKindRule, ...] = (
 )
 """
 The rules mapping field types to kinds, tried in order; enumerations come before the
-numbers some of them derive from, and booleans before integers.
+numbers some of them derive from, and booleans before integers. A pose on the floor,
+where a robot is driven to, is a pose whose height and tilt are dropped.
 
 A robot's own parts are no entities a person picks, so they are no annotation fields;
 its arms are picked by side.

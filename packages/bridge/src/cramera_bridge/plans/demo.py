@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -15,6 +16,7 @@ from datetime import timedelta
 from functools import cached_property
 from pathlib import Path
 
+import numpy as np
 from typing_extensions import Callable, Dict, Iterator, List, Optional
 
 from coraplex.perception import WorldPerception
@@ -26,12 +28,14 @@ from coraplex.robot_plans.plan_transformations import (
 )
 from cramera_bridge.exceptions import StepNotGrounded, TaskFailed
 from cramera_bridge.execution import StartingPosture
+from cramera_bridge.holding import HeldObjects
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.performing import PlanPerformance, TaskContext
-from cramera_bridge.real_robot import ReportedPosture
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.robot_task import NAME_PART_SEPARATOR, RobotTaskDemo
 from cramera_bridge.scenes.multi_robot import RobotPlacement, RobotScene
 from cramera_bridge.plans.actions import ActionDiscovery, DiscoveredActions
+from cramera_bridge.plans.containers import ContainerInterior
 from cramera_bridge.plans.detected_objects import DetectedObjects
 from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.run_log import (
@@ -44,12 +48,12 @@ from cramera_bridge.plans.safety import RobotSafety
 from cramera_bridge.plans.site import RobotSite
 from cramera_bridge.plans.perception_reporting import PerceptionReporting
 from cramera_bridge.plans.step_run import AttemptPlan, ScheduledStep, StepRun
-from cramera_bridge.plans.steps import StepArguments
+from cramera_bridge.plans.steps import StepActions
 from cramera_bridge.plans.workspace import RobotAnnotations
 from cramera_bridge.plans.world import EmptyFloor, PlannedObjects
 from cramera_bridge.scenes.bundle_world import PoseText
 from cramera_protocol.bundle.acceptance import AcceptanceMetrics
-from cramera_protocol.bundle.index import SceneName
+from cramera_protocol.bundle.index import MAXIMUM_SCENE_NAME_LENGTH, SceneName
 from cramera_protocol.geometry import Pose as PlannedPose
 from cramph.executor import ExecutorExtension
 from cramph.node import StatechartNode
@@ -65,17 +69,13 @@ from cramera_protocol.plan_builder import (
 from cramera_protocol.robot_profile import CameraMount, RuntimeCheck
 from cramera_protocol.validation import ValidatedGrounding
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, RobotCamera
+from cramera_protocol.robot_task import RobotTask
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
 PLACEMENT_TOLERANCE = 0.1
 """
 How far, in metres, an object put down at a pose may end up from it.
-"""
-
-MAXIMUM_NAME_LENGTH = 64
-"""
-How long a recording's name may be, as :class:`SceneName` allows.
 """
 
 FIRST_REPEAT = 2
@@ -122,6 +122,12 @@ class Placement:
     pose: PlannedPose
     """
     Where the step puts it.
+    """
+
+    container: Optional[str] = None
+    """
+    The identity of the container the step lets the object go into at the pose, which
+    it ends inside of, wherever the container is carried after; None for none.
     """
 
 
@@ -326,7 +332,12 @@ class PlannedTaskDemo(RobotTaskDemo):
             scene_worlds=scene_worlds,
         )
         if document.environment_directory is None:
-            return cls(environment=EmptyFloor(), name=plan.file_name(), **fields)
+            return cls(
+                environment=EmptyFloor(),
+                name=plan.file_name(),
+                robot_task=RobotTask(robot=performing.model, task=plan.file_name()),
+                **fields,
+            )
         return cls.in_environment_bundle(
             Path(document.environment_directory),
             robot_name=performing.model,
@@ -363,17 +374,24 @@ class PlannedTaskDemo(RobotTaskDemo):
             at its start pose with its arms parked, as a physics run starts them and
             the real robot stands inside its workspaces, and the plan's objects: a robot
             whose arms stood out in its description's zero posture could start a run
-            inside an object, which collision avoidance refuses to move from.
+            inside an object, which collision avoidance refuses to move from. A robot
+            the plan gives a posture, as a plan continued from where a run left it
+            does, stands in it instead, its grippers holding the objects the plan says
+            they hold.
         """
         world = self.execution.reported_world()
-        if world is None:
+        built = world is None
+        if built:
             world = self.build_robots_world()
-            StartingPosture().apply(world)
+            StartingPosture.of_plan(self.plan).apply(world)
         else:
             self.robot_scene.selected_placement().name_reported_robot(world)
         self.bodies = PlannedObjects(
             self.plan.objects, grasp_closing_axis=self.document.grasp_closing_axis
-        ).spawn(world)
+        ).spawn(world=world)
+        if built:
+            for robot in self.plan.robots:
+                HeldObjects(world).hold(robot.held_objects)
         return world
 
     def build_robots_world(self) -> World:
@@ -521,6 +539,7 @@ class PlannedTaskDemo(RobotTaskDemo):
             steps=steps,
             safety=self.document.safety,
             runtime_check=self.document.perception.runtime_check,
+            contact_carries_objects=self.execution.contact_carries_objects(),
         )
         self.first_attempt = self.step_run.attempt_plan(0)
         if self.document.safety is not None:
@@ -604,7 +623,9 @@ class PlannedTaskDemo(RobotTaskDemo):
             safety=self.document.safety,
         )
         if self.execution.reported_world() is not None:
-            ReportedPosture().apply(grounding.copied_context.world)
+            RealRobotInterface.configured(os.environ).reported_posture().apply(
+                grounding.copied_context.world
+            )
         grounded = grounding.ground(steps)
         self.run_log.note(f"Grounded the plan in {time.monotonic() - started:.1f} s.")
         for grounded_step in grounded:
@@ -663,15 +684,11 @@ class PlannedTaskDemo(RobotTaskDemo):
         :return: Whether it leaves its arm open, or a destination only known once the
             plan is grounded.
         """
-        arguments = StepArguments(
-            context=context,
-            bodies=self.bodies,
-            action=self.discovered_actions.named(step.action),
-            step=step,
-            site=self.site,
-        )
+        arguments = StepActions(
+            context, self.bodies, self.discovered_actions, site=self.site
+        ).arguments_of(step)
         return arguments.find_open_arm_field() is not None or bool(
-            arguments.late_destination_fields()
+            arguments.late_destinations()
         )
 
     def on_record_saving(self) -> None:
@@ -692,25 +709,37 @@ class PlannedTaskDemo(RobotTaskDemo):
 
     def measure(self, context: TaskContext) -> AcceptanceMetrics:
         """
-        Measure how far each object put down at a pose ended from it, and where it
-        ended.
+        Measure how far each object put down at a pose ended from it, or, put into a
+        container, how far outside the container, and where it ended.
 
         :param context: The world after the plan ran.
         :return: The distances and the positions by step.
         :raises TaskFailed: When an object ended farther than
-            :data:`PLACEMENT_TOLERANCE` from its pose.
+            :data:`PLACEMENT_TOLERANCE` from its pose, or outside the container it was
+            put into.
         """
         measurements = {}
         for placement in self.placements():
             position = NumericPose.of_entity(
                 context.world, self.bodies[placement.object_identifier]
             ).position
-            error = math.dist(position, placement.pose.to_json()[:3])
-            if error > PLACEMENT_TOLERANCE:
-                raise TaskFailed(
-                    f"{placement.object_identifier} ended {error:.3f} m from the pose "
-                    f"of {placement.step.identifier}"
+            if placement.container is not None:
+                error = self.distance_outside(
+                    context, placement.object_identifier, placement.container
                 )
+                if error > 0.0:
+                    raise TaskFailed(
+                        f"{placement.object_identifier} ended {error:.3f} m outside "
+                        f"{placement.container}, which {placement.step.identifier} "
+                        f"put it into"
+                    )
+            else:
+                error = math.dist(position, placement.pose.to_json()[:3])
+                if error > PLACEMENT_TOLERANCE:
+                    raise TaskFailed(
+                        f"{placement.object_identifier} ended {error:.3f} m from the "
+                        f"pose of {placement.step.identifier}"
+                    )
             measurements[
                 MEASUREMENT_SEPARATOR.join((PLACEMENT_ERROR, placement.step.identifier))
             ] = error
@@ -718,6 +747,26 @@ class PlannedTaskDemo(RobotTaskDemo):
                 MEASUREMENT_SEPARATOR.join((PLACED_POSITION, placement.step.identifier))
             ] = list(position)
         return AcceptanceMetrics(measurements=measurements)
+
+    def distance_outside(
+        self, context: TaskContext, object_identifier: str, container: str
+    ) -> float:
+        """
+        :param context: The world after the plan ran.
+        :param object_identifier: The identity of an object put into a container.
+        :param container: The container's identity.
+        :return: How far, in metres, the object's origin ended outside the box around
+            the container's shapes; 0 inside it.
+        """
+        container_body = self.bodies[container]
+        container_T_object = context.world.compute_forward_kinematics_np(
+            root=container_body, tip=self.bodies[object_identifier]
+        )
+        low, high = ContainerInterior(container_body).extent()
+        position = container_T_object[:3, 3]
+        return float(
+            np.linalg.norm(np.maximum(0.0, np.maximum(low - position, position - high)))
+        )
 
     def placements(self) -> Iterator[Placement]:
         """
@@ -740,7 +789,10 @@ class PlannedTaskDemo(RobotTaskDemo):
                 destination = Destination.from_json(step.values[offered.name])
                 if destination.placement is PlacementMode.POSE:
                     yield Placement(
-                        step=step, object_identifier=objects[0], pose=destination.pose
+                        step=step,
+                        object_identifier=objects[0],
+                        pose=destination.pose,
+                        container=destination.container,
                     )
 
     def scene_name(self) -> str:
@@ -754,6 +806,6 @@ class PlannedTaskDemo(RobotTaskDemo):
         repeat = FIRST_REPEAT
         while (self.locations.local_scenes / name).exists():
             suffix = f"{NAME_PART_SEPARATOR}{repeat}"
-            name = f"{base[: MAXIMUM_NAME_LENGTH - len(suffix)]}{suffix}"
+            name = f"{base[: MAXIMUM_SCENE_NAME_LENGTH - len(suffix)]}{suffix}"
             repeat += 1
         return SceneName(name).text

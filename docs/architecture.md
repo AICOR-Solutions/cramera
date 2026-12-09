@@ -26,10 +26,11 @@ through a plugin.
 | `cramera-protocol` | `cramera_protocol` | standard library, `typing_extensions` | Scene bundle files, scene index, live messages, HTTP routes, capabilities, protocol version. The single definition both Python and the browser read. |
 | `cramera` | `cramera` | `cramera-protocol` | The viewer: HTTP server, scene catalog, plugin loading, the browser application, screenshots. Installs and runs without CRAM. |
 | `cramera-usd` | `cramera_usd` | `cramera-protocol`, `usd-core`, `numpy` | Converting a USD stage into a scene bundle, the export gate, the robot separation audit. |
-| `cramera-bridge` | `cramera_bridge` | `cramera`, CRAM packages | The only package that imports the CRAM workspace: live publishing from a running plan, recording into bundles (with the class of each entity and the world's semantic annotations, which `cramera-record-classes` adds to bundles recorded before, and the events segmind detected, `cramera_bridge.detections`), demo onboarding, task demos, the question engine (`cramera_bridge.questions`: queries in the entity query language about a live world or a recorded scene, presets, plain-language matching, graph views, `cramera-record-answers`), and the plan builder's CRAM side (`cramera_bridge.plans`: the catalog of robots, objects, surfaces and native actions, and the demo a generated plan runs). |
+| `cramera-bridge` | `cramera_bridge` | `cramera`, CRAM packages | The only package that imports the CRAM workspace: live publishing from a running plan, recording into bundles (with the class of each entity and the world's semantic annotations, which `cramera-record-classes` adds to bundles recorded before, and the events segmind detected, `cramera_bridge.detections`), demo onboarding, task demos, replaying runs a project stored in a database of its own into bundles (`cramera_bridge.stored_runs`: the project registers a source under the entry-point group `cramera.stored_runs` that builds the world and hands over its degrees of freedom's positions over time, `cramera-replay-run`), the question engine (`cramera_bridge.questions`: queries in the entity query language about a live world or a recorded scene, presets, plain-language matching, graph views, `cramera-record-answers`), and the plan builder's CRAM side (`cramera_bridge.plans`: the catalog of robots, objects, surfaces and native actions, and the demo a generated plan runs). |
 | `cramera-questions` | `cramera_questions` | `cramera`; `cramera-bridge` optionally | The questions plugin of the viewer: its browser module and its routes over recorded scenes, which hand each request to `cramera_bridge.questions.scenes` and answer with the protocol documents it returns. Without `cramera-bridge` and krrood the routes answer what is missing and the browser module shows the bundles' recorded answers. |
 | `cramera-offline` | `cramera_offline` | `cramera` | The storyboard and bundle check routes, `cramera-check-bundle`, and `cramera-offline`, which prepares, checks, serves (optionally from a network namespace without routes) and exports a presentation of recorded bundles. |
 | `cramera-scene-runs` | `cramera_scene_runs` | `cramera` | The Runs panel: starts the runs a server's catalog file (`CRAMERA_SCENE_RUNS`) offers as processes of their own, one at a time, stops them with their process group, and says whether each recorded; its start and stop are routes other devices may use behind the proxy. It imports nothing of CRAM: a run is a command. |
+| `cramera-stored-runs` | `cramera_stored_runs` | `cramera`; `cramera-bridge` optionally | Offers the runs of the databases `CRAMERA_STORED_RUNS` names in the scene picker, through `cramera_bridge.stored_runs.library`, whose documents (`cramera_protocol.stored_runs`) its routes answer with; a run is replayed into its bundle in a thread of the plugin, one at a time, when first chosen. Its browser module hands the picker `SceneOffer`s (`core/scene-offers.js`): scenes a plugin makes when first opened, which the picker offers after the saved bundles until the scenes index holds them. Without `cramera-bridge` and the CRAM workspace its routes answer what is missing. |
 | `cramera-plan-builder` | `cramera_plan_builder` | `cramera`; `cramera-bridge` optionally | The Plan View panel and the builder page: the panel shows a replayed recording's plan as step cards with every recorded parameter and constraint; the page composes a robot plan by drag and drop from the native actions `cramera-bridge` discovers in the CRAM workspace, each step's form built from its action's fields, places its robots, objects and targets over an environment bundle, compiles constraints written in plain language into live monitors, and generates, writes and runs the plan's demo, which `cramera-bridge` performs, as an owned child process. It imports nothing of the CRAM workspace: the catalog arrives as protocol documents and the demo carries its plan as a `DemoDocument`. Without the CRAM workspace its catalog names the missing modules. |
 | The other plugins | ... | `cramera`, and what the plugin itself needs | One self-contained feature each: its Python routes, its browser module, its assets. |
 
@@ -105,6 +106,14 @@ outside the class: dataclasses with a `from_json` classmethod.
 - A `ViewerServer` owns one `ThreadingHTTPServer` and stops it when its context
   ends. Routes are `Route` objects collected by a `Router`; plugins contribute routes
   of their own.
+- A file the viewer serves, such as a bundle's mesh, a browser module, a plugin's
+  browser file or the logo, carries its version as an `ETag` (its modification time
+  and size) with `Cache-Control: no-cache`: the browser keeps it and asks again with
+  the version, and gets `304 Not Modified` while the file is the same, so a page
+  opened again loads its scene from the cache. Pages are sent with `no-store`, so the
+  browser never brings back from its back-forward cache a page that disposed itself
+  as it was left; so are documents a route builds, the live relay's answers and the
+  files of the reserved bundles, which the publisher writes while they are shown.
 - Every request passes an `OriginPolicy`. The server binds to `127.0.0.1` by default
   and answers only requests whose origin is the local machine. With `--lan` it binds
   to every address and also answers requests addressed to the address they arrived
@@ -118,16 +127,39 @@ outside the class: dataclasses with a `from_json` classmethod.
   Stopping, saving and discarding the recording, executing a resolution, moving an
   object of a staged world and attaching a constraint stay with this machine; stepping
   through the queries is also offered behind the proxy. A publisher that does not
-  answer is a 503, so pages wait for a world to be published before they read it: the
-  plan builder's run status says `published` once the run's publisher answers, and
-  the scene page follows an offered world once its offer says so.
-- Pages poll, and slowly while nothing changes: the scene page's `LiveSession` asks
-  each part at its `PollInterval` while the world's state changes and at its
-  `IdleInterval` once it rested for `REST_AFTER`; the plan builder asks for the run
-  every second while one runs (or a request of its own is answered) and every
-  `IDLE_POLL_INTERVAL` otherwise, follows a live world ten times a second except the
-  twin staged in simulation for the scene page, where nothing moves, and asks for the
-  real robot's posture that often only while a mirror reports it.
+  answer is a 503, one that took the request but did not answer within 30 s is busy, a
+  504, and the page keeps its connection to it. Pages wait for a world to be published
+  before they read it: the plan builder's run status says `published` once the run's
+  publisher answers, and the scene page follows an offered world once its offer says
+  so.
+- The viewer pushes what the pages follow: `GET /api/updates?topics=...` is a stream of
+  server-sent events (`cramera.updates`), one per page, which sends each followed
+  topic's value at once and again whenever it changed. A topic is a read the viewer
+  makes itself: the default publisher's observation routes (`live/<route>`, the
+  `LIVE_TOPICS` of the relay), and the topics plugins offer (`ViewerPlugin.topics()`,
+  named `<plugin>/<name>`): the plan builder's run, posture and layouts, and the reads
+  of the publisher its runs and twin publish on (`plan-builder/live/<route>`). One
+  thread reads a topic while some page follows it, at its interval while it changes
+  and at its resting interval once it, or the live world it belongs to, stayed still
+  for two seconds; a route that changes what a topic shows, such as starting a run or
+  keeping a layout, has it read at once. A stream that falls behind sends only the
+  newest value. The viewer serves at most `MAX_UPDATE_STREAMS` streams; each sends a
+  heartbeat every 15 s, notices a client that closed its connection within a second,
+  and ends then, so no stream leaves a thread behind. A page closes its stream while
+  it is hidden (browsers allow only a few connections per server across all tabs).
+- Pages ask only while their stream is not open (connecting, reconnecting, refused,
+  dropped three times within a minute, or hidden), and then as before, slowly while
+  nothing changes: the scene page's `LiveSession` asks each part at its `PollInterval`
+  while the world's state changes and at its `IdleInterval` once it rested for
+  `REST_AFTER`; the plan builder asks for the run every second while one runs (or a
+  request of its own is answered) and every `IDLE_POLL_INTERVAL` otherwise, follows a
+  live world ten times a second except the twin staged in simulation for the scene
+  page, where nothing moves, and asks for the real robot's posture that often only
+  while a mirror reports it. Stop and every other change stay requests of their own.
+- The plan builder shows its lists by key (`KeyedChildren`): a step card, an object's
+  entry or a part of the robots' list that shows the same after a render stays, with
+  its listeners, so a drag or a click started on it outlives the render a pushed
+  change causes; only what changed is replaced.
 - `cramera connect user@server [--container NAME]` reaches a viewer on another machine
   through the user's `ssh`: one shared connection (`-M -S`), the viewer's port forwarded
   with `-L`, or, for a container, every browser connection carried by its own

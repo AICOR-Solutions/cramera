@@ -43,7 +43,7 @@ from cramera_protocol.detection import (
 from cramera_protocol.geometry import Pose as PlanPose
 from cramera_protocol.plan_builder import DemoDocument, PlanDocument, PlannedObject
 from cramera_protocol.robot_profile import PerceptionSettings, RobotSync
-from krrood_spatial_math.spatial_types import Pose
+from krrood_spatial_math.spatial_types import Pose3Dimensional
 from rclpy.executors import MultiThreadedExecutor
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.world_description.color_names import ColorName
@@ -107,11 +107,11 @@ class ReportedColors:
         return [
             Detection(
                 semantic_annotation=query.semantic_annotation,
-                pose=Pose.from_xyz_rpy(
-                    0.55, 0.1 * number, 0.906, reference_frame=query.world.root
+                pose=Pose3Dimensional.from_xyz_rpy(
+                    x=0.55, y=0.1 * number, z=0.906, reference_frame=query.world.root
                 ),
                 color=color,
-                size=Scale(0.05, 0.05, 0.05),
+                size=Scale(x=0.05, y=0.05, z=0.05),
             )
             for number, color in enumerate(self.colors)
         ]
@@ -161,7 +161,7 @@ def test_a_cube_found_is_a_copy_of_the_model_of_its_color(monkeypatch, cubes):
     for standing in cubes.objects:
         color = ColorName(standing.identifier.removesuffix("_cube"))
         found = Detection(
-            semantic_annotation=PlannedGraspable, pose=Pose(), color=color
+            semantic_annotation=PlannedGraspable, pose=Pose3Dimensional(), color=color
         )
         assert scanner.matching_model(found) == standing.model
 
@@ -171,7 +171,7 @@ def test_a_found_object_of_a_color_no_model_shows_matches_none(monkeypatch, cube
     scanner = SceneScanner(SceneScanOrder(demo=DemoDocument(plan=cubes)))
 
     found = Detection(
-        semantic_annotation=PlannedGraspable, pose=Pose(), color=ColorName.GREEN
+        semantic_annotation=PlannedGraspable, pose=Pose3Dimensional(), color=ColorName.GREEN
     )
 
     assert scanner.matching_model(found) is None

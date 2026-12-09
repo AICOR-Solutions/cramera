@@ -2,8 +2,9 @@
  * Starts the builder page in the browser.
  */
 
-import { PageState, PageStateAttribute, ViewerRoute } from '../../../protocol.js';
+import { ViewerRoute } from '../../../protocol.js';
 import { ViewerApi } from '../../../core/viewer-api.js';
+import { UpdateStream } from '../../../core/updates.js';
 import { pageShown } from '../../../app/site-header.js';
 import { PlanBuilderApi } from './builder-api.js';
 import { BuilderEnvironment, BuilderPage } from './builder-page.js';
@@ -46,11 +47,9 @@ const environment = new BuilderEnvironment({
   snapshot: snapshots ? (model) => snapshots.take(api.objectUrl(model), model) : null,
   importModule: (url) => import(url),
   sdk,
+  updates: UpdateStream.of(window, viewer),
 });
 const root = document.getElementById(ROOT_IDENTIFIER);
 const page = new BuilderPage(root, environment);
 window.addEventListener('pagehide', () => page.dispose());
-page.start().catch((error) => {
-  document.documentElement.dataset[PageStateAttribute.STATE] = PageState.FAILED;
-  root.append(Object.assign(document.createElement('p'), { className: 'status-line', textContent: error.message }));
-});
+page.start().catch((error) => page.fail(error.message));

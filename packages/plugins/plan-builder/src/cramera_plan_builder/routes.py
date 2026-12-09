@@ -11,12 +11,15 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from typing_extensions import Any, List, Optional
 
 from cramera.http.messages import HttpMethod, Request, Response
 from cramera.plugins import PluginPrefixRoute, PluginRoute, RouteDeclaration
+from cramera.live_relay import LiveRelay
 from cramera.scenes import SceneCatalog
+from cramera.updates import Topic, UpdateSignal
 from cramera_plan_builder.constraints import ConstraintCompiler
 from cramera_plan_builder.demos import DemoDirectory, DemoTemplate
 from cramera_plan_builder.environments import (
@@ -43,6 +46,7 @@ from cramera_plan_builder.profiles import ConfiguredProfile
 from cramera_plan_builder.reaches import RobotReaches
 from cramera_plan_builder.runs import DemoRunner
 from cramera_plan_builder.scans import SceneScans
+from cramera_plan_builder.shared_plans import SharedPlans
 from cramera_plan_builder.thumbnails import ObjectThumbnails
 from cramera_plan_builder.urdf_folders import URDF_SOURCE_SUFFIXES, UrdfFolders
 from cramera_plan_builder.validations import PlanValidations, ValidationGate
@@ -69,6 +73,7 @@ from cramera_protocol.plan_builder import (
     PlanBuilderCatalog,
     PlanBuilderLimits,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanDocument,
     PlanList,
     PlanRecord,
@@ -86,12 +91,12 @@ from cramera_protocol.live import LiveRoute
 from cramera_protocol.reach import ReachRequest, ReachRequestKey
 from cramera_protocol.robot_profile import (
     ExecutorKind,
-    GraspClosingAxis,
-    PerceptionSettings,
     RobotConnection,
     RobotProfileVariable,
 )
 from cramera_protocol.validation import (
+    SharedPlan,
+    SharedValidation,
     StepFailureReason,
     StepValidation,
     StepVerdict,
@@ -102,10 +107,48 @@ from cramera_protocol.validation import (
 
 logger = logging.getLogger(__name__)
 
+RUN_TOPIC_INTERVALS = (0.2, 0.5)
+"""
+Seconds between two reads of the run's state for the pages that follow it, while it
+changes and once it rests: a step the run reports reaches the page within a fifth of a
+second, and a page left open costs two reads a second of this process's own state.
+"""
+
+POSTURE_TOPIC_INTERVALS = (0.1, 1.0)
+"""
+Seconds between two reads of the real robot's posture, while it moves and once it rests.
+"""
+
+VALIDATION_PREVIEW_TOPIC_INTERVALS = (0.1, 0.5)
+"""
+Seconds between two reads of the validation's motion while steps come and once none
+came for a while: a grounded step reaches the page within a tenth of a second, and a
+page left open costs two reads a second of a value kept in memory.
+"""
+
+LAYOUTS_TOPIC_INTERVAL = 5.0
+"""
+Seconds between two reads of the kept layouts; a layout kept or reset by a route is
+read at once.
+"""
+
+SHARED_PLAN_TOPIC_INTERVAL = 5.0
+"""
+Seconds between two reads of the shared plan; a plan shared or a validation of it
+noted is read at once.
+"""
+
 TWIN_PROBE_TIMEOUT = 1.0
 """
 How long, in seconds, the plan builder waits for the staged twin's publisher to answer
 whether it is up.
+"""
+
+LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+"""
+Opens addresses on this computer, such as the live publisher's, directly: a web proxy
+the environment names, as WSL names the Windows proxy to its distributions, cannot
+reach this computer's loopback and would answer each probe with an error.
 """
 
 # %% request bodies
@@ -173,7 +216,7 @@ class PublisherProbe:
         # A publisher that does not answer yet is still building its world; its
         # pages wait, and the warm-ups say on the console when and why they start.
         try:
-            with urllib.request.urlopen(
+            with LOCAL_OPENER.open(
                 f"{live_url}{LiveRoute.INFO}", timeout=TWIN_PROBE_TIMEOUT
             ):
                 pass
@@ -318,6 +361,22 @@ class PlanBuilderRoutes:
     Whether the running demo's live publisher answers yet.
     """
 
+    run_changes: UpdateSignal = field(default_factory=UpdateSignal)
+    """
+    Has the run's topic read at once after a route started, stopped or acknowledged a
+    run.
+    """
+
+    layout_changes: UpdateSignal = field(default_factory=UpdateSignal)
+    """
+    Has the layouts' topic read at once after a route kept or reset a layout.
+    """
+
+    shared_plans: SharedPlans = field(default_factory=SharedPlans)
+    """
+    The plan an agent works on, shown by the open pages.
+    """
+
     @property
     def profile(self) -> ConfiguredProfile:
         """
@@ -376,7 +435,18 @@ class PlanBuilderRoutes:
                 PlanBuilderRoute.VALIDATE_CANCEL,
                 self.answer_cancel_validation,
             ),
+            PluginRoute(
+                HttpMethod.GET,
+                PlanBuilderRoute.VALIDATE_PREVIEW,
+                self.answer_validation_preview,
+            ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.CHECK, self.answer_check),
+            PluginRoute(
+                HttpMethod.GET, PlanBuilderRoute.SHARED_PLAN, self.answer_shared_plan
+            ),
+            PluginRoute(
+                HttpMethod.POST, PlanBuilderRoute.SHARED_PLAN, self.answer_share_plan
+            ),
             PluginRoute(HttpMethod.POST, PlanBuilderRoute.REACH, self.answer_reach),
             PluginRoute(
                 HttpMethod.POST, PlanBuilderRoute.LAYOUT_SAVE, self.answer_layout_save
@@ -403,6 +473,60 @@ class PlanBuilderRoutes:
                 local_only=True,
             ),
         ]
+
+    def topics(self) -> List[Topic]:
+        """
+        :return: What the plan builder's pages follow in the viewer's update stream:
+            the reads of the live publisher its runs publish on, named
+            ``live/<route>`` below the plugin as the viewer names the default
+            publisher's, the run's state, the real robot's posture, the motion of the
+            validation started last, the kept layouts and the plan an agent shares.
+        """
+        publisher = urlsplit(self.live_url)
+        live = LiveRelay(host=publisher.hostname, port=publisher.port).topics()
+        return [
+            *live,
+            Topic(
+                name=PlanBuilderTopic.RUN,
+                read=lambda: self.with_validation_held(self.runner.status()),
+                interval=RUN_TOPIC_INTERVALS[0],
+                resting_interval=RUN_TOPIC_INTERVALS[1],
+                signal=self.run_changes,
+            ),
+            Topic(
+                name=PlanBuilderTopic.POSTURE,
+                read=self.mirror.shown_posture,
+                interval=POSTURE_TOPIC_INTERVALS[0],
+                resting_interval=POSTURE_TOPIC_INTERVALS[1],
+            ),
+            Topic(
+                name=PlanBuilderTopic.VALIDATION_PREVIEW,
+                read=self.validations.previews.topic_value,
+                interval=VALIDATION_PREVIEW_TOPIC_INTERVALS[0],
+                resting_interval=VALIDATION_PREVIEW_TOPIC_INTERVALS[1],
+                signal=self.validations.previews.signal,
+            ),
+            Topic(
+                name=PlanBuilderTopic.LAYOUTS,
+                read=self.layouts_json,
+                interval=LAYOUTS_TOPIC_INTERVAL,
+                signal=self.layout_changes,
+            ),
+            Topic(
+                name=PlanBuilderTopic.SHARED_PLAN,
+                read=self.shared_plans.current,
+                interval=SHARED_PLAN_TOPIC_INTERVAL,
+                signal=self.shared_plans.signal,
+            ),
+        ]
+
+    def layouts_json(self) -> List[Any]:
+        """
+        :return: The kept layouts as JSON, as the catalog lists them.
+        """
+        if self.layout_store is None:
+            return []
+        return [layout.to_json() for layout in self.layout_store.layouts()]
 
     # %% catalog
 
@@ -505,9 +629,11 @@ class PlanBuilderRoutes:
         """
         :param request: A request for an object model's file.
         :param path: The file, relative to the workspace's object directory.
-        :return: The file.
+        :return: The file, revalidated.
         """
-        return Response.of_file(self.workspace.workspace().object_file(path))
+        return Response.of_revalidated_file(
+            self.workspace.workspace().object_file(path), request
+        )
 
     def answer_object_thumbnail(self, request: Request, model: str) -> Response:
         """
@@ -536,9 +662,9 @@ class PlanBuilderRoutes:
         """
         :param request: A request for a robot model's file.
         :param path: The file: ``<robot>/<path>``.
-        :return: The file.
+        :return: The file, revalidated.
         """
-        return Response.of_file(self.robot_files.file(path))
+        return Response.of_revalidated_file(self.robot_files.file(path), request)
 
     # %% plans
 
@@ -642,23 +768,24 @@ class PlanBuilderRoutes:
             environment_directory = str((directory / plan.environment).resolve())
             if layout is None and self.layout_store is not None:
                 layout = self.layout_store.layout(plan.environment)
-        return DemoDocument(
+        demo = DemoDocument(
             plan=plan,
             environment_directory=environment_directory,
-            zones=[] if profile is None else list(profile.zones),
-            safety=None if profile is None else profile.safety,
-            perception=PerceptionSettings() if profile is None else profile.perception,
-            grasp_closing_axis=(
-                GraspClosingAxis.X if profile is None else profile.grasp_closing_axis
-            ),
-            camera_mount=None if profile is None else profile.camera_mount,
-            base_in_physics=None if profile is None else profile.base_in_physics,
-            required_topics=(
-                []
-                if profile is None
-                else plan.topics_required_on_the_real_robot(skills=profile.skills)
-            ),
             environment_layout=layout if layout is not None and layout.bodies else None,
+        )
+        if profile is None:
+            return demo
+        return replace(
+            demo,
+            zones=list(profile.zones),
+            safety=profile.safety,
+            perception=profile.perception,
+            grasp_closing_axis=profile.grasp_closing_axis,
+            camera_mount=profile.camera_mount,
+            base_in_physics=profile.base_in_physics,
+            required_topics=plan.topics_required_on_the_real_robot(
+                skills=profile.skills
+            ),
         )
 
     def answer_demo(self, request: Request) -> Response:
@@ -713,6 +840,7 @@ class PlanBuilderRoutes:
         )
         if executor is ExecutorKind.REAL:
             self.gate.close(kept_if=self.runner.current.refused_before_motion)
+        self.run_changes.notify()
         return Response.of_json(self.with_validation_held(status))
 
     def answer_run_status(self, request: Request) -> Response:
@@ -731,11 +859,8 @@ class PlanBuilderRoutes:
             an application around the plan builder may let end with leaving the site,
             and, while it runs, whether its live world is published yet.
         """
-        current = self.runner.current
         running = (
-            status.state is RunState.RUNNING
-            and current is not None
-            and current.process.poll() is None
+            status.state is RunState.RUNNING and self.runner.running_mode() is not None
         )
         return replace(
             status,
@@ -743,7 +868,9 @@ class PlanBuilderRoutes:
             simulated_twin=status.mode is RunMode.STAGE
             and self.profile.connection is not RobotConnection.REAL,
             published=(
-                self.publisher.answers(self.live_url, current) if running else None
+                self.publisher.answers(self.live_url, self.runner.current)
+                if running
+                else None
             ),
         )
 
@@ -760,14 +887,18 @@ class PlanBuilderRoutes:
         :param request: A request to stop the demo.
         :return: The state of the stopped demo.
         """
-        return Response.of_json(self.with_validation_held(self.runner.stop()))
+        status = self.runner.stop()
+        self.run_changes.notify()
+        return Response.of_json(self.with_validation_held(status))
 
     def answer_acknowledge(self, request: Request) -> Response:
         """
         :param request: A request acknowledging the safety stop of the demo.
         :return: The state of the demo started last, its stop acknowledged.
         """
-        return Response.of_json(self.with_validation_held(self.runner.acknowledge()))
+        status = self.runner.acknowledge()
+        self.run_changes.notify()
+        return Response.of_json(self.with_validation_held(status))
 
     # %% the scene page
 
@@ -788,6 +919,7 @@ class PlanBuilderRoutes:
         if twin is None:
             raise NoTwin()
         status = self.runner.stage_unless_running(self.runnable(twin))
+        self.run_changes.notify()
         return Response.of_json(
             SceneStaging(live_url=self.live_url, run=self.with_validation_held(status))
         )
@@ -797,14 +929,9 @@ class PlanBuilderRoutes:
         :return: Whether a staged world runs and its live publisher answers, as it does
             once the world is built and shown.
         """
-        current = self.runner.current
-        if (
-            current is None
-            or current.mode is not RunMode.STAGE
-            or current.process.poll() is not None
-        ):
+        if self.runner.running_mode() is not RunMode.STAGE:
             return False
-        return self.publisher.answers(self.live_url, current)
+        return self.publisher.answers(self.live_url, self.runner.current)
 
     # %% scans
 
@@ -840,7 +967,9 @@ class PlanBuilderRoutes:
         """
         Validate a plan the plan builder checked: a step naming a skill the robot
         profile does not offer fails it, else every step is tried in a copy of the twin.
-        The plan may run where a run needs a validated plan once it passed.
+        The plan may run where a run needs a validated plan once it passed. A
+        validation the request shares, as an agent's, is noted on the shared plan for
+        the pages following it.
 
         :param request: A request whose body is a :class:`ValidationRequest`.
         :return: The :class:`ValidationReport`, without the grounding it passes on,
@@ -854,14 +983,49 @@ class PlanBuilderRoutes:
             the gate stays as it was.
         """
         self.warm_ups.release()
-        before = self.runner.refuse_to_validate()
-        demo = self.runnable(ValidationRequest.from_json(self.body(request)).plan)
-        report = self.report_unoffered_skills(demo.plan) or self.validations.validate(
-            self.profile.validation_order(demo)
-        )
-        self.runner.refuse_validated(before)
-        self.gate.record(demo.plan, report)
-        return Response.of_json(replace(report, grounding=None))
+        asked = ValidationRequest.from_json(self.body(request))
+        plan = asked.plan
+        since = self.validations.previews.validation
+        if asked.shared:
+            self.shared_plans.validation_started(plan, since)
+        ended = SharedValidation(since=since, refusal="The validation stopped.")
+        # User-facing (approved exception): the pages following a validation of the
+        # shared plan say why it ended without a report; the refusal is raised on.
+        try:
+            before = self.runner.refuse_to_validate()
+            demo = self.runnable(plan)
+            report = self.report_unoffered_skills(
+                demo.plan
+            ) or self.validations.validate(self.profile.validation_order(demo))
+            self.runner.refuse_validated(before)
+            self.gate.record(demo.plan, report)
+            shown = replace(report, grounding=None)
+            ended = SharedValidation(since=since, report=shown)
+        except PlanBuilderError as refusal:
+            ended = SharedValidation(since=since, refusal=refusal.message())
+            raise
+        finally:
+            self.shared_plans.validation_ended(plan, ended)
+        return Response.of_json(shown)
+
+    def answer_shared_plan(self, request: Request) -> Response:
+        """
+        :param request: A request for the shared plan.
+        :return: The plan an agent shared last, or a person's edits of it, with its
+            latest validation.
+        """
+        return Response.of_json(self.shared_plans.current())
+
+    def answer_share_plan(self, request: Request) -> Response:
+        """
+        Share a plan with every open page. It only shows the plan: nothing is
+        validated, staged or run, on the real robot neither.
+
+        :param request: A request whose body is a :class:`SharedPlan`.
+        :return: The shared plan under its new version.
+        """
+        posted = SharedPlan.from_json(self.body(request))
+        return Response.of_json(self.shared_plans.share(posted))
 
     def answer_check(self, request: Request) -> Response:
         """
@@ -904,6 +1068,13 @@ class PlanBuilderRoutes:
         return Response.of_json(
             ValidationCancellation(cancelled=self.validations.cancel())
         )
+
+    def answer_validation_preview(self, request: Request) -> Response:
+        """
+        :param request: A request for the motion of the validation started last.
+        :return: The :class:`ValidationPreview`, as far as the validation is grounded.
+        """
+        return Response.of_json(self.validations.previews.read())
 
     def report_unoffered_skills(self, plan: PlanDocument) -> Optional[ValidationReport]:
         """
@@ -1013,6 +1184,7 @@ class PlanBuilderRoutes:
                 ]
             store.keep(saved)
         self.gate.close()
+        self.layout_changes.notify()
         self.restage_twin()
         return Response.of_json(LayoutSaving(layout=saved))
 
@@ -1033,6 +1205,7 @@ class PlanBuilderRoutes:
         with self.layout_store.lock:
             self.layout_store.keep(emptied)
         self.gate.close()
+        self.layout_changes.notify()
         self.restage_twin()
         return Response.of_json(emptied)
 
@@ -1046,17 +1219,13 @@ class PlanBuilderRoutes:
         twin = self.profile.twin()
         if twin is not None:
             self.runner.restage_if_staged(self.runnable(twin))
+            self.run_changes.notify()
 
     def refuse_layout_change_while_running(self) -> None:
         """
         :raises LayoutChangeWhileRunning: While a demo other than a staged world runs.
         """
-        current = self.runner.current
-        if (
-            current is not None
-            and current.mode is not RunMode.STAGE
-            and current.process.poll() is None
-        ):
+        if self.runner.running_mode() not in (None, RunMode.STAGE):
             raise LayoutChangeWhileRunning()
 
     @staticmethod

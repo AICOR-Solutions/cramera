@@ -16,6 +16,7 @@ from cramera_plan_builder.workspace import CramModules
 from cramera_protocol.detection import DetectionGrounding, SceneScan, SceneScanOrder
 from cramera_protocol.plan_builder import DemoDocument
 
+from .conftest import installed
 from .dataset.given_workspace import DATASET
 
 INTERPRETER = DATASET / "scanning_interpreter.py"
@@ -32,15 +33,6 @@ def order(plan) -> SceneScanOrder:
     :return: A scan of the test plan's world whose camera sees the plan's objects.
     """
     return SceneScanOrder(demo=DemoDocument(plan=plan), simulated_objects=plan.objects)
-
-
-def installed() -> CramModules:
-    """
-    :return: Modules of which every one is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 # %% scanning

@@ -209,6 +209,13 @@ class SteppedBackend(QueryBackend):
     Whether it answers the parts a plan leaves open, each a query of the task's own.
     """
 
+    @property
+    def reads_state(self) -> bool:
+        """
+        Whether the backend it answers with reads a given state.
+        """
+        return self.inner.reads_state
+
     def evaluate(self, *, expression: Evaluable) -> Iterable[Any]:
         if threading.current_thread() is not self.stepper.thread:
             return self.inner.evaluate(expression=expression)
@@ -566,7 +573,7 @@ class ActionProgress(TickingExecutorExtension):
     The newest state of the statechart whose changes were followed.
     """
 
-    def after_compile(self, executor: Executor) -> None:
+    def after_compile(self, *, executor: Executor) -> None:
         """
         Follow the plan the executor compiled, from the nodes its first tick started.
         """
@@ -574,12 +581,12 @@ class ActionProgress(TickingExecutorExtension):
             self.stepper.statecharts.append(executor.statechart)
         self.follow(executor)
 
-    def after_recompile(self, executor: StatechartExecutor) -> None:
+    def after_recompile(self, *, executor: StatechartExecutor) -> None:
         """
         Follows nothing new: the statechart keeps the nodes it held.
         """
 
-    def after_tick(self, executor: StatechartExecutor) -> None:
+    def after_tick(self, *, executor: StatechartExecutor) -> None:
         self.follow(executor)
 
     def follow(self, executor: Executor) -> None:

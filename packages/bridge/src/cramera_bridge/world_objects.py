@@ -126,7 +126,9 @@ class WorldObjects:
         present = [body for body in self.world.bodies if body.id in roots]
         published = {body.id for body in present}
         for root in present:
-            for entity in self.world.get_kinematic_structure_entities_of_branch(root):
+            for entity in self.world.get_kinematic_structure_entities_of_branch(
+                root=root
+            ):
                 if (
                     isinstance(entity, Body)
                     and entity.id not in robot_bodies

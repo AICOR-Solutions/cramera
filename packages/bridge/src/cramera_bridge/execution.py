@@ -24,7 +24,7 @@ from types import FrameType, MappingProxyType
 import mujoco
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from typing_extensions import Iterator, Optional, Sequence, Type
+from typing_extensions import FrozenSet, Iterator, Optional, Sequence, Type
 
 from coraplex.plans.executors import (
     KinematicallySimulatedPlanExecutor,
@@ -43,18 +43,24 @@ from cramera_bridge.exceptions import (
     RealRobotNotReady,
     RealRunTerminated,
 )
+from cramera_bridge.plans.object_bodies import ObjectBodies
+from cramera_bridge.holding import (
+    AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction,
+    HeldObjects,
+)
+from cramera_bridge.plans.containers import ContainerContents
 from cramera_bridge.real_robot import (
-    ArmHalt,
     ArmStandstill,
+    GiskardChoice,
     GiskardProcess,
-    GiskardScript,
     RealRobotPreflight,
     RunningGiskard,
     STOP_SIGNALS,
 )
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.plans.robokudo_answers import RoboKudoAnswers
 from cramera_bridge.ros_node import SpinningNode
-from cramera_protocol.plan_builder import DemoDocument, RequiredTopic
+from cramera_protocol.plan_builder import DemoDocument, PlanDocument, RequiredTopic
 from cramera_protocol.robot_profile import BaseInPhysics, ExecutorKind
 from cramph.context import StatechartContext
 from cramph.executor import ExecutorExtension
@@ -92,7 +98,8 @@ class StartingPosture:
     """
     The posture the arms and the torso of every robot of a world start a run in, where
     they declare one; necks keep their default pose, so a head turns only when the plan
-    turns it.
+    turns it. A robot its plan gives a posture of its own, as a plan continued from
+    where a run left the robot does, keeps it.
     """
 
     posture: StaticJointState = StaticJointState.PARK
@@ -100,16 +107,42 @@ class StartingPosture:
     The posture, applied to every arm and torso that has one.
     """
 
+    posed_namespaces: FrozenSet[str] = frozenset()
+    """
+    The namespaces of the robots that keep the posture their plan gives them.
+    """
+
+    @classmethod
+    def of_plan(cls, plan: PlanDocument) -> StartingPosture:
+        """
+        :param plan: A plan.
+        :return: The parked posture for every robot of the plan but those it gives a
+            posture of their own.
+        """
+        return cls(
+            posed_namespaces=frozenset(
+                robot.identifier for robot in plan.robots if robot.joint_positions
+            )
+        )
+
     def apply(self, world: World) -> None:
         """
-        :param world: The world before the run starts, its arms and torsos put in
-            :attr:`posture`.
+        :param world: The world before the run starts, the arms and torsos of every
+            robot but those of :attr:`posed_namespaces` put in :attr:`posture`.
         """
-        for robot in world.get_semantic_annotations_by_type(AbstractRobot):
+        for robot in world.get_semantic_annotations_by_type(
+            semantic_annotation_type=AbstractRobot
+        ):
+            if robot.root.name.prefix in self.posed_namespaces:
+                continue
             parts = [*robot.all_arms, robot.get_torso_if_specified()]
             for part in parts:
-                if part is not None and part.has_joint_state_of_type(self.posture):
-                    part.get_joint_state_by_type(self.posture).apply_to(world)
+                if part is not None and part.has_joint_state_of_type(
+                    state_type=self.posture
+                ):
+                    part.get_joint_state_by_type(state_type=self.posture).apply_to(
+                        world=world
+                    )
         world.notify_state_change()
 
 
@@ -185,6 +218,14 @@ class PlanExecution(ABC):
         :return: Whether a run may perform the grounding a passed validation made of
             the same plan in the same twin, rather than grounding the plan again; only
             a simulation may, whose world is the twin the validation grounded in.
+        """
+        return False
+
+    def contact_carries_objects(self) -> bool:
+        """
+        :return: Whether a running physics carries the objects the plans move, so an
+            object let go above a container falls into it and moves with it by
+            contact, rather than the world model hanging it from the container.
         """
         return False
 
@@ -303,6 +344,12 @@ class PhysicalExecution(PlanExecution):
     How the physics moves the base of a robot that walks on legs.
     """
 
+    posed_namespaces: FrozenSet[str] = frozenset()
+    """
+    The namespaces of the robots that start in the posture their plan gives them rather
+    than in :attr:`starting_posture`.
+    """
+
     simulation: Optional[MujocoSim] = field(default=None, init=False)
     """
     The running physics while plans are performed, else None.
@@ -312,13 +359,18 @@ class PhysicalExecution(PlanExecution):
     def from_document(cls, document: DemoDocument) -> PhysicalExecution:
         """
         Differs from :meth:`PlanExecution.from_document` in moving a walking robot's
-        base as the robot profile chooses.
+        base as the robot profile chooses, and in starting each robot the plan gives a
+        posture in it.
         """
+        posed = StartingPosture.of_plan(document.plan).posed_namespaces
         if document.base_in_physics is None:
-            return cls()
-        return cls(base_in_physics=document.base_in_physics)
+            return cls(posed_namespaces=posed)
+        return cls(base_in_physics=document.base_in_physics, posed_namespaces=posed)
 
     def performs_validated_grounding(self) -> bool:
+        return True
+
+    def contact_carries_objects(self) -> bool:
         return True
 
     def held_base_note(self) -> Optional[str]:
@@ -344,8 +396,8 @@ class PhysicalExecution(PlanExecution):
     def running(self, world: World) -> Iterator[None]:
         """
         Put the arms in their starting posture, let the free objects be held by
-        friction, start the physics and let the objects settle; stop it when the block
-        ends.
+        friction, start the physics with every gripper holding an object commanded
+        closed on it and let the objects settle; stop it when the block ends.
 
         :param world: The world the plans are performed in.
         """
@@ -360,13 +412,15 @@ class PhysicalExecution(PlanExecution):
             draws_scenery_meshes=self.draws_scenery_meshes,
             walking_mode=PhysicalBaseMode(self.base_in_physics),
         )
-        simulation.start_stepped_simulation()
+        simulation.start_stepped_simulation(
+            commanded_joint_states=HeldObjects(world).gripping_joint_states()
+        )
         note = self.held_base_note()
         if simulation.walking and note is not None:
             print(note, flush=True)
         self.simulation = simulation
         try:
-            simulation.step_simulation(self.settling_duration)
+            simulation.step_simulation(duration=self.settling_duration)
             yield
         finally:
             self.simulation = None
@@ -374,17 +428,26 @@ class PhysicalExecution(PlanExecution):
 
     def prepare(self, world: World) -> None:
         """
-        Put every arm of every robot in :attr:`starting_posture`, where it has one, and
-        give every free graspable object the contact a gripper holds by friction, unless
-        its geometry declares its own.
+        Park the arms (see :class:`StartingPosture`), let friction hold what grippers
+        hold and contact carry what containers hold, and give every body of every free
+        graspable object the contact a gripper holds by friction, unless its geometry
+        declares its own.
 
         :param world: The world before the physics starts.
         """
-        StartingPosture(self.starting_posture).apply(world)
+        StartingPosture(self.starting_posture, self.posed_namespaces).apply(world)
+        HeldObjects(world).let_friction_hold()
+        AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(world)
+        ContainerContents(world).let_contact_carry()
         ContactParameters.create_for_grasped_object().apply_to(
-            graspable.root
-            for graspable in world.get_semantic_annotations_by_type(IsGraspable)
-            if isinstance(graspable.root.parent_connection, Connection6DoF)
+            bodies=(
+                body
+                for graspable in world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=IsGraspable
+                )
+                if isinstance(graspable.root.parent_connection, Connection6DoF)
+                for body in ObjectBodies(graspable.root).with_collision()
+            )
         )
 
     def executor(
@@ -509,11 +572,11 @@ class RealExecution(PlanExecution):
     The robot starts where it stands; nothing parks it before the first plan.
     """
 
-    giskard_script: GiskardScript = field(
-        default_factory=lambda: GiskardScript.from_environment(os.environ)
+    giskard_choice: GiskardChoice = field(
+        default_factory=lambda: GiskardChoice.from_environment(os.environ)
     )
     """
-    The script Giskard is started with.
+    Which of the robot's Giskards the run starts.
     """
 
     world_fetch_timeout: float = 60.0
@@ -583,28 +646,35 @@ class RealExecution(PlanExecution):
         ended; then every arm is commanded zero velocities once more, in case Giskard had
         to be killed.
 
-        A preflight that misses a driver the run needs refuses the run before Giskard
-        starts and before anything commands the arms, zero velocities included.
+        What reaches the robot is read from the robot profile and the robot's
+        description (:class:`RealRobotInterface`) before anything else. A preflight
+        that misses a driver the run needs refuses the run before Giskard starts and
+        before anything commands the arms, zero velocities included.
 
         :return: None while the robot is reached; the preflight's refusal otherwise.
+        :raises RealRobotNotDescribed: When the deployment does not say how the robot
+            is reached; nothing was started then.
         :raises RealRunTerminated: When SIGTERM ended the block.
         """
+        interface = RealRobotInterface.configured(os.environ)
         with ExitStack() as attached:
             for pid in RunningGiskard.end_left_behind():
                 print(f"Ended a Giskard an earlier run left behind (pid {pid}).")
             node = attached.enter_context(
                 SpinningNode(self.node_name, MultiThreadedExecutor).running()
             )
-            report = self.preflight().check(node)
+            report = self.preflight(interface).check(node)
             if not report.ready:
                 print(report.to_text(), flush=True)
-                yield report.refusal()
+                yield report.refusal(interface.guide)
                 return
             attached.enter_context(self.ended_by_termination())
-            halt = attached.enter_context(ArmHalt().ready(node))
+            halt = attached.enter_context(interface.halt().ready(node))
             attached.callback(halt.command)
             standstill = attached.enter_context(ArmStandstill(halt).holding())
-            attached.enter_context(GiskardProcess(self.giskard_script).running())
+            attached.enter_context(
+                GiskardProcess(interface.giskard(self.giskard_choice)).running()
+            )
             world = fetch_world_from_service(
                 node=node, timeout_seconds=self.world_fetch_timeout
             )
@@ -625,14 +695,15 @@ class RealExecution(PlanExecution):
         """
         return cls(required_topics=list(document.required_topics))
 
-    def preflight(self) -> RealRobotPreflight:
+    def preflight(self, interface: RealRobotInterface) -> RealRobotPreflight:
         """
+        :param interface: How the robot is reached.
         :return: The check of the drivers before the run reaches the robot: those
             every run moving the real arms needs, the arm watchdog among them, and the
             topics of :attr:`required_topics`.
         """
-        return RealRobotPreflight(
-            self.giskard_script,
+        return interface.preflight(
+            self.giskard_choice,
             requires_arm_watchdog=True,
             required_topics=self.required_topics,
         )
@@ -680,13 +751,6 @@ class RealExecution(PlanExecution):
 
     def perception_answers(self) -> Optional[RoboKudoAnswers]:
         return self.answers
-
-    def performs_validated_grounding(self) -> bool:
-        """
-        Never: the real world may have moved since the validation, so a run on the real
-        robot always grounds its plan afresh, where the robot and its objects stand.
-        """
-        return False
 
     def executor(
         self,

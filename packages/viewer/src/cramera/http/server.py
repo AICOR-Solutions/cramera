@@ -5,6 +5,7 @@ The HTTP server: one socket and one serving thread, owned by a context.
 from __future__ import annotations
 
 import logging
+import select
 import socket
 import sys
 import threading
@@ -13,7 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
-from typing_extensions import Callable, List, Optional, Self, Tuple, Type
+from typing_extensions import BinaryIO, Callable, List, Optional, Self, Tuple, Type
 
 from cramera.exceptions import ViewerError
 from cramera.http.addresses import (
@@ -27,6 +28,7 @@ from cramera.http.addresses import (
 from cramera.http.messages import (
     BodyStream,
     CacheDirective,
+    EventChannel,
     Header,
     HttpMethod,
     Request,
@@ -41,14 +43,56 @@ logger = logging.getLogger(__name__)
 The logger of the HTTP server.
 """
 
+SEND_TIMEOUT = 30.0
+"""
+Seconds a write of a streamed body may wait for a client that reads nothing, before the
+connection counts as closed.
+"""
+
+
+@dataclass(frozen=True)
+class SocketChannel(EventChannel):
+    """
+    The client connection of a request whose body is streamed.
+    """
+
+    output: BinaryIO
+    """
+    The unbuffered writer of the connection.
+    """
+
+    connection: socket.socket
+    """
+    The connection's socket.
+    """
+
+    def send(self, data: bytes) -> None:
+        self.output.write(data)
+        self.output.flush()
+
+    def closed(self) -> bool:
+        """
+        A client sends nothing after its request for a stream, so a socket that turns
+        readable has seen the client close it. Where the system offers ``poll``, it is
+        asked, which takes connections of any number; ``select`` takes them only below
+        1024.
+        """
+        if hasattr(select, "poll"):
+            poller = select.poll()
+            poller.register(self.connection, select.POLLIN)
+            readable = bool(poller.poll(0))
+        else:
+            readable = bool(select.select([self.connection], [], [], 0)[0])
+        return readable and self.connection.recv(1, socket.MSG_PEEK) == b""
+
 # %% answering
 
 
 @dataclass(frozen=True)
 class RequestAnswerer:
     """
-    Answers a request through the origin policy and the router, and turns protocol and
-    viewer errors into error responses.
+    Answers a request through the origin policy and the router, and turns protocol,
+    viewer and unexpected errors into error responses.
     """
 
     router: Router
@@ -86,9 +130,10 @@ class RequestAnswerer:
     def routed(self, request: Request) -> Response:
         """
         The HTTP boundary is where a refused request becomes an answer, so this is where
-        viewer and protocol errors are caught. Any other error of a route is answered
-        here as well, with its type and message, and its traceback is logged: otherwise
-        the connection drops and the page cannot say what went wrong.
+        viewer and protocol errors are caught. An error a route does not expect, such as
+        a fault in a plugin, is answered as a server error and logged with its
+        traceback; left to the socket server, it would close the connection without an
+        answer and the page could only report a network error.
 
         :param request: A request the policy allows.
         :return: The router's response, the error response of a refused request, or a
@@ -159,18 +204,51 @@ class RequestHandler(BaseHTTPRequestHandler):
             client_address=own_address(self.client_address[0]),
         )
         response = self.answerer.answer(request)
+        if response.streamed is not None:
+            self.stream(response, method)
+            return
         if stream is not None and stream.remaining() > 0:
             # the unread rest of the body would be taken for the next request
             self.close_connection = True
         self.send_response(response.status)
-        self.send_header(Header.CONTENT_TYPE, response.media_type)
-        self.send_header(Header.CONTENT_LENGTH, str(len(response.body)))
-        self.send_header(Header.CACHE_CONTROL, CacheDirective.NO_STORE)
+        if response.status is not HTTPStatus.NOT_MODIFIED:
+            # a 304 has no content; its type and length would replace the kept file's
+            self.send_header(Header.CONTENT_TYPE, response.media_type)
+            self.send_header(Header.CONTENT_LENGTH, str(len(response.body)))
+        self.send_header(Header.CACHE_CONTROL, response.cache)
         for name, value in response.headers.items():
             self.send_header(name, value)
         self.end_headers()
         if method is not HttpMethod.HEAD:
             self.wfile.write(response.body)
+
+    def stream(self, response: Response, method: HttpMethod) -> None:
+        """
+        Write a response whose body is streamed, until the body ends or the client
+        leaves; the connection closes after it.
+
+        :param response: The response.
+        :param method: The request's method; a ``HEAD`` request gets the headers only.
+        """
+        with response.streamed as body:
+            self.close_connection = True
+            self.connection.settimeout(SEND_TIMEOUT)
+            # a client that vanished without closing, as with its network, is given up
+            # once a heartbeat stays unacknowledged that long, where the system allows it
+            user_timeout = getattr(socket, "TCP_USER_TIMEOUT", None)
+            if user_timeout is not None and self.connection.family != socket.AF_UNIX:
+                self.connection.setsockopt(
+                    socket.IPPROTO_TCP, user_timeout, int(SEND_TIMEOUT * 1000)
+                )
+            self.send_response(response.status)
+            self.send_header(Header.CONTENT_TYPE, response.media_type)
+            self.send_header(Header.CACHE_CONTROL, CacheDirective.NO_STORE)
+            self.send_header(Header.CONNECTION, "close")
+            for name, value in response.headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            if method is not HttpMethod.HEAD:
+                body.serve(SocketChannel(output=self.wfile, connection=self.connection))
 
     def log_message(self, format: str, *arguments: object) -> None:
         logger.debug(format, *arguments)
@@ -182,7 +260,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 class ViewerHttpServer(ThreadingHTTPServer):
     """
     A threading HTTP server whose socket family follows its host, and for which a client
-    that closes its connection before the answer is written is no error.
+    that closes its connection before the answer is written, or stops reading a stream,
+    is no error.
     """
 
     daemon_threads = True
@@ -198,9 +277,10 @@ class ViewerHttpServer(ThreadingHTTPServer):
     def handle_error(self, request: object, client_address: Tuple[str, int]) -> None:
         """
         A browser closing a connection, for example when a page is left or a newer
-        request replaces an older one, is logged; other errors are reported as usual.
+        request replaces an older one, or no longer reading a stream, is logged; other
+        errors are reported as usual.
         """
-        if isinstance(sys.exc_info()[1], ConnectionError):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
             logger.debug("%s closed the connection before the answer", client_address)
             return
         super().handle_error(request, client_address)

@@ -31,6 +31,7 @@ from cramera_plan_builder.exceptions import (
 from cramera_plan_builder.workspace import CramModules
 from cramera_protocol.document import JsonDocument, document_field
 
+from .conftest import installed
 from .dataset.given_workspace import DATASET
 
 INTERPRETER = DATASET / "ordered_interpreter.py"
@@ -102,15 +103,6 @@ class ExpectingProcess(OrderedProcess):
 
     def expected_order(self, answered: JsonDocument) -> Optional[JsonDocument]:
         return answered
-
-
-def installed() -> CramModules:
-    """
-    :return: Modules of which every one is installed.
-    """
-    return CramModules(
-        finder=lambda name: ModuleSpec(name, loader=None, origin=f"{name}.py")
-    )
 
 
 def ordered_process(timeout: float = 30.0) -> OrderedProcess:
@@ -261,9 +253,7 @@ def test_a_failed_process_is_reported_by_its_final_error_apart_from_its_output()
     with pytest.raises(ScanFailed) as failure:
         answer(process, Behaviour.RAISE)
 
-    assert failure.value.reason == (
-        "RoboKudo did not answer within 30 s"
-    )
+    assert failure.value.reason == "RoboKudo did not answer within 30 s"
     assert "a warning before the failure" in failure.value.output
     assert "Traceback (most recent call last):" in failure.value.output
     assert failure.value.diagnostic_output() == failure.value.output
@@ -342,9 +332,7 @@ def test_the_reason_of_a_failure_is_the_message_of_the_final_exception():
         "Suggestion: read its log.\n"
     )
 
-    assert output.final_error(length_limit=300) == (
-        "RoboKudo did not answer"
-    )
+    assert output.final_error(length_limit=300) == "RoboKudo did not answer"
 
 
 def test_the_reason_of_a_failure_without_a_traceback_is_its_last_line():

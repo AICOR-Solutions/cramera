@@ -115,11 +115,11 @@ test('a safety stop comes before everything else, then its acknowledgement says 
   assert.equal(flowStatus(facts({ safety: SafetyBannerState.ACKNOWLEDGED })).text, 'Safety stop acknowledged: restart or abort.');
 });
 
-test('a plan builder silent for ten seconds says the platform may have stopped and how to start it', () => {
+test('a plan builder silent for ten seconds says the viewer may have stopped and to start it again', () => {
   const lately = flowStatus(facts({ unanswered: 'Failed to fetch', unansweredFor: UNANSWERED_ADVICE_AFTER - 1 }));
   assert.equal(lately.text, 'The plan builder does not answer (Failed to fetch); retrying.');
   const long = flowStatus(facts({ unanswered: 'Failed to fetch', unansweredFor: UNANSWERED_ADVICE_AFTER, run: realRun(RunState.RUNNING), real: true }));
-  assert.equal(long.text, `The plan builder does not answer (Failed to fetch); retrying. Is the platform running? Start it with ./aicor start. ${EMERGENCY_STOP}`);
+  assert.equal(long.text, `The plan builder does not answer (Failed to fetch); retrying. Is the viewer still running? Start it again. ${EMERGENCY_STOP}`);
 });
 
 test('a plan builder that does not answer is a warning above the run it may have lost', () => {

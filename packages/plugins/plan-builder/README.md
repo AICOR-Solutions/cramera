@@ -38,9 +38,9 @@ cramera
   after the body it is rooted in (`handle_cab1_top_door`).
 - **Object libraries** are directories with an `objects` folder of models, each a
   `model.urdf` with its meshes beside it, named by the library's `collection.json`
-  where it has one. The repository's `resources/` holds `private_meshes`
-  ([sunava/private_meshes](https://github.com/sunava/private_meshes)) as a git
-  submodule (`git submodule update --init`); further libraries are named in
+  where it has one. The repository's `resources/` holds `private_meshes`, a checkout of
+  [sunava/semantic_digital_twin_meshes](https://github.com/sunava/semantic_digital_twin_meshes),
+  as a git submodule (`git submodule update --init`); further libraries are named in
   `CRAMERA_OBJECT_LIBRARIES`, separated like `PATH`. A library model is identified as
   `<library>/<path of its URDF>`, drawn with its links in the 3D view, and merged into
   the demo's world free to move and graspable, its links named below the object's
@@ -293,6 +293,28 @@ cramera
   answers, once per robot model, a sphere around each arm's shoulder that its tool
   stays within (`cramera_bridge.plans.reaching`). Red is out of reach for certain;
   green may still fail the validation, which stays the gate.
+- **Into a container.** A place may also put its object into a container object of
+  the plan (`into`), offered once the plan holds an object whose library collection
+  names a `container_volume` frame, such as a tote. The container is read from its
+  collision shapes (those in the lowest quarter of its height are its floor, all others
+  walls). Grounding picks the free spot of its floor nearest the robot (a 5 mm grid plus
+  the spots flush against a wall, 1 cm from the walls and from what lies inside) and
+  lets the object go straight above it, at the lowest height where the opened gripper
+  keeps its collision buffer from the container and its contents (at most 30 cm above
+  the floor); the resolved pose names the container (`container`). Without physics the
+  object then falls onto the floor and hangs from the container, so it travels with it;
+  with physics contact carries it. The run measures that it ends inside the container.
+  A model whose collection names a `grasp` frame (collection key `frames`) is picked
+  from straight above that frame, closing along its x-axis, such as a tote by its rail.
+  A container's links fixed to its root count as one container, so its floor may be a
+  link of its own. Where the robot's fingertips may touch what an object rests on (the
+  robot description's allowance), that floor is no obstacle for them and the object
+  is set down onto it, 4 mm above it, as low as the walls let the gripper come, the
+  lowest free spot first; a gripper without the allowance lets go as described above.
+  An object that fits no spot as it is held is tried turned a quarter about the
+  container's z-axis either way. The container itself is not detected again before
+  the step or on a retry; the check that it lies where the plan was grounded with it
+  stays.
 - **Constraints** are compiled by the rule book `rules/constraints.json` into the
   monitor the live publisher observes (`VectorsAligned`, `HeightMonitor`,
   `DistanceMonitor`) and into switches of the step's own action: a rule's switch names

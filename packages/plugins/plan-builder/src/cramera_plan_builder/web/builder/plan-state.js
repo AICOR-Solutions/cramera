@@ -536,6 +536,8 @@ export class PlanState {
     if (PlanPose.rounded(pose[PoseIndex.Z]) === PlanPose.rounded(this.standingHeight(robot[PlannedRobotKey.MODEL]))) pose[PoseIndex.Z] = this.standingHeight(modelName);
     robot[PlannedRobotKey.MODEL] = modelName;
     robot[PlannedRobotKey.JOINT_POSITIONS] = {};
+    robot[PlannedRobotKey.HELD_OBJECTS] = {};
+    delete robot[PlannedRobotKey.CONTINUED_FROM];
     const offered = new Set(this.offeredActions(robot).map((schema) => schema[ActionSchemaKey.NAME]));
     const kept = robot[PlannedRobotKey.STEPS].filter((step) => offered.has(step[PlanStepKey.ACTION]));
     for (const step of kept) {
@@ -568,11 +570,44 @@ export class PlanState {
   }
 
   /**
+   * Give a robot the posture it starts in; what its grippers held stood in the old
+   * one, so it starts holding nothing, and no longer from where a run left it.
    * @param {string} identifier The robot's identity.
    * @param {Object<string, number>} positions Its start posture by joint name.
    */
   setRobotPosture(identifier, positions) {
-    this.robot(identifier)[PlannedRobotKey.JOINT_POSITIONS] = { ...positions };
+    const robot = this.robot(identifier);
+    robot[PlannedRobotKey.JOINT_POSITIONS] = { ...positions };
+    robot[PlannedRobotKey.HELD_OBJECTS] = {};
+    delete robot[PlannedRobotKey.CONTINUED_FROM];
+  }
+
+  /**
+   * @param {string} identifier The robot's identity.
+   * @param {string} mode The `RunMode` of the simulated run whose end the robot starts
+   *   from, holding what that run left in its grippers.
+   */
+  setRobotContinuedFrom(identifier, mode) {
+    this.robot(identifier)[PlannedRobotKey.CONTINUED_FROM] = mode;
+  }
+
+  /**
+   * @param {string} identifier The robot's identity.
+   * @param {Object<string, string>} held The objects its grippers hold when it starts:
+   *   the full name of the tool frame holding each, by the object's identity.
+   */
+  setRobotHeldObjects(identifier, held) {
+    this.robot(identifier)[PlannedRobotKey.HELD_OBJECTS] = { ...held };
+  }
+
+  /**
+   * Take an object out of every robot's grippers, as when it was moved or removed.
+   * @param {string} identifier The object's identity.
+   */
+  #letGo(identifier) {
+    for (const robot of this.robots()) {
+      if (robot[PlannedRobotKey.HELD_OBJECTS]?.[identifier] !== undefined) delete robot[PlannedRobotKey.HELD_OBJECTS][identifier];
+    }
   }
 
   // %% steps
@@ -681,8 +716,8 @@ export class PlanState {
   /**
    * Choose how a field accepting a surface names where the object goes: a pose or a
    * marker starts beside the step's object, the marker resting on the surface below, a
-   * surface as the catalog's first surface type, a zone as the profile's first and on
-   * top of the first other object the step can name.
+   * surface as the catalog's first surface type, a zone as the profile's first, on
+   * top of the first other object the step can name and into the first container.
    * @param {string} identifier A step of the edited robot.
    * @param {string} name The name of a field accepting a surface.
    * @param {string} placement A `PlacementMode` value.
@@ -694,6 +729,7 @@ export class PlanState {
     if (placement === PlacementMode.SURFACE) destination[DestinationKey.SURFACE_TYPE] ??= this.#catalog[PlanBuilderCatalogKey.SURFACE_TYPES][0];
     if (placement === PlacementMode.ZONE) destination[DestinationKey.ZONE] ??= this.zones()[0]?.[ZoneKey.IDENTIFIER];
     if (placement === PlacementMode.ON_TOP_OF) destination[DestinationKey.OBJECT] ??= this.supportChoices(identifier)[0]?.value;
+    if (placement === PlacementMode.INTO && !this.containerChoices(identifier).some((choice) => choice.value === destination[DestinationKey.OBJECT])) destination[DestinationKey.OBJECT] = this.containerChoices(identifier)[0]?.value;
     if (placement === PlacementMode.MARKER) destination[DestinationKey.POSE] = this.#snapMarker(destination[DestinationKey.POSE] ?? this.#besideObject(step) ?? this.#markerStart());
     step[PlanStepKey.VALUES][name] = destination;
   }
@@ -720,6 +756,20 @@ export class PlanState {
   supportChoices(identifier) {
     const own = this.stepObject(this.step(identifier));
     return this.objectChoices(identifier).filter((choice) => choice.value !== own);
+  }
+
+  /**
+   * @param {string} identifier A step of the edited robot.
+   * @returns {Array<{value: string, label: string}>} The objects the step can put its
+   *   object into: the plan's objects whose model the catalog names a container, but
+   *   its own object.
+   */
+  containerChoices(identifier) {
+    const containers = new Set(this.#catalog[PlanBuilderCatalogKey.OBJECTS].filter((model) => model[ObjectModelKey.CONTAINER]).map((model) => model[ObjectModelKey.IDENTIFIER]));
+    const own = this.stepObject(this.step(identifier));
+    return this.objects()
+      .filter((item) => containers.has(item[PlannedObjectKey.MODEL]) && item[PlannedObjectKey.IDENTIFIER] !== own)
+      .map((item) => ({ value: item[PlannedObjectKey.IDENTIFIER], label: item[PlannedObjectKey.IDENTIFIER] }));
   }
 
   /**
@@ -888,6 +938,7 @@ export class PlanState {
   removeObject(identifier) {
     this.object(identifier);
     this.#plan[PlanKey.OBJECTS] = this.objects().filter((item) => item[PlannedObjectKey.IDENTIFIER] !== identifier);
+    this.#letGo(identifier);
     const replacement = this.objects()[0]?.[PlannedObjectKey.IDENTIFIER];
     for (const robot of this.robots()) {
       for (const step of robot[PlannedRobotKey.STEPS]) {
@@ -930,18 +981,27 @@ export class PlanState {
   /**
    * Take over the plan's objects as a scan of the scene found them.
    * @param {Array<Object>} objects The plan's objects after the scan: those it held,
-   *   moved, and the ones found new.
+   *   moved, and the ones found new. A robot lets go of an object the scan dropped.
    */
   replaceObjects(objects) {
     this.#plan[PlanKey.OBJECTS] = objects;
+    const kept = new Set(objects.map((item) => item[PlannedObjectKey.IDENTIFIER]));
+    for (const robot of this.robots()) {
+      for (const identifier of Object.keys(robot[PlannedRobotKey.HELD_OBJECTS] ?? {})) {
+        if (!kept.has(identifier)) this.#letGo(identifier);
+      }
+    }
   }
 
   /**
+   * Put an object where it starts; a robot holding it lets go of it, as it no longer
+   * stands where the gripper holds it.
    * @param {string} identifier The object's identity.
    * @param {Array<number>} pose Where it starts.
    */
   setObjectPose(identifier, pose) {
     this.object(identifier)[PlannedObjectKey.POSE] = pose;
+    this.#letGo(identifier);
   }
 
   /**
@@ -1037,6 +1097,7 @@ export class PlanState {
     if (placement === PlacementMode.SURFACE) return typeof value[DestinationKey.SURFACE_TYPE] === 'string';
     if (placement === PlacementMode.ZONE) return this.#isZone(value[DestinationKey.ZONE]);
     if (placement === PlacementMode.ON_TOP_OF) return this.supportChoices(step[PlanStepKey.IDENTIFIER]).some((choice) => choice.value === value[DestinationKey.OBJECT]);
+    if (placement === PlacementMode.INTO) return this.containerChoices(step[PlanStepKey.IDENTIFIER]).some((choice) => choice.value === value[DestinationKey.OBJECT]);
     return PlanPose.isPose(value?.[DestinationKey.POSE]);
   }
 

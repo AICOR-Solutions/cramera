@@ -267,7 +267,8 @@ class WorkspaceClassIndex:
         :param packages: The packages to read; those that are not installed are left
             out.
         :return: An index of the installed packages' classes, read from their sources
-            without importing them.
+            without importing them; from every directory of a package that several
+            distributions share, as krrood's do.
         """
         return cls.of_classes(
             location

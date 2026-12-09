@@ -52,6 +52,7 @@ from cramera_protocol.plan_builder import (
     PlanDocument,
     PlanKey,
     PlannedObjectKey,
+    PlannedRobot,
     PlannedRobotKey,
     PlanRecord,
     PlanRecordKey,
@@ -114,6 +115,46 @@ def test_a_plan_reads_its_robots_steps_and_objects(read_json):
     assert plan.objects[0].pose == Pose.from_json(
         data[PlanKey.OBJECTS][0][PlannedObjectKey.POSE]
     )
+
+
+def test_a_robot_reads_the_objects_its_grippers_hold_by_the_tool_frame_holding_each():
+    robot = PlannedRobot.from_json(
+        {
+            PlannedRobotKey.IDENTIFIER: "robot_1",
+            PlannedRobotKey.MODEL: "tracy",
+            PlannedRobotKey.LABEL: "Tracy",
+            PlannedRobotKey.POSE: [0, 0, 0, 0, 0, 0, 1],
+            PlannedRobotKey.HELD_OBJECTS: {"red_cube": "robot_1/l_gripper_tool_frame"},
+        }
+    )
+    assert robot.held_objects == {"red_cube": "robot_1/l_gripper_tool_frame"}
+    assert PlannedRobot.from_json(robot.to_json()) == robot
+
+
+def test_a_robot_of_an_earlier_plan_holds_nothing(read_json):
+    robot, standing = PlanDocument.from_json(read_json("plan_builder/plan.json")).robots
+    assert robot.held_objects == {} and standing.held_objects == {}
+
+
+def test_a_robot_continued_from_a_run_reads_the_mode_of_that_run():
+    robot = PlannedRobot.from_json(
+        {
+            PlannedRobotKey.IDENTIFIER: "robot_1",
+            PlannedRobotKey.MODEL: "tracy",
+            PlannedRobotKey.LABEL: "Tracy",
+            PlannedRobotKey.POSE: [0, 0, 0, 0, 0, 0, 1],
+            PlannedRobotKey.HELD_OBJECTS: {"red_cube": "robot_1/l_gripper_tool_frame"},
+            PlannedRobotKey.CONTINUED_FROM: RunMode.PERFORM,
+        }
+    )
+    assert robot.continued_from == RunMode.PERFORM
+    assert PlannedRobot.from_json(robot.to_json()) == robot
+
+
+def test_a_robot_of_an_earlier_plan_was_continued_from_no_run(read_json):
+    robot, standing = PlanDocument.from_json(read_json("plan_builder/plan.json")).robots
+    assert robot.continued_from is None and standing.continued_from is None
+    assert PlannedRobotKey.CONTINUED_FROM not in robot.to_json()
 
 
 def test_a_step_keeps_the_monitor_and_the_switch_its_constraints_compiled_to(
@@ -303,6 +344,38 @@ def test_a_zone_on_top_of_or_marker_destination_is_only_known_once_grounded():
         assert Destination.from_json(destination.to_json()) == destination
     assert on_top.to_json()[DestinationKey.OBJECT] == "detected:step_2"
     assert not Destination(pose=Pose(0, 0, 0, 0, 0, 0, 1)).is_grounded_late
+
+
+def test_an_into_destination_names_its_container_and_is_only_known_once_grounded():
+    into = Destination(placement=PlacementMode.INTO, object="tote")
+    assert into.is_grounded_late
+    assert into.to_json() == {
+        DestinationKey.PLACEMENT: PlacementMode.INTO,
+        DestinationKey.OBJECT: "tote",
+    }
+    assert Destination.from_json(into.to_json()) == into
+
+
+def test_a_resolved_pose_keeps_the_container_its_object_is_let_go_into():
+    resolved = Destination(pose=Pose(0.6, 0.2, 1.0, 0, 0, 0, 1), container="tote")
+    assert not resolved.is_grounded_late
+    assert resolved.to_json()[DestinationKey.CONTAINER] == "tote"
+    assert Destination.from_json(resolved.to_json()) == resolved
+    assert (
+        DestinationKey.CONTAINER
+        not in Destination(pose=Pose(0, 0, 0, 0, 0, 0, 1)).to_json()
+    )
+
+
+def test_an_object_model_says_whether_it_is_a_container():
+    tote = ObjectModel(
+        identifier="library/tote/model.urdf", name="Tote", container=True
+    )
+    assert tote.to_json()[ObjectModelKey.CONTAINER] is True
+    assert ObjectModel.from_json(tote.to_json()) == tote
+    cube = ObjectModel(identifier="cube.stl", name="cube")
+    assert not cube.container
+    assert ObjectModelKey.CONTAINER not in cube.to_json()
 
 
 def test_a_plan_of_another_major_version_is_refused(read_json):

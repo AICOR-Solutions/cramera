@@ -11,6 +11,12 @@ from enum import StrEnum
 
 from typing_extensions import List, Tuple, Type
 
+from cramera_protocol.bundle.collision_checks import (
+    CollisionCheckKey,
+    CollisionPairKey,
+    CollisionProximity,
+    RecordedCollisionChecksKey,
+)
 from cramera_protocol.bundle.files import BundleFile, MeshFormat, ScenesDirectoryFile
 from cramera_protocol.bundle.index import IndexEntryKey, IndexKey, ReservedSceneName
 from cramera_protocol.bundle.lighting import LightingKey, LightKey
@@ -180,16 +186,23 @@ from cramera_protocol.grounding import (
     PlanDiagnosticsKey,
 )
 from cramera_protocol.validation import (
+    MotionFrameKey,
     StepFailureReason,
+    StepMotionKey,
     StepValidationKey,
     StepVerdict,
+    ValidationPreviewKey,
     ValidationReportKey,
     ValidationRequestKey,
+    SharedPlanAuthor,
+    SharedPlanKey,
+    SharedValidationKey,
 )
 from cramera_protocol.plan_builder import (
     PlanBuilderName,
     PlanBuilderFile,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanBuilderPageParameter,
     PlacementMode,
     DestinationKey,
@@ -252,6 +265,17 @@ from cramera_protocol.scene_runs import (
     SceneRunState,
     SceneRunStatusKey,
 )
+from cramera_protocol.stored_runs import (
+    StoredRunChoiceKey,
+    StoredRunDatabaseKey,
+    StoredRunListingKey,
+    StoredRunReplayRequestKey,
+    StoredRunReplaysKey,
+    StoredRunReplayState,
+    StoredRunReplayStatusKey,
+    StoredRunsName,
+    StoredRunsRoute,
+)
 from cramera_protocol.scene_builder import (
     AppearanceKey,
     BuilderPageParameter,
@@ -272,13 +296,16 @@ from cramera_protocol.scene_builder import (
     ResourceKey,
     ResourceKind,
     ScanFormat,
+    ModelFormat,
     SceneBuilderFile,
     SceneBuilderName,
     SceneBuilderRoute,
     TemplateParameter,
+    ModelUploadParameter,
 )
 from cramera_protocol.live_messages import (
     AcknowledgementKey,
+    CollisionChecksKey,
     ConnectionKind,
     ConnectionStateKey,
     ConstraintActivation,
@@ -427,11 +454,15 @@ from cramera_protocol.viewer import (
     NavigationKey,
     PluginKey,
     Serving,
+    TopicPrefix,
+    UpdateEvent,
+    UpdatesParameter,
     ViewerInfoKey,
     ViewerRoute,
 )
 from cramera_protocol.page import PageLayout, PageParameter, PageStorageKey, Theme
 from cramera_protocol.rights import AssetRightsKey
+from cramera_protocol.robot_task import RobotTaskKey
 
 # %% module
 
@@ -443,6 +474,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     ReservedSceneName,
     IndexKey,
     IndexEntryKey,
+    RobotTaskKey,
     SceneKey,
     ModelKey,
     RobotKey,
@@ -471,6 +503,10 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     ChartNodeKey,
     ChartEdgeKey,
     MomentKey,
+    RecordedCollisionChecksKey,
+    CollisionPairKey,
+    CollisionCheckKey,
+    CollisionProximity,
     LightingKey,
     LightKey,
     LiveRoute,
@@ -493,6 +529,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     MarkerKind,
     MarkerTopicsKey,
     MarkerTopicRequestKey,
+    CollisionChecksKey,
     ObjectCatalogKey,
     LiveObjectKey,
     ShapeKey,
@@ -585,6 +622,9 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     RecordedAnswersKey,
     RecordedAnswerKey,
     ViewerRoute,
+    UpdatesParameter,
+    UpdateEvent,
+    TopicPrefix,
     ViewerInfoKey,
     BuildKey,
     ErrorKey,
@@ -610,6 +650,15 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     SceneRunKey,
     SceneRunStatusKey,
     SceneRunsStateKey,
+    StoredRunsName,
+    StoredRunsRoute,
+    StoredRunReplayState,
+    StoredRunChoiceKey,
+    StoredRunDatabaseKey,
+    StoredRunListingKey,
+    StoredRunReplayRequestKey,
+    StoredRunReplayStatusKey,
+    StoredRunReplaysKey,
     OfflineRoute,
     OfflineParameter,
     StoryboardKey,
@@ -621,6 +670,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     SceneBuilderFile,
     SceneBuilderRoute,
     TemplateParameter,
+    ModelUploadParameter,
     BuilderPageParameter,
     ResourceKind,
     ResourceCategory,
@@ -628,6 +678,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     NoticeKey,
     PointCloudFormat,
     ScanFormat,
+    ModelFormat,
     PrimitiveShape,
     PointCloudKey,
     ResourceKey,
@@ -728,6 +779,7 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     PlanBuilderName,
     PlanBuilderFile,
     PlanBuilderRoute,
+    PlanBuilderTopic,
     PlanBuilderPageParameter,
     PlacementMode,
     DestinationKey,
@@ -811,6 +863,12 @@ BROWSER_ENUMERATIONS: Tuple[Type[StrEnum], ...] = (
     StepValidationKey,
     ValidationReportKey,
     ValidationRequestKey,
+    StepMotionKey,
+    MotionFrameKey,
+    ValidationPreviewKey,
+    SharedPlanAuthor,
+    SharedPlanKey,
+    SharedValidationKey,
     DiagnosticCode,
     DiagnosticSeverity,
     DiagnosticKey,

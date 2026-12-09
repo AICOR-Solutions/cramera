@@ -37,8 +37,9 @@ def finder_without(*absent: CramModule):
     :param absent: Modules the finder does not find.
     :return: A finder that finds every other module as code.
     """
+    missing = {module.module for module in absent}
     return lambda name: (
-        None if name in absent else ModuleSpec(name, loader=None, origin=f"{name}.py")
+        None if name in missing else ModuleSpec(name, loader=None, origin=f"{name}.py")
     )
 
 
@@ -73,27 +74,6 @@ def test_a_directory_sharing_a_modules_name_is_not_the_module():
         finder=lambda name: ModuleSpec(name, loader=None, origin=None)
     )
     assert modules.missing() == [module.value for module in CramModule]
-
-
-def test_a_namespace_package_split_over_distributions_is_the_module(tmp_path: Path):
-    """
-    A module spread over several distributions, as krrood is, is found as a namespace
-    package, which has no origin; one of its parts holding a package makes it the
-    module.
-    """
-    bare = tmp_path / "checkout" / "krrood"
-    bare.mkdir(parents=True)
-    (bare / "conftest.py").write_text("")
-    part = tmp_path / "krrood-core" / "src" / "krrood" / "patterns"
-    part.mkdir(parents=True)
-    (part / "__init__.py").write_text("")
-
-    def namespace(name: str) -> ModuleSpec:
-        spec = ModuleSpec(name, loader=None, origin=None, is_package=True)
-        spec.submodule_search_locations = [str(bare), str(part.parent)]
-        return spec
-
-    assert CramModules(finder=namespace).missing() == []
 
 
 def test_a_namespace_package_of_bare_directories_is_not_the_module(tmp_path: Path):

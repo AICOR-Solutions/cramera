@@ -24,7 +24,7 @@ import {
 } from '../../protocol.js';
 import { WorldOffer } from '../../app/plugin-modules.js';
 import { SidePanel } from '../../panels/panel-host.js';
-import { PlanBuilderApi } from './builder/builder-api.js';
+import { BuilderTopic, PlanBuilderApi } from './builder/builder-api.js';
 import { RecordedPlanView } from './builder/recorded-plan-view.js';
 import { layoutOf } from './builder/environment-layout.js';
 import { FurnitureArranger, movableBodiesOf } from './furniture-arranger.js';
@@ -141,7 +141,7 @@ export function offerTwin(worlds, api, catalog = api.catalog(), wait = (millisec
     const attached = Object.values(profile[RobotProfileKey.EXECUTORS] ?? {}).includes(ExecutorKind.REAL);
     const shown = attached ? TwinText.attached(robot, profile[RobotProfileKey.SYNC] ?? null) : TwinText.staged(robot);
     const published = () => publishedWorld(api, staging[SceneStagingKey.RUN], wait);
-    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged, published);
+    return new WorldOffer(staging[SceneStagingKey.LIVE_URL], TwinText.waiting(robot), staged ? shown : TwinText.RUNNING, TwinText.ENDED, !staged, published, BuilderTopic.LIVE);
   });
 }
 
@@ -281,20 +281,20 @@ export async function offerArranging(context, document, api, catalog) {
  * @returns {PlanBuilderPanel} The panel.
  */
 export function register(context, document = globalThis.document, fetch = globalThis.fetch?.bind(globalThis)) {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = STEPS_STYLESHEET;
-  document.head.append(link);
+  const stylesheet = (href) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    document.head.append(link);
+  };
+  stylesheet(STEPS_STYLESHEET);
   const panel = new PlanBuilderPanel(document);
   panel.connect(context.bus, context.panels);
   context.panels.add(new SidePanel(PlanBuilderName.PLUGIN, PANEL_TITLE, panel.element));
   context.actions?.append(nextStep(document));
   // a static site has no plan builder routes to ask, and so no twin
   if (!context.worlds || context.info?.[ViewerInfoKey.SERVING] === Serving.STATIC) return panel;
-  const sceneStyle = document.createElement('link');
-  sceneStyle.rel = 'stylesheet';
-  sceneStyle.href = SCENE_STYLESHEET;
-  document.head.append(sceneStyle);
+  stylesheet(SCENE_STYLESHEET);
   const api = new PlanBuilderApi(fetch, context.api.url(''));
   const catalog = api.catalog();
   const robot = new RobotPanel(document, context.bus);

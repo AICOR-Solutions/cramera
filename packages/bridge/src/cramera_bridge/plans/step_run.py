@@ -45,6 +45,7 @@ from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.performing import PlanPerformance, TaskContext
 from cramera_bridge.plans.actions import DiscoveredActions
 from cramera_bridge.plans.arms import Arms, RobotArms
+from cramera_bridge.plans.containers import ContainerInterior, SettleIntoContainer
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding, failure_text
 from cramera_bridge.plans.perception_reports import object_name
 from cramera_bridge.plans.regions import RegionBoxes
@@ -62,7 +63,7 @@ from cramera_bridge.plans.run_log import (
 )
 from cramera_bridge.plans.looking import OperationSiteLook, TurningNeck
 from cramera_bridge.plans.site import RobotSite
-from cramera_bridge.plans.steps import StepActions, StepArguments
+from cramera_bridge.plans.steps import StepActions
 from cramera_bridge.plans.world import PlannedGraspable, PlannedObjects
 from cramera_protocol.detection import DetectedObjectReference, DetectionRegion
 from cramera_protocol.plan_builder import PlanStep
@@ -83,7 +84,10 @@ from giskardpy.motion_statechart.monitors.safety_monitors import (
     CancelOnSafetyViolation,
     ToolOutsideWorkspace,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Point3
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+)
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.world_description.color_names import ColorName
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
@@ -564,7 +568,7 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
         :return: Its arm as a sentence names it: ``the left arm``, or ``the arm`` for
             the only arm of a robot or a tool no arm carries.
         """
-        for robot in tool._world.get_semantic_annotations_by_type(AbstractRobot):
+        for robot in tool._world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot):
             arms = RobotArms(robot)
             for arm in robot.all_arms:
                 side = arms.find_side(arm)
@@ -728,6 +732,21 @@ class StepRun:
     under a lenient runtime check.
     """
 
+    contact_carries_objects: bool = False
+    """
+    Whether a running physics carries the objects, so an object let go above a
+    container falls into it and moves with it by contact; else each step letting an
+    object go into a container then hangs it from the container, see
+    :class:`SettleIntoContainer`.
+    """
+
+    @property
+    def step_actions(self) -> StepActions:
+        """
+        Builds the steps' actions and arguments in the run's world.
+        """
+        return StepActions(self.context, self.bodies, self.actions, site=self.site)
+
     @property
     def attempts(self) -> int:
         """
@@ -787,9 +806,7 @@ class StepRun:
         :param progress: Learns of the step's look where it operates.
         :return: The step's action, beside the gaze of its look where it operates.
         """
-        node = StepActions(
-            self.context, self.bodies, self.actions, site=self.site
-        ).action(scheduled.resolved)
+        node = self.step_actions.action(scheduled.resolved)
         look = OperationSiteLook.from_step(
             step=scheduled.step, robot=self.context.robot, bodies=self.bodies
         )
@@ -813,12 +830,47 @@ class StepRun:
             sees the table without turning to it, and the check that it still lies
             there, within :attr:`regrounding_distance` or, under a lenient runtime
             check, anywhere it may be found; the action alone when the step expects
-            none or acts without looking for its objects.
+            none or acts without looking for its objects. Either way followed by the
+            settling of the object it lets go into a container, see
+            :meth:`settling`.
+        """
+        checked = self.checked_step_node(scheduled, action)
+        settling = self.settling(scheduled)
+        if settling is None:
+            return checked
+        return StepSequence(nodes=[checked, settling])
+
+    def settling(self, scheduled: ScheduledStep) -> Optional[SettleIntoContainer]:
+        """
+        :param scheduled: A step.
+        :return: The node hanging the object the step lets go into a container from the
+            container, as it comes to rest on the container's floor; None for a step
+            letting nothing go into a container, or where :attr:`contact_carries_objects`.
+        """
+        if self.contact_carries_objects:
+            return None
+        arguments = self.step_actions.arguments_of(scheduled.resolved)
+        container = arguments.container_destination()
+        if container is None:
+            return None
+        return SettleIntoContainer(
+            branch_root=self.bodies[arguments.object_identifier()],
+            new_parent=self.bodies[container],
+        )
+
+    def checked_step_node(
+        self, scheduled: ScheduledStep, action: StatechartNode
+    ) -> StatechartNode:
+        """
+        :param scheduled: A step.
+        :param action: The node of its action, see :meth:`action_node`.
+        :return: The action after the check of the objects the step expects in place,
+            see :meth:`step_node`.
         """
         expected = [
             ExpectedPosition(
                 body=self.bodies[identifier],
-                position=Point3(*position, reference_frame=self.context.world.root),
+                position=Point3Dimensional(*position, reference_frame=self.context.world.root),
             )
             for identifier, position in scheduled.expected_positions.items()
         ]
@@ -831,6 +883,7 @@ class StepRun:
                     self.grounded_region(self.bodies[identifier], position),
                 )
                 for identifier, position in scheduled.expected_positions.items()
+                if self.is_detected_again(identifier)
             ]
             if self.context.robot.get_torso_if_specified() is None
             else []
@@ -844,6 +897,16 @@ class StepRun:
                 action,
             ]
         )
+
+    def is_detected_again(self, identifier: str) -> bool:
+        """
+        :param identifier: An object a step expects in place.
+        :return: Whether the step detects it again before it acts: every object but a
+            container, which the twin's belief places, as perception that finds parts
+            on a table need not know containers; the check that it still lies where
+            the plan was grounded with it stays.
+        """
+        return not ContainerInterior(self.bodies[identifier]).holds_things()
 
     def tolerance(self, scheduled: ScheduledStep) -> float:
         """
@@ -867,7 +930,7 @@ class StepRun:
             plan was grounded with it: :attr:`search_distance` beyond its own bounding
             box.
         """
-        extent = body.collision.as_bounding_box_collection_in_frame(body).bounding_box()
+        extent = body.collision.bounding_box_collection_in_frame(reference_frame=body).bounding_box()
         return (
             max(
                 extent.max_x - extent.min_x,
@@ -897,7 +960,7 @@ class StepRun:
             max_x=x + reach,
             max_y=y + reach,
             max_z=z + reach,
-            origin=HomogeneousTransformationMatrix(
+            origin=HomogeneousTransformationMatrix3Dimensional(
                 reference_frame=self.context.world.root
             ),
         )
@@ -942,14 +1005,9 @@ class StepRun:
         :return: The arm its grounding chose for it, by the protocol's identifier, when
             the step leaves its arm to be chosen; else None.
         """
-        arguments = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.step,
-            site=self.site,
-        )
-        open_field = arguments.find_open_arm_field()
+        open_field = self.step_actions.arguments_of(
+            scheduled.step
+        ).find_open_arm_field()
         if open_field is None:
             return None
         return scheduled.resolved.values.get(open_field)
@@ -962,12 +1020,8 @@ class StepRun:
             when it names no object.
         """
         reference = DetectedObjectReference(scheduled.step.identifier).text
-        acted_on = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.resolved,
-            site=self.site,
+        acted_on = self.step_actions.arguments_of(
+            scheduled.resolved
         ).object_identifier()
         named = reference if reference in self.bodies else acted_on
         if named not in self.bodies:
@@ -1112,10 +1166,10 @@ class StepRun:
         world = self.context.world
         parent = body.parent_connection.parent
         parent_P_object = world.transform(
-            Point3(*position, reference_frame=world.root), parent
+            spatial_object=Point3Dimensional(*position, reference_frame=world.root), target_frame=parent
         )
         body.parent_connection.origin = (
-            HomogeneousTransformationMatrix.from_point_rotation_matrix(
+            HomogeneousTransformationMatrix3Dimensional.from_point_rotation_matrix(
                 point=parent_P_object,
                 rotation_matrix=body.parent_connection.origin.rotation_matrix,
                 reference_frame=parent,
@@ -1249,9 +1303,9 @@ class StepRun:
         :return: Why preparing the attempt failed, or None when it is ready.
         """
         steps = [scheduled.step for scheduled in self.steps[position:]]
-        if (
-            alternative is Alternative.REDETECTION
-            and self.steps[position].expected_positions
+        if alternative is Alternative.REDETECTION and any(
+            self.is_detected_again(identifier)
+            for identifier in self.steps[position].expected_positions
         ):
             detection = self.redetection(self.steps[position])
             failure = self.perform_plan(detection, performance, extensions())
@@ -1260,6 +1314,7 @@ class StepRun:
                 lost = ", ".join(
                     f"the {object_name(self.target_of(name))}"
                     for name in self.steps[position].expected_positions
+                    if self.is_detected_again(name)
                 )
                 return FailedAttempt(
                     reason=f"{lost} was not detected on the table again: "
@@ -1286,14 +1341,9 @@ class StepRun:
             chose, when it leaves its arm to be chosen between a left and a right one;
             else None.
         """
-        arguments = StepArguments(
-            context=self.context,
-            bodies=self.bodies,
-            action=self.actions.named(scheduled.step.action),
-            step=scheduled.step,
-            site=self.site,
-        )
-        open_field = arguments.find_open_arm_field()
+        open_field = self.step_actions.arguments_of(
+            scheduled.step
+        ).find_open_arm_field()
         if open_field is None:
             return None
         chosen = ENUM_NAMES.member(Arms, scheduled.resolved.values[open_field])
@@ -1312,12 +1362,14 @@ class StepRun:
         """
         :param scheduled: A step.
         :return: The detection, on the robot's table, of each object the step expects in
-            place, by its kind and the color it shows.
+            place and detects again, see :meth:`is_detected_again`, by its kind and the
+            color it shows.
         """
         table = RegionBoxes(self.context.robot, site=self.site).box(DetectionRegion())
         return StepSequence(
             nodes=[
                 self.detection(self.bodies[identifier], table)
                 for identifier in scheduled.expected_positions
+                if self.is_detected_again(identifier)
             ]
         )

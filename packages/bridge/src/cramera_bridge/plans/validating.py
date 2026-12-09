@@ -15,6 +15,7 @@ order copies when its robots are the same.
 
 from __future__ import annotations
 
+import os
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -24,10 +25,11 @@ from typing_extensions import Any, List, Optional
 from coraplex.perception import WorldPerception
 from cramera_bridge.plans.demo import PlannedTaskDemo, SceneWorlds
 from cramera_bridge.plans.grounding import GroundedStep, PlanGrounding
+from cramera_bridge.plans.motion_preview import MotionPreview
 from cramera_bridge.plans.order_command import OrderCommand
 from cramera_bridge.plans.robot_perception import RobotPerception
 from cramera_bridge.plans.workspace import RobotAnnotations
-from cramera_bridge.real_robot import ReportedPosture
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_protocol.validation import (
     GroundedStepDocument,
     ValidatedGrounding,
@@ -76,7 +78,8 @@ class PlanValidator:
         """
         :return: How each step of the performing robot fared, starting where
             :meth:`build_world` stands the robot. A plan that looks for no objects is
-            given the twin, which it never asks, and no camera.
+            given the twin, which it never asks, and no camera. Each step's motion is
+            appended to the order's motion file as soon as the step is grounded.
         """
         demo = self.demo()
         steps = demo.steps()
@@ -104,6 +107,10 @@ class PlanValidator:
                     safety=demo.document.safety,
                     camera=camera,
                     rendered_posture=robot.rendered_posture,
+                    preview=MotionPreview.into_file(
+                        robot=demo.robot_scene.selected_namespace,
+                        path=self.order.motion_file,
+                    ),
                 ).ground(steps)
         report = ValidationReport(
             steps=[step.to_step_validation() for step in grounded]
@@ -139,7 +146,7 @@ class PlanValidator:
         """
         world = demo.build_world()
         if self.order.reads_robot_posture:
-            ReportedPosture().apply(world)
+            RealRobotInterface.configured(os.environ).reported_posture().apply(world)
         return world
 
 

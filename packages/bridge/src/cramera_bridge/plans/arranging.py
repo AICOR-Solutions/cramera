@@ -26,7 +26,7 @@ from cramera_protocol.arrangement import (
 )
 from cramera_protocol.environment_layout import RigidMotion
 from cramera_protocol.geometry import Pose
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import (
     Body,
@@ -170,20 +170,20 @@ class ArrangementInspection:
                 continue
             along = motion.moved_pose(pose)
             body.parent_connection.origin = (
-                HomogeneousTransformationMatrix.from_xyz_quaternion(
-                    along.x,
-                    along.y,
-                    along.z,
-                    along.qx,
-                    along.qy,
-                    along.qz,
-                    along.qw,
+                HomogeneousTransformationMatrix3Dimensional.from_xyz_quaternion(
+                    pos_x=along.x,
+                    pos_y=along.y,
+                    pos_z=along.z,
+                    quat_x=along.qx,
+                    quat_y=along.qy,
+                    quat_z=along.qz,
+                    quat_w=along.qw,
                     reference_frame=world.root,
                 )
             )
             carried.update(
                 entity
-                for entity in world.get_kinematic_structure_entities_of_branch(body)
+                for entity in world.get_kinematic_structure_entities_of_branch(root=body)
                 if isinstance(entity, Body)
             )
         return carried

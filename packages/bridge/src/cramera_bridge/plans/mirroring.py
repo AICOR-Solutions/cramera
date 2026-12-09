@@ -13,6 +13,7 @@ closes, as the plan builder that started it ends.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -24,7 +25,7 @@ from sensor_msgs.msg import JointState
 from typing_extensions import Callable, Dict, Sequence, TextIO
 
 from cramera.lifeline import Lifeline
-from cramera_bridge.real_robot import RealRobotPreflight
+from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.plan_builder import ArmReport, RobotPosture
 
@@ -38,7 +39,7 @@ class PostureMirror:
     steady rate.
     """
 
-    joint_state_topics: Sequence[str] = RealRobotPreflight.joint_state_topics
+    joint_state_topics: Sequence[str]
     """
     The topics the drivers publish the joint positions on.
     """
@@ -146,4 +147,6 @@ class PostureMirror:
 
 
 if __name__ == "__main__":
-    PostureMirror().run()
+    PostureMirror(
+        joint_state_topics=RealRobotInterface.configured(os.environ).joint_state_topics
+    ).run()

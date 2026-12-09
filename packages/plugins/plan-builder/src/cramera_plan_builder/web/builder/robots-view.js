@@ -5,7 +5,7 @@
  */
 
 import { IndexEntryKey, PlanBuilderCatalogKey, PlanKey, PlannedRobotKey, RobotModelKey, RobotProfileKey, SceneBuilderName, UrdfFolderKey } from '../../../protocol.js';
-import { Elements, PlanAction, PoseAxis } from './elements.js';
+import { Elements, KeyedChildren, PlanAction, PoseAxis } from './elements.js';
 import { PlanPose } from './poses.js';
 
 /**
@@ -320,37 +320,70 @@ export class RobotsView {
     this.#editor = editor;
     this.#shown = new Elements(document);
     this.element = this.#shown.create('div', 'robots');
+    this.#parts = new KeyedChildren(this.element, document);
   }
+
+  /**
+   * The view's parts: the robots, the edited robot's settings and adding a robot, each
+   * kept while it shows the same.
+   * @type {KeyedChildren}
+   */
+  #parts;
 
   /**
    * Show the robots, which one's plan is edited or runs, and the edited robot's
    * settings; while a run goes, none of them can be changed.
    */
   render() {
-    const document = this.#shown.document;
-    this.#shown.dispose();
-    const elements = (this.#shown = new Elements(document));
     const state = this.#editor.state;
     const robot = state.activeRobot();
     const models = state.catalog[PlanBuilderCatalogKey.ROBOTS].map((model) => ({ value: model[RobotModelKey.NAME], label: model[RobotModelKey.LABEL] || model[RobotModelKey.NAME] }));
+    // a part is kept only for the same plan's robots, so its listeners act on what it shows
+    const robots = JSON.stringify(state.robots());
+    const locked = (build) => (elements) => this.#lock(build(elements), this.#editor.lockedByRun());
     if (models.length === 0) {
-      this.element.replaceChildren(elements.create('p', 'empty', RobotsNote.NONE_OFFERED));
+      this.#parts.show([{ key: 'none-offered', build: (elements) => elements.create('p', 'empty', RobotsNote.NONE_OFFERED) }]);
       return;
     }
-    const adding = this.#adding(elements, models, robot);
+    const adding = { key: `adding:${robots}`, build: locked((elements) => this.#adding(elements, models, robot)) };
     if (!robot) {
-      this.element.replaceChildren(elements.create('p', 'empty', RobotsNote.NONE_ADDED), adding);
+      this.#parts.show([{ key: 'none-added', build: (elements) => elements.create('p', 'empty', RobotsNote.NONE_ADDED) }, adding]);
       return;
     }
-    const identifier = robot[PlannedRobotKey.IDENTIFIER];
+    this.#parts.show([
+      { key: `list:${robots}`, build: locked((elements) => this.#list(elements, robot)) },
+      { key: `settings:${robots}`, build: locked((elements) => this.#settings(elements, robot, models)) },
+      adding,
+    ]);
+  }
+
+  /**
+   * @param {Elements} elements Make the list and own its listeners.
+   * @param {Object} robot The robot whose plan is edited.
+   * @returns {HTMLElement} The plan's robots, the edited one marked.
+   */
+  #list(elements, robot) {
     const list = elements.create('ul', 'robot-list');
-    list.append(...state.robots().map((entry) => this.#entry(elements, entry, entry === robot)));
-    const label = elements.input('text', PlanAction.ROBOT_LABEL, () => this.#editor.edit(() => state.setRobotLabel(identifier, label.value)));
+    list.append(...this.#editor.state.robots().map((entry) => this.#entry(elements, entry, entry === robot)));
+    return list;
+  }
+
+  /**
+   * @param {Elements} elements Make the settings and own their listeners.
+   * @param {Object} robot The robot whose plan is edited.
+   * @param {Array<{value: string, label: string}>} models The robot models on offer.
+   * @returns {HTMLElement} The robot's name, model and, unless it is the real robot,
+   *   where it starts and its removal.
+   */
+  #settings(elements, robot, models) {
+    const state = this.#editor.state;
+    const identifier = robot[PlannedRobotKey.IDENTIFIER];
+    const label = elements.input('text', PlanAction.ROBOT_LABEL, () => this.#editor.edit(() => this.#editor.state.setRobotLabel(identifier, label.value)));
     label.value = robot[PlannedRobotKey.LABEL];
-    const model = elements.select(PlanAction.ROBOT_MODEL, models, robot[PlannedRobotKey.MODEL], (value) => this.#editor.edit(() => state.setRobotModel(identifier, value)));
+    const model = elements.select(PlanAction.ROBOT_MODEL, models, robot[PlannedRobotKey.MODEL], (value) => this.#editor.edit(() => this.#editor.state.setRobotModel(identifier, value)));
     const pose = robot[PlannedRobotKey.POSE];
     const [x, y, z] = PlanPose.position(pose);
-    const place = (position, yaw) => this.#editor.edit(() => state.setRobotPose(identifier, PlanPose.of(...position, yaw)));
+    const place = (position, yaw) => this.#editor.edit(() => this.#editor.state.setRobotPose(identifier, PlanPose.of(...position, yaw)));
     const row = elements.create('div', 'pose-row');
     row.append(
       elements.number(PoseAxis.X, x, PlanAction.POSE, (value) => place([value, y, z], PlanPose.yaw(pose))),
@@ -360,21 +393,23 @@ export class RobotsView {
     const settings = elements.create('div', 'robot-settings');
     settings.append(elements.create('h3', '', `Settings of ${robot[PlannedRobotKey.LABEL]}`), elements.label('name', label), elements.label('model', model));
     // the real robot stands where it is: neither its pose nor its presence is the plan's to change
-    if (!this.#editor.realRobot(robot)) settings.append(elements.label('starts at', row), elements.button(`Remove ${robot[PlannedRobotKey.LABEL]}`, PlanAction.REMOVE_ROBOT, () => this.#editor.edit(() => state.removeRobot(identifier))));
-    this.element.replaceChildren(list, settings, adding);
-    this.#lock(this.#editor.lockedByRun());
+    if (!this.#editor.realRobot(robot)) settings.append(elements.label('starts at', row), elements.button(`Remove ${robot[PlannedRobotKey.LABEL]}`, PlanAction.REMOVE_ROBOT, () => this.#editor.edit(() => this.#editor.state.removeRobot(identifier))));
+    return settings;
   }
 
   /**
-   * Disable every control of the view while a run goes.
+   * Disable every control of a part while a run goes.
+   * @param {HTMLElement} part A part of the view.
    * @param {string|null} reason Why the robots may not be changed, or null when they may.
+   * @returns {HTMLElement} The part.
    */
-  #lock(reason) {
-    if (reason === null) return;
-    for (const control of controlsIn(this.element)) {
+  #lock(part, reason) {
+    if (reason === null) return part;
+    for (const control of controlsIn(part)) {
       control.disabled = true;
       control.title = reason;
     }
+    return part;
   }
 
   /**
@@ -394,7 +429,7 @@ export class RobotsView {
     const row = elements.create('div', 'button-row');
     row.append(
       addedModel,
-      elements.button('Add', PlanAction.ADD_ROBOT, () => this.#editor.edit(() => state.addRobot(addedModel.value))),
+      elements.button('Add', PlanAction.ADD_ROBOT, () => this.#editor.edit(() => this.#editor.state.addRobot(addedModel.value))),
     );
     return elements.label('add a robot', row, 'robot-adding');
   }
@@ -435,6 +470,7 @@ export class RobotsView {
    * Remove every listener.
    */
   dispose() {
+    this.#parts.dispose();
     this.#shown.dispose();
   }
 }

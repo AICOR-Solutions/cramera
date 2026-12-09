@@ -14,7 +14,6 @@ import {
   FailedActionModuleKey,
   PlacementMode,
   PlanBuilderCatalogKey,
-  PlannedObjectKey,
   PlanStepKey,
   RegionKind,
   SkillKey,
@@ -24,7 +23,7 @@ import {
   StepVerdict,
   ZoneKey,
 } from '../../../protocol.js';
-import { DomEvent, DragKind, DragText, Elements, PlanAction, POSITION_AXES, PoseAxis, SteadyChildren } from './elements.js';
+import { DomEvent, DragKind, DragText, Elements, KeyedChildren, PlanAction, SteadyChildren } from './elements.js';
 import { PlanState } from './plan-state.js';
 import { PlanPose } from './poses.js';
 import { seenImageFigures } from './seen-images.js';
@@ -41,6 +40,7 @@ const PLACEMENT_LABELS = Object.freeze({
   [PlacementMode.ZONE]: 'in a zone',
   [PlacementMode.ON_TOP_OF]: 'on top of',
   [PlacementMode.MARKER]: 'at a marker',
+  [PlacementMode.INTO]: 'into a container',
 });
 
 /**
@@ -181,6 +181,7 @@ function valueText(state, step, field, value) {
     if (placement === PlacementMode.MARKER) return pose ? `at a marker at ${poseText(pose, true)}` : NOT_SET;
     if (placement === PlacementMode.ZONE) return `in zone ${zoneText(state, value[DestinationKey.ZONE])}`;
     if (placement === PlacementMode.ON_TOP_OF) return `on top of ${choiceText(state.supportChoices(identifier), value[DestinationKey.OBJECT] ?? NOT_SET)}`;
+    if (placement === PlacementMode.INTO) return `into ${choiceText(state.containerChoices(identifier), value[DestinationKey.OBJECT] ?? NOT_SET)}`;
     return `on ${value[DestinationKey.SURFACE_NAME] ?? `any ${value[DestinationKey.SURFACE_TYPE] ?? 'surface'}`}`;
   }
   if (kind === ActionFieldKind.POSE) return PlanPose.isPose(value) ? poseText(value) : NOT_SET;
@@ -281,10 +282,17 @@ export class StepsView {
   #frame;
 
   /**
-   * Owns the listeners of the shown steps, replaced on every render.
+   * Owns the listeners of the step card being built.
    * @type {Elements}
    */
   #shown;
+
+  /**
+   * The shown step cards and the drop place below them, by step, each kept while it
+   * shows the same, so a drag or click started on one outlives a render.
+   * @type {KeyedChildren}
+   */
+  #cards;
 
   /**
    * The palette's entries, kept while they stay the same, so a drag or click started
@@ -321,6 +329,7 @@ export class StepsView {
     this.palette = this.#frame.create('div', ViewClass.PALETTE);
     this.#paletteEntries = new SteadyChildren(this.palette, document);
     this.list = this.#frame.create('ol', ViewClass.LIST);
+    this.#cards = new KeyedChildren(this.list, document);
     this.#frame.dropTarget(this.list, ViewClass.DRAG_OVER, (text) => this.#dropped(text, this.#editor.state.steps().length));
   }
 
@@ -335,22 +344,42 @@ export class StepsView {
    *   as it stands is not validated.
    */
   render(statuses = [], observations = [], validations = new Map()) {
-    this.#shown.dispose();
-    this.#shown = new Elements(this.#frame.document);
     this.#paletteEntries.show((elements) => this.#paletteEntriesOf(elements));
     const steps = this.#editor.state.steps();
     // a drop on the place below the last step, or on the hint of an empty plan, comes
     // last in the plan as it is when it lands
     const last = (text) => this.#dropped(text, this.#editor.state.steps().length);
+    const place = (className, text) => (elements) => {
+      const item = elements.create('li', className, text);
+      elements.lastingDropTarget(item, ViewClass.DRAG_OVER, last);
+      return item;
+    };
     if (steps.length === 0) {
-      const hint = this.#shown.create('li', ViewClass.DROP, 'Drag actions here, or click them, to build the plan.');
-      this.#shown.lastingDropTarget(hint, ViewClass.DRAG_OVER, last);
-      this.list.replaceChildren(hint);
+      this.#cards.show([{ key: ViewClass.DROP, build: place(ViewClass.DROP, 'Drag actions here, or click them, to build the plan.') }]);
       return;
     }
-    const end = this.#shown.create('li', ViewClass.END_DROP, END_DROP_HINT);
-    this.#shown.lastingDropTarget(end, ViewClass.DRAG_OVER, last);
-    this.list.replaceChildren(...steps.map((step, index) => this.#card(step, index, statuses[index] ?? null, observations[index] ?? new Map(), validations.get(step[PlanStepKey.IDENTIFIER]) ?? null)), end);
+    // a card is kept only for the same step at the same place, so its listeners act on
+    // what it shows
+    this.#cards.show([
+      ...steps.map((step, index) => ({
+        key: `${index}:${JSON.stringify(step)}`,
+        build: (elements) => this.#building(elements, () => this.#card(step, index, statuses[index] ?? null, observations[index] ?? new Map(), validations.get(step[PlanStepKey.IDENTIFIER]) ?? null)),
+      })),
+      { key: ViewClass.END_DROP, build: place(ViewClass.END_DROP, END_DROP_HINT) },
+    ]);
+  }
+
+  /**
+   * @param {Elements} elements Owns the listeners of what is built.
+   * @param {function(): HTMLElement} build Builds a step card with `this.#shown`.
+   * @returns {HTMLElement} The card.
+   */
+  #building(elements, build) {
+    const outer = this.#shown;
+    this.#shown = elements;
+    const card = build();
+    this.#shown = outer;
+    return card;
   }
 
   // %% palette
@@ -637,10 +666,10 @@ export class StepsView {
     const regions = kinds.map((kind) => ({ value: kind, label: REGION_LABELS[kind] ?? kind }));
     const region = StepsView.#value(step, field) ?? {};
     const current = region[DetectionRegionKey.KIND] ?? RegionKind.TABLE;
-    const select = this.#shown.select(PlanAction.STEP_PARAMETER, regions, current, (kind) => this.#edit(() => state.setRegion(identifier, name, kind)));
+    const select = this.#shown.select(PlanAction.STEP_PARAMETER, regions, current, (kind) => this.#edit(() => this.#editor.state.setRegion(identifier, name, kind)));
     const controls = [this.#labelled(step, field, select)];
     if (current === RegionKind.ZONE) controls.push(this.#zonePicker(region[DetectionRegionKey.ZONE], DetectionRegionKey.ZONE, (zone) => this.#set(step, field, { ...region, [DetectionRegionKey.ZONE]: zone })));
-    if (current === RegionKind.MARKER) controls.push(this.#markerRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => state.setTarget(identifier, name, pose))));
+    if (current === RegionKind.MARKER) controls.push(this.#shown.poseRow(region[DetectionRegionKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)), true));
     return controls;
   }
 
@@ -655,31 +684,6 @@ export class StepsView {
     const select = this.#shown.select(PlanAction.STEP_PARAMETER, zones, zone ?? zones[0]?.value, onChange);
     select.dataset.field = key;
     return this.#shown.label('zone', select);
-  }
-
-  /**
-   * @param {Array<number>|undefined} pose A marker's pose.
-   * @param {function(Array<number>): void} onChange Called with the edited pose, before
-   *   it rests on the surface below it.
-   * @returns {HTMLElement} The controls of the marker's position on the surface and its
-   *   heading; its height follows the surface.
-   */
-  #markerRow(pose, onChange) {
-    const elements = this.#shown;
-    const target = pose ?? PlanPose.of(0, 0, 0, 0);
-    const position = PlanPose.position(target);
-    const row = elements.create('div', 'pose-row');
-    row.dataset.marker = 'true';
-    const coordinates = [PoseAxis.X, PoseAxis.Y].map((axis, index) =>
-      elements.number(axis, position[index], PlanAction.POSE, (value) => {
-        const moved = [...position];
-        moved[index] = value;
-        onChange(PlanPose.moved(target, moved));
-      }),
-    );
-    const heading = elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(target)), PlanAction.POSE, (value) => onChange(PlanPose.turned(target, PlanPose.radians(value))));
-    row.append(...coordinates, heading);
-    return row;
   }
 
   /**
@@ -776,7 +780,7 @@ export class StepsView {
    * @param {Object} step A step.
    * @param {Object} field A field accepting a surface.
    * @returns {Array<HTMLElement>} The choice of a pose, a surface, a zone, an object to
-   *   put it on top of or a marker, and its controls.
+   *   put it on top of, a marker or a container to put it into, and its controls.
    */
   #destination(step, field) {
     const elements = this.#shown;
@@ -785,15 +789,15 @@ export class StepsView {
     const name = field[ActionFieldKey.NAME];
     const destination = StepsView.#value(step, field) ?? {};
     const placement = destination[DestinationKey.PLACEMENT] ?? PlacementMode.POSE;
-    const offered = Object.values(PlacementMode).filter((mode) => mode !== PlacementMode.ZONE || state.zones().length > 0);
+    const offered = Object.values(PlacementMode).filter((mode) => (mode !== PlacementMode.ZONE || state.zones().length > 0) && (mode !== PlacementMode.INTO || state.containerChoices(identifier).length > 0 || placement === PlacementMode.INTO));
     const modes = offered.map((mode) => ({ value: mode, label: PLACEMENT_LABELS[mode] }));
-    const controls = [this.#labelled(step, field, elements.select(PlanAction.STEP_PARAMETER, modes, placement, (value) => this.#edit(() => state.setPlacement(identifier, name, value))))];
+    const controls = [this.#labelled(step, field, elements.select(PlanAction.STEP_PARAMETER, modes, placement, (value) => this.#edit(() => this.#editor.state.setPlacement(identifier, name, value))))];
     const update = (changes) => this.#set(step, field, { ...destination, ...changes });
-    if (placement === PlacementMode.POSE) return [...controls, this.#poseRow(destination[DestinationKey.POSE], (pose) => update({ [DestinationKey.POSE]: pose }))];
-    if (placement === PlacementMode.MARKER) return [...controls, this.#markerRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => state.setTarget(identifier, name, pose)))];
+    if (placement === PlacementMode.POSE) return [...controls, this.#shown.poseRow(destination[DestinationKey.POSE], (pose) => update({ [DestinationKey.POSE]: pose }))];
+    if (placement === PlacementMode.MARKER) return [...controls, this.#shown.poseRow(destination[DestinationKey.POSE], (pose) => this.#edit(() => this.#editor.state.setTarget(identifier, name, pose)), true)];
     if (placement === PlacementMode.ZONE) return [...controls, this.#zonePicker(destination[DestinationKey.ZONE], DestinationKey.ZONE, (zone) => update({ [DestinationKey.ZONE]: zone }))];
-    if (placement === PlacementMode.ON_TOP_OF) {
-      const supports = state.supportChoices(identifier);
+    if (placement === PlacementMode.ON_TOP_OF || placement === PlacementMode.INTO) {
+      const supports = placement === PlacementMode.INTO ? state.containerChoices(identifier) : state.supportChoices(identifier);
       const select = elements.select(PlanAction.STEP_PARAMETER, supports, destination[DestinationKey.OBJECT] ?? supports[0]?.value, (value) => update({ [DestinationKey.OBJECT]: value }));
       select.dataset.field = DestinationKey.OBJECT;
       return [...controls, elements.label('object', select)];
@@ -821,33 +825,11 @@ export class StepsView {
     const name = field[ActionFieldKey.NAME];
     const label = elements.create('span', 'field-name', field[ActionFieldKey.LABEL]);
     label.title = field[ActionFieldKey.DOCUMENTATION] || name;
-    const row = this.#poseRow(StepsView.#value(step, field), (pose) => this.#set(step, field, pose));
+    const row = this.#shown.poseRow(StepsView.#value(step, field), (pose) => this.#set(step, field, pose));
     row.dataset.field = name;
     const capture = elements.button('Use the robot’s live pose', PlanAction.USE_LIVE_POSE, () => this.#editor.useLivePose(identifier, name));
     capture.dataset.field = name;
     return [label, row, capture];
-  }
-
-  /**
-   * @param {Array<number>|undefined} pose A pose, or undefined for none yet.
-   * @param {function(Array<number>): void} onChange Called with the edited pose.
-   * @returns {HTMLElement} The controls of the pose's position and heading.
-   */
-  #poseRow(pose, onChange) {
-    const elements = this.#shown;
-    const target = pose ?? PlanPose.of(0, 0, 0, 0);
-    const position = PlanPose.position(target);
-    const row = elements.create('div', 'pose-row');
-    const coordinates = POSITION_AXES.map((axis, index) =>
-      elements.number(axis, position[index], PlanAction.POSE, (value) => {
-        const moved = [...position];
-        moved[index] = value;
-        onChange(PlanPose.moved(target, moved));
-      }),
-    );
-    const heading = elements.number(PoseAxis.YAW, PlanPose.degrees(PlanPose.yaw(target)), PlanAction.POSE, (value) => onChange(PlanPose.turned(target, PlanPose.radians(value))));
-    row.append(...coordinates, heading);
-    return row;
   }
 
   /**
@@ -926,6 +908,7 @@ export class StepsView {
    */
   dispose() {
     this.#paletteEntries.dispose();
+    this.#cards.dispose();
     this.#shown.dispose();
     this.#frame.dispose();
   }

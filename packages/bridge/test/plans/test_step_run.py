@@ -62,7 +62,7 @@ from cramera_protocol.plan_builder import (
 )
 from cramera_protocol.robot_profile import PerceptionSettings, RuntimeCheck, Zone
 from cramera_protocol.viewer import EnvironmentVariable
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix3Dimensional
 from rclpy.executors import MultiThreadedExecutor
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.world import World
@@ -171,7 +171,7 @@ def test_the_steps_of_a_plan_ticked_in_another_process_are_followed_as_they_run(
     other_process.compile(statechart=statechart)
     following = FollowingExecutor(context=context)
     following.compile(statechart=statechart)
-    progress.after_compile(following)
+    progress.after_compile(executor=following)
     while second.life_cycle_state is not LifeCycleValue.RUNNING:
         other_process.tick()
     reported_while_running = [
@@ -357,10 +357,10 @@ class Disturbance:
         """
         world = cube._world
         position = cube.global_pose.position
-        cube.parent_connection.origin = HomogeneousTransformationMatrix.from_xyz_rpy(
-            float(position.x) + offset[0],
-            float(position.y) + offset[1],
-            float(position.z) + offset[2],
+        cube.parent_connection.origin = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=float(position.x) + offset[0],
+            y=float(position.y) + offset[1],
+            z=float(position.z) + offset[2],
             reference_frame=world.root,
         )
         world.notify_state_change()

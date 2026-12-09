@@ -112,6 +112,31 @@ function poseOf(matrix) {
 }
 
 /**
+ * @param {import('../../scene/scene-view.js').SceneView} view A 3D view.
+ * @param {PointerEvent} event A pointer event over its canvas.
+ * @returns {THREE.Raycaster} The ray from the camera through the pointer.
+ */
+export function pointerRay(view, event) {
+  const canvas = view.renderer.domElement.getBoundingClientRect();
+  const pointer = new THREE.Vector2(((event.clientX - canvas.left) / canvas.width) * 2 - 1, 1 - ((event.clientY - canvas.top) / canvas.height) * 2);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(pointer, view.camera);
+  return ray;
+}
+
+/**
+ * @param {import('../../scene/scene-view.js').SceneView} view A 3D view.
+ * @param {PointerEvent} event A pointer event over its canvas.
+ * @param {number} height The height of a horizontal plane, in metres.
+ * @returns {Array<number>|null} Where the pointer meets the plane, `[x, y]`, or null
+ *   when it looks past it.
+ */
+export function planePoint(view, event, height) {
+  const point = pointerRay(view, event).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -height), new THREE.Vector3());
+  return point ? [point.x, point.y] : null;
+}
+
+/**
  * @param {Array<number>} first A pose.
  * @param {Array<number>} second Another pose.
  * @returns {boolean} Whether both agree to a tenth of a millimetre.
@@ -540,7 +565,7 @@ export class FurnitureArranger {
     }
     press.moved ||= Math.hypot(event.clientX - press.press.x, event.clientY - press.press.y) > CLICK_DISTANCE;
     if (!press.moved) return;
-    const point = this.#planePoint(event, press.height);
+    const point = planePoint(this.#view, event, press.height);
     if (!point) return;
     placeLink(press.link, [point[0] + press.offset[0], point[1] + press.offset[1], ...press.start.slice(2)]);
     this.#showHighlight();
@@ -586,23 +611,11 @@ export class FurnitureArranger {
 
   /**
    * @param {PointerEvent} event A pointer event over the canvas.
-   * @returns {THREE.Raycaster} The ray from the camera through the pointer.
-   */
-  #ray(event) {
-    const canvas = this.#view.renderer.domElement.getBoundingClientRect();
-    const pointer = new THREE.Vector2(((event.clientX - canvas.left) / canvas.width) * 2 - 1, 1 - ((event.clientY - canvas.top) / canvas.height) * 2);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(pointer, this.#view.camera);
-    return ray;
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
    * @returns {{link: THREE.Object3D, point: THREE.Vector3}|null} The nearest movable
    *   link under the pointer and where the pointer meets it, or null.
    */
   #hitAt(event) {
-    const ray = this.#ray(event);
+    const ray = pointerRay(this.#view, event);
     const candidates = this.#links.filter((link) => ray.ray.intersectsBox(ownBounds(link)));
     let nearest = null;
     for (const link of candidates) {
@@ -619,16 +632,6 @@ export class FurnitureArranger {
   #ownerOf(object) {
     for (let current = object; current; current = current.parent) if (current.isURDFLink) return current;
     return null;
-  }
-
-  /**
-   * @param {PointerEvent} event A pointer event over the canvas.
-   * @param {number} height The height of a horizontal plane, in metres.
-   * @returns {Array<number>|null} Where the pointer meets the plane, `[x, y]`, or null.
-   */
-  #planePoint(event, height) {
-    const point = this.#ray(event).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -height), new THREE.Vector3());
-    return point ? [point.x, point.y] : null;
   }
 
   /**

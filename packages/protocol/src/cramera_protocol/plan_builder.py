@@ -176,6 +176,18 @@ class PlanBuilderRoute(StrEnum):
     cancelled; a post answers with the validation cancellation.
     """
 
+    VALIDATE_PREVIEW = "validate/preview"
+    """
+    The motion of each step the validation started last grounded so far, which the page
+    plays back while it waits; a get answers with the validation preview.
+    """
+
+    SHARED_PLAN = "shared-plan"
+    """
+    The plan an agent works on, shared with the open pages: a get answers with the
+    shared plan, a posted shared plan replaces it.
+    """
+
     CHECK = "check"
     """
     The grounding and check service's entry: validates a posted plan as
@@ -247,6 +259,46 @@ class PlanBuilderRoute(StrEnum):
     """
     Puts every body of an environment back where its bundle places it; a posted layout
     reset answers with the empty layout.
+    """
+
+
+class PlanBuilderTopic(StrEnum):
+    """
+    The plan builder's topics of the viewer's update stream, each named
+    ``plan-builder/<topic>`` there; each follows the route of the same answer.
+    """
+
+    RUN = "run"
+    """
+    The state of the demo started last, as :attr:`PlanBuilderRoute.RUN` answers it.
+    """
+
+    POSTURE = "posture"
+    """
+    The real robot's posture, as :attr:`PlanBuilderRoute.POSTURE` answers it.
+    """
+
+    LAYOUTS = "layouts"
+    """
+    Where a person moved each environment's furniture, as the catalog's layouts.
+    """
+
+    SHARED_PLAN = "shared-plan"
+    """
+    The plan an agent works on, as :attr:`PlanBuilderRoute.SHARED_PLAN` answers it.
+    """
+
+    VALIDATION_PREVIEW = "validation-preview"
+    """
+    The motion of the validation started last, as
+    :attr:`PlanBuilderRoute.VALIDATE_PREVIEW` answers it.
+    """
+
+    LIVE = "live"
+    """
+    The prefix of the reads of the live publisher the plan builder's runs and staged
+    twin publish on: ``plan-builder/live/<route>`` follows that publisher's route as
+    the viewer's ``live/<route>`` follows the default one.
     """
 
 
@@ -326,6 +378,13 @@ class PlacementMode(StrEnum):
     surface the marker snapped to.
     """
 
+    INTO = "into"
+    """
+    Into a container object, such as a tote: let go from above its rim over a free spot
+    of its floor, found when the plan is grounded, so it comes to rest inside and moves
+    with the container from then on.
+    """
+
 
 class DestinationKey(StrEnum):
     """
@@ -359,7 +418,12 @@ class DestinationKey(StrEnum):
 
     OBJECT = "object"
     """
-    The object the step puts its object on top of.
+    The object the step puts its object on top of, or into.
+    """
+
+    CONTAINER = "container"
+    """
+    The container a pose found once the plan was grounded lets its object go into.
     """
 
 
@@ -405,19 +469,27 @@ class Destination(JsonDocument):
     object: Optional[str] = document_field(DestinationKey.OBJECT, default=None)
     """
     The identity of the object, or the reference to the object a detection finds, that
-    the step puts its object on top of.
+    the step puts its object on top of or into.
+    """
+
+    container: Optional[str] = document_field(DestinationKey.CONTAINER, default=None)
+    """
+    For a pose an :attr:`PlacementMode.INTO` destination resolved to once the plan was
+    grounded, the identity of the container the object is let go into there, which it
+    comes to rest in; None for any other destination.
     """
 
     @property
     def is_grounded_late(self) -> bool:
         """
         Whether the pose the object goes to is only known once the plan is grounded: in
-        a zone, on top of an object or at a marker.
+        a zone, on top of an object, at a marker or into a container.
         """
         return self.placement in (
             PlacementMode.ZONE,
             PlacementMode.ON_TOP_OF,
             PlacementMode.MARKER,
+            PlacementMode.INTO,
         )
 
 
@@ -1316,6 +1388,16 @@ class PlannedRobotKey(StrEnum):
     The robot's start posture.
     """
 
+    HELD_OBJECTS = "heldObjects"
+    """
+    The objects the robot's grippers hold when it starts.
+    """
+
+    CONTINUED_FROM = "continuedFrom"
+    """
+    The mode of the run whose end the robot starts from.
+    """
+
     STEPS = "steps"
     """
     The robot's plan.
@@ -1353,7 +1435,28 @@ class PlannedRobot(JsonDocument):
         PlannedRobotKey.JOINT_POSITIONS, default_factory=dict
     )
     """
-    Start values of the robot's joints by their full names.
+    Start values of the robot's joints by their full names. A robot given none starts
+    a simulated run with its arms parked; one given a posture, as a plan continued from
+    where a run left the robot is, starts in it.
+    """
+
+    held_objects: Dict[str, str] = document_field(
+        PlannedRobotKey.HELD_OBJECTS, default_factory=dict
+    )
+    """
+    The objects of the plan the robot's grippers hold when it starts, as a run that
+    picked them up left them: the full name of the tool frame each hangs from, by the
+    object's identity.
+    """
+
+    continued_from: Optional[RunMode] = document_field(
+        PlannedRobotKey.CONTINUED_FROM, default=None
+    )
+    """
+    The mode of the simulated run the robot's start pose, posture and held objects were
+    taken from, as a plan continued from where a run left the robot has them; None for a
+    robot the plan starts otherwise. A run of another mode may not hold the objects as
+    that run did, as with and without physics a gripper holds an object differently.
     """
 
     steps: List[PlanStep] = document_field(PlannedRobotKey.STEPS, default_factory=list)
@@ -2439,6 +2542,11 @@ class ObjectModelKey(StrEnum):
     The address of the model's picture.
     """
 
+    CONTAINER = "container"
+    """
+    Whether the model holds things a step puts into it.
+    """
+
 
 @dataclass(kw_only=True)
 class ObjectModel(JsonDocument):
@@ -2472,6 +2580,13 @@ class ObjectModel(JsonDocument):
     """
     The model's picture, relative to the plan builder's routes, or None while it has
     none.
+    """
+
+    container: Optional[bool] = document_field(ObjectModelKey.CONTAINER, default=None)
+    """
+    True for a model that holds things a step puts into it, as its library's
+    collection says (a frame for a container volume); None, and left out, for any
+    other.
     """
 
 
@@ -2712,7 +2827,9 @@ class PlanBuilderCatalog(JsonDocument):
     Whether developer mode may run unvalidated plans on the real robot.
     """
 
-    twin: Optional[PlanDocument] = document_field(PlanBuilderCatalogKey.TWIN, default=None)
+    twin: Optional[PlanDocument] = document_field(
+        PlanBuilderCatalogKey.TWIN, default=None
+    )
     """
     The deployment's world as its plans start from it, which the viewer's scene page
     shows and a new plan copies: the profile's environment, its robot and, in

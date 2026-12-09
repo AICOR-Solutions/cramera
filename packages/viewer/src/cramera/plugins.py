@@ -23,6 +23,7 @@ from cramera.http.routing import (
 )
 from cramera.locations import DataLocations
 from cramera.scenes import SceneCatalog
+from cramera.updates import Topic
 from cramera_protocol.live import Capability
 from cramera_protocol.version import ProtocolVersion
 from cramera_protocol.viewer import (
@@ -35,7 +36,7 @@ from cramera_protocol.viewer import (
 
 # %% plugin interface
 
-PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=3)
+PLUGIN_API_VERSION = ProtocolVersion(major=1, minor=4)
 """
 The version of the plugin API this viewer offers: :class:`ViewerPlugin` and the
 facade :mod:`cramera_plan_builder.plugin_api`. A plugin written for another major
@@ -239,6 +240,15 @@ class ViewerPlugin(ABC):
         """
         :param context: What the viewer offers the plugin.
         :return: The plugin's routes; none by default.
+        """
+        return []
+
+    def topics(self) -> List[Topic]:
+        """
+        Called once the plugin's routes are built.
+
+        :return: The values the plugin's pages follow in the viewer's update stream,
+            each named ``<plugin>/<name>`` there; none by default.
         """
         return []
 

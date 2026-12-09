@@ -11,14 +11,17 @@ from pathlib import Path
 
 from types import MappingProxyType
 
-from typing_extensions import Dict, List, Type
+import numpy as np
+from typing_extensions import Dict, List, Optional, Type
 
 from cramera_bridge.scenes.bundle_world import ColorText, PoseText
 from cramera_bridge.scenes.environment import SceneEnvironment
 from cramera_bridge.plans.object_annotations import ContributedAnnotations
+from cramera_bridge.plans.object_bodies import ObjectBodies
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.plans.objects import ObjectGrasp, ObjectLibraries
-from cramera_bridge.plans.workspace import cram_object_directory
+from cramera_bridge.exceptions import ObjectMeshesNotInstalled
+from cramera_bridge.plans.workspace import OBJECT_DIRECTORY, OBJECT_PACKAGE_URI
 from cramera_protocol.plan_builder import PlannedObject
 from cramera_protocol.robot_profile import GraspClosingAxis
 from semantic_digital_twin.adapters.package_resolver import (
@@ -26,7 +29,12 @@ from semantic_digital_twin.adapters.package_resolver import (
     PackageUriResolver,
     SearchPathFileResolver,
 )
-from krrood_spatial_math.spatial_types import Point3, Pose, RotationMatrix, Vector3
+from krrood_spatial_math.spatial_types import (
+    Point3Dimensional,
+    Pose3Dimensional,
+    RotationMatrix,
+    Vector3Dimensional,
+)
 from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.exceptions import NoGraspGeometry
@@ -87,7 +95,9 @@ class PlannedGraspable(IsGraspable):
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(cls)
+            for annotation in body._world.get_semantic_annotations_by_type(
+                semantic_annotation_type=cls
+            )
             if annotation.root is body
         ]
         return annotation
@@ -126,32 +136,139 @@ class PlannedGraspableFromAbove(PlannedGraspable):
         :raises NoGraspGeometry: When the object has no collision geometry.
         """
         if not self.root.has_collision():
-            raise NoGraspGeometry(self)
-        bounding_box = self.root.collision.as_bounding_box_collection_in_frame(
-            self.root
+            raise NoGraspGeometry(graspable=self)
+        bounding_box = self.root.collision.bounding_box_collection_in_frame(
+            reference_frame=self.root
         ).bounding_box()
         return [
             GraspCandidate(
-                self,
-                Pose(
-                    position=Point3(
+                graspable=self,
+                grasp_pose=Pose3Dimensional(
+                    position=Point3Dimensional(
                         (bounding_box.min_x + bounding_box.max_x) / 2,
                         (bounding_box.min_y + bounding_box.max_y) / 2,
                         bounding_box.max_z - self.grasp_depth,
                         reference_frame=self.root,
                     ),
                     orientation=RotationMatrix.from_vectors(
-                        x=Vector3.NEGATIVE_Z(),
+                        x=Vector3Dimensional.NEGATIVE_Z(),
                         y=(
-                            Vector3.Y()
+                            Vector3Dimensional.Y()
                             if self.closing_axis is GraspClosingAxis.Y
-                            else Vector3.X()
+                            else Vector3Dimensional.X()
                         ),
                     ).quaternion,
                     reference_frame=self.root,
                 ),
             )
         ]
+
+
+@dataclass(eq=False)
+class PlannedGraspableAtFrame(PlannedGraspable):
+    """
+    A free object of a plan held at a frame its model names for a gripper, such as the
+    rail across the top of a tote: from straight above the frame, the fingers closing
+    along the frame's x-axis.
+    """
+
+    grasp_frame: str = ""
+    """
+    The name of the frame's link in the model's description, below the object's
+    identity.
+    """
+
+    def frame_body(self) -> Body:
+        """
+        :return: The link of :attr:`grasp_frame` of this object.
+        :raises NoGraspGeometry: When the object has no such link.
+        """
+        prefix = f"{self.root.name.name}{PREFIX_SEPARATOR}"
+        for body in self.root._world.bodies:
+            if body.name.name == self.grasp_frame and body.name.prefix == prefix:
+                return body
+        raise NoGraspGeometry(graspable=self)
+
+    def default_grasp_candidates(self) -> List[GraspCandidate]:
+        """
+        :return: The grasp approaching straight down the frame's z-axis to its origin,
+            closing along its x-axis, relative to the object's root, which closes to the
+            width of the part held there, see :class:`FrameGraspCandidate`.
+        :raises NoGraspGeometry: When the object has no link of :attr:`grasp_frame`.
+        """
+        frame = self.frame_body()
+        frame_T_grasp = Pose3Dimensional(
+            orientation=RotationMatrix.from_vectors(
+                x=Vector3Dimensional.NEGATIVE_Z(), y=Vector3Dimensional.X()
+            ).quaternion,
+            reference_frame=frame,
+        )
+        grasp_pose = self.root._world.transform(spatial_object=frame_T_grasp, target_frame=self.root)
+        return [
+            FrameGraspCandidate(
+                graspable=self,
+                grasp_pose=grasp_pose,
+                held_width=self.held_width(grasp_pose.to_np()),
+            )
+        ]
+
+    def held_width(self, root_T_grasp: np.ndarray) -> Optional[float]:
+        """
+        :param root_T_grasp: The grasp in the object's root frame.
+        :return: How wide, along the axis the fingers close along, the collision shapes
+            reaching to within :data:`GRASPED_PART_MARGIN` of the grasp point stand
+            together, such as a tote's rail; None where none does.
+        """
+        point = root_T_grasp[:3, 3]
+        closing = np.abs(root_T_grasp[:3, 1])
+        held = [
+            box
+            for box in ObjectBodies(self.root).boxes_in_frame(self.root)
+            if np.all(
+                point
+                >= np.array([box.min_x, box.min_y, box.min_z]) - GRASPED_PART_MARGIN
+            )
+            and np.all(
+                point
+                <= np.array([box.max_x, box.max_y, box.max_z]) + GRASPED_PART_MARGIN
+            )
+        ]
+        if not held:
+            return None
+        low = np.min([[box.min_x, box.min_y, box.min_z] for box in held], axis=0)
+        high = np.max([[box.max_x, box.max_y, box.max_z] for box in held], axis=0)
+        return float(closing @ (high - low))
+
+
+GRASPED_PART_MARGIN = 0.01
+"""
+How far, in metres, a collision shape of an object held at a grip frame may lie from the
+grasp point to count as the part the fingers close on.
+"""
+
+
+@dataclass(eq=False)
+class FrameGraspCandidate(GraspCandidate):
+    """
+    A grasp at a grip frame, whose fingers close on the part of the object at the frame,
+    such as a tote's rail, rather than across the whole object.
+    """
+
+    held_width: Optional[float] = None
+    """
+    How wide the part held stands along the closing axis, in metres; None for the
+    whole object's width.
+    """
+
+    @property
+    def width_along_closing_axis(self) -> float:
+        """
+        Differs from :attr:`GraspCandidate.width_along_closing_axis` in measuring the
+        part held, where it is known.
+        """
+        if self.held_width is None:
+            return super().width_along_closing_axis
+        return self.held_width
 
 
 GRASPABLE_TYPES: MappingProxyType[ObjectGrasp, Type[PlannedGraspable]] = (
@@ -191,9 +308,9 @@ class PlannedObjects:
     The objects.
     """
 
-    directory: Path = field(default_factory=cram_object_directory)
+    directory: Optional[Path] = field(default=OBJECT_DIRECTORY)
     """
-    The directory of the object meshes.
+    The directory of the object meshes, None where their package is not installed.
     """
 
     libraries: ObjectLibraries = field(default_factory=ObjectLibraries.of_environment)
@@ -217,6 +334,8 @@ class PlannedObjects:
             root, each annotated as its library's collection names, else as graspable as
             its model is taken hold of.
         :return: Each object's body, a library model's root link, by its identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         bodies = {
             planned.identifier: self.spawn_one(world, planned)
@@ -225,7 +344,7 @@ class PlannedObjects:
         with world.modify_world():
             for planned in self.objects:
                 world.add_semantic_annotation(
-                    self.annotation(planned=planned, body=bodies[planned.identifier])
+                    semantic_annotation=self.annotation(planned=planned, body=bodies[planned.identifier])
                 )
         return bodies
 
@@ -234,11 +353,15 @@ class PlannedObjects:
         :param planned: An object of the plan.
         :param body: Its body.
         :return: A new annotation of the body: the one its library's collection names,
-            else the graspable one of how its model is taken hold of.
+            else the graspable one held at the frame the collection names for a
+            gripper, else the graspable one of how its model is taken hold of.
         """
         contributed = self.libraries.contributed_annotation(model=planned.model)
         if contributed is not None:
             return self.annotations.named(contributed)(root=body)
+        grasp_frame = self.libraries.grasp_frame_of(planned.model)
+        if grasp_frame is not None:
+            return PlannedGraspableAtFrame(root=body, grasp_frame=grasp_frame)
         graspable = GRASPABLE_TYPES[self.libraries.grasp_of(planned.model)](root=body)
         if isinstance(graspable, PlannedGraspableFromAbove):
             graspable.closing_axis = self.grasp_closing_axis
@@ -253,7 +376,7 @@ class PlannedObjects:
         """
         (annotation,) = [
             annotation
-            for annotation in body._world.get_semantic_annotations_by_type(HasRootBody)
+            for annotation in body._world.get_semantic_annotations_by_type(semantic_annotation_type=HasRootBody)
             if annotation.root is body
         ]
         return annotation
@@ -265,20 +388,24 @@ class PlannedObjects:
         :return: Its body, free to move and named by the object's identity: the mesh's,
             or the root link of the URDF of a library model, whose other links are named
             below the identity.
+        :raises ObjectMeshesNotInstalled: For a mesh where the object meshes are not
+            installed.
         """
         path = self.libraries.path_of(planned.model, self.directory)
+        if path is None:
+            raise ObjectMeshesNotInstalled(OBJECT_PACKAGE_URI)
         pose = PoseText(planned.pose).native(world.root)
         if path.suffix.lower() != URDF_SUFFIX:
             return BodySpecification.mesh(
-                planned.identifier,
-                str(path),
+                name=planned.identifier,
+                filename=str(path),
                 color=(
                     ColorText(planned.color).native()
                     if planned.color is not None
                     else None
                 ),
                 connection_specification=Connection6DoFSpecification(),
-            ).spawn(world, parent_T_self=pose)
+            ).spawn(world=world, parent_T_self=pose)
         # a library model names its meshes relative to its URDF, not to the process
         resolver = CompositePathResolver(
             resolvers=[
@@ -287,18 +414,18 @@ class PlannedObjects:
             ]
         )
         model = URDFParser.from_file(
-            str(path),
+            file_path=str(path),
             prefix=planned.identifier + PREFIX_SEPARATOR,
             path_resolver=resolver,
         ).create_world()
         # the live world names the object as the plan does, as for a mesh
-        model.root.name = PrefixedName(planned.identifier)
+        model.root.name = PrefixedName(name=planned.identifier)
         root = model.root.id
         with world.modify_world():
             connection = Connection6DoF.create_with_dofs(
                 world=world, parent=world.root, child=model.root
             )
-            world.merge_world(model, root_connection=connection)
-        body = world.get_kinematic_structure_entity_by_id(root)
+            world.merge_world(other=model, root_connection=connection)
+        body = world.get_kinematic_structure_entity_by_id(entity_id=root)
         body.parent_connection.origin = pose
         return body

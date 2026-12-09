@@ -19,6 +19,7 @@ from pathlib import Path
 
 from typing_extensions import Any, Dict, List, Mapping, Optional, Self
 
+from cramera_protocol.document import JsonDocument, document_field, extension_field
 from cramera_protocol.version import UNVERSIONED, ProtocolVersion
 
 # %% names
@@ -128,6 +129,52 @@ class CollectionKey(StrEnum):
     Since format 1.2.
     """
 
+    FRAMES = "frames"
+    """
+    The frames a model's description names for a purpose, such as where a gripper holds
+    it or the volume it holds things in, see :class:`CollectionFrame`; left out for a
+    model of none.
+    """
+
+
+class FrameKey(StrEnum):
+    """
+    The keys of a frame a collection entry names.
+    """
+
+    NAME = "name"
+    """
+    The frame's link in the model's description.
+    """
+
+    LINK = "link"
+    """
+    The link the frame is fixed to.
+    """
+
+    PURPOSE = "purpose"
+    """
+    What the frame is for, see :class:`FramePurpose`.
+    """
+
+
+class FramePurpose(StrEnum):
+    """
+    What a frame of a model is for, of those the plan builder acts on; a collection may
+    name others, which are kept as written.
+    """
+
+    GRASP = "grasp"
+    """
+    Where a parallel gripper holds the model, coming down from above and closing along
+    the frame's x-axis, such as the rail across the top of a tote.
+    """
+
+    CONTAINER_VOLUME = "container_volume"
+    """
+    The model holds things put into it from above, such as a tote or a box.
+    """
+
 
 class CategoryKey(StrEnum):
     """
@@ -151,6 +198,33 @@ The collection format version this package reads and writes.
 """
 
 # %% collections
+
+
+@dataclass(kw_only=True)
+class CollectionFrame(JsonDocument):
+    """
+    A frame a model's description names for a purpose.
+    """
+
+    name: str = document_field(FrameKey.NAME)
+    """
+    The frame's link in the model's description.
+    """
+
+    link: Optional[str] = document_field(FrameKey.LINK, default=None)
+    """
+    The link the frame is fixed to, or None where the entry does not say.
+    """
+
+    purpose: str = document_field(FrameKey.PURPOSE)
+    """
+    What the frame is for, one of :class:`FramePurpose` or another word kept as written.
+    """
+
+    unknown: Dict[str, Any] = extension_field()
+    """
+    The keys this reader does not know, kept as written.
+    """
 
 
 @dataclass(frozen=True)
@@ -194,6 +268,11 @@ class CollectionEntry:
     The registry identifier of the annotation its objects carry, or None.
     """
 
+    frames: List[CollectionFrame] = field(default_factory=list)
+    """
+    The frames its description names for a purpose.
+    """
+
     unknown: Dict[str, Any] = field(default_factory=dict)
     """
     The keys this reader does not know, kept as written.
@@ -214,7 +293,33 @@ class CollectionEntry:
             description=data.get(CollectionKey.DESCRIPTION),
             category=data.get(CollectionKey.CATEGORY),
             annotation=data.get(CollectionKey.ANNOTATION),
+            frames=[
+                CollectionFrame.from_json(frame)
+                for frame in data.get(CollectionKey.FRAMES, [])
+            ],
             unknown={key: value for key, value in data.items() if key not in known},
+        )
+
+    def grasp_frame(self) -> Optional[str]:
+        """
+        :return: The first frame a gripper holds the model at, or None for a model of
+            none.
+        """
+        return next(
+            (
+                frame.name
+                for frame in self.frames
+                if frame.purpose == FramePurpose.GRASP
+            ),
+            None,
+        )
+
+    def is_container(self) -> bool:
+        """
+        :return: Whether the model holds things put into it from above.
+        """
+        return any(
+            frame.purpose == FramePurpose.CONTAINER_VOLUME for frame in self.frames
         )
 
     def to_json(self) -> Dict[str, Any]:
@@ -235,52 +340,33 @@ class CollectionEntry:
             data[CollectionKey.CATEGORY.value] = self.category
         if self.annotation is not None:
             data[CollectionKey.ANNOTATION.value] = self.annotation
+        if self.frames:
+            data[CollectionKey.FRAMES.value] = [
+                frame.to_json() for frame in self.frames
+            ]
         return {**data, **self.unknown}
 
 
-@dataclass(frozen=True)
-class CollectionCategory:
+@dataclass(kw_only=True)
+class CollectionCategory(JsonDocument):
     """
     One category of a collection.
     """
 
-    key: str
+    key: str = document_field(CategoryKey.KEY)
     """
     The key its models name.
     """
 
-    title: str
+    title: str = document_field(CategoryKey.TITLE)
     """
     Its name for people.
     """
 
-    unknown: Dict[str, Any] = field(default_factory=dict)
+    unknown: Dict[str, Any] = extension_field()
     """
     The keys this reader does not know, kept as written.
     """
-
-    @classmethod
-    def from_json(cls, data: Dict[str, Any]) -> Self:
-        """
-        :param data: A category of a collection file.
-        :return: The category.
-        """
-        known = {key.value for key in CategoryKey}
-        return cls(
-            key=data[CategoryKey.KEY],
-            title=data[CategoryKey.TITLE],
-            unknown={key: value for key, value in data.items() if key not in known},
-        )
-
-    def to_json(self) -> Dict[str, Any]:
-        """
-        :return: The category as a collection file holds it.
-        """
-        return {
-            CategoryKey.KEY.value: self.key,
-            CategoryKey.TITLE.value: self.title,
-            **self.unknown,
-        }
 
 
 @dataclass(frozen=True)

@@ -196,7 +196,6 @@ function objectNames(target) {
 export function unseenSentence(steps) {
   if (steps.length === 0) return '';
   const named = steps.map((step) => `${step.name} (${step.unseen.join(', ')})`).join(', ');
-  if (steps.length === 1) return `Not confirmed by the camera: ${named}.`;
   return `Not confirmed by the camera: ${named}.`;
 }
 
@@ -369,11 +368,8 @@ export class RunProgress {
    */
   #apply(event) {
     const kind = event[RunEventKey.KIND];
-    if (kind === RunEventKind.PERCEPTION) {
-      this.#applyPerception(event);
-      return;
-    }
-    if (kind === RunEventKind.STEP) this.#applyStep(event);
+    if (kind === RunEventKind.PERCEPTION) this.#applyPerception(event);
+    else if (kind === RunEventKind.STEP) this.#applyStep(event);
     else if (kind === RunEventKind.MONITOR) this.#applyMonitor(event);
     else if (kind === RunEventKind.PERCEIVED) {
       const target = event[RunEventKey.TARGET];
@@ -422,9 +418,7 @@ export class RunProgress {
     step.attempt = event[RunEventKey.ATTEMPT] ?? step.attempt;
     step.attempts = event[RunEventKey.ATTEMPTS] ?? step.attempts;
     step.arm = event[RunEventKey.ARM] ?? step.arm;
-    if (step.state === StepState.RUNNING) {
-      step.nextAttempt = null;
-    }
+    if (step.state === StepState.RUNNING) step.nextAttempt = null;
     if ([StepState.RETRYING, StepState.FAILED].includes(step.state)) {
       step.reason = event[RunEventKey.REASON] ?? null;
       step.nextAttempt = event[RunEventKey.NEXT_ATTEMPT] ?? null;

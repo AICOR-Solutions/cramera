@@ -17,6 +17,7 @@ import {
   PlanStepKey,
   RobotModelKey,
   RobotProfileKey,
+  RunMode,
   SkillKey,
   StepConstraintKey,
 } from 'cramera-viewer/protocol.js';
@@ -379,6 +380,69 @@ test('an object takes a pose and a colour', () => {
   assert.equal(state.object(milk)[PlannedObjectKey.COLOR], '#ff0000');
   state.setObjectColor(milk, null);
   assert.equal(state.object(milk)[PlannedObjectKey.COLOR], undefined);
+});
+
+// %% what a robot holds
+
+const TOOL_FRAME = 'robot_1/l_gripper_tool_frame';
+
+/**
+ * @returns {{state: PlanState, robot: string, milk: string, knife: string}} A plan
+ *   whose robot starts holding the milk, beside a knife.
+ */
+function holdingMilk() {
+  const state = PlanState.empty(catalog(), 'lab', 'pr2');
+  const robot = state.activeRobot()[PlannedRobotKey.IDENTIFIER];
+  const milk = state.addObject(objectModel(state, 1)[ObjectModelKey.IDENTIFIER]);
+  const knife = state.addObject(objectModel(state, 0)[ObjectModelKey.IDENTIFIER]);
+  state.setRobotHeldObjects(robot, { [milk]: TOOL_FRAME });
+  return { state, robot, milk, knife };
+}
+
+const held = (state, robot) => state.robot(robot)[PlannedRobotKey.HELD_OBJECTS];
+
+test('a robot starts holding the objects it is given', () => {
+  const { state, robot, milk } = holdingMilk();
+  assert.deepEqual(held(state, robot), { [milk]: TOOL_FRAME });
+  assert.equal(state.document[PlanKey.ROBOTS][0][PlannedRobotKey.HELD_OBJECTS][milk], TOOL_FRAME);
+});
+
+test('moving a held object takes it out of the gripper, moving another keeps it there', () => {
+  const { state, robot, milk, knife } = holdingMilk();
+  state.setObjectPose(knife, PlanPose.of(1, 2, 3, 0));
+  assert.deepEqual(held(state, robot), { [milk]: TOOL_FRAME });
+  state.setObjectPose(milk, PlanPose.of(1, 2, 3, 0));
+  assert.deepEqual(held(state, robot), {});
+});
+
+test('removing a held object takes it out of the gripper', () => {
+  const { state, robot, milk } = holdingMilk();
+  state.removeObject(milk);
+  assert.deepEqual(held(state, robot), {});
+});
+
+test('a robot changing its model or its posture holds nothing', () => {
+  const posed = holdingMilk();
+  posed.state.setRobotPosture(posed.robot, { 'robot_1/torso_lift_joint': 0.1 });
+  assert.deepEqual(held(posed.state, posed.robot), {});
+  const changed = holdingMilk();
+  changed.state.setRobotModel(changed.robot, 'tracy');
+  assert.deepEqual(held(changed.state, changed.robot), {});
+});
+
+test('a robot remembers the mode of the run it was continued from until its posture or model changes', () => {
+  const continued = (state, robot) => state.robot(robot)[PlannedRobotKey.CONTINUED_FROM];
+  const posed = holdingMilk();
+  posed.state.setRobotContinuedFrom(posed.robot, RunMode.PERFORM);
+  assert.equal(continued(posed.state, posed.robot), RunMode.PERFORM);
+  posed.state.setObjectPose(posed.milk, PlanPose.of(1, 2, 3, 0));
+  assert.equal(continued(posed.state, posed.robot), RunMode.PERFORM);
+  posed.state.setRobotPosture(posed.robot, { 'robot_1/torso_lift_joint': 0.1 });
+  assert.equal(PlannedRobotKey.CONTINUED_FROM in posed.state.robot(posed.robot), false);
+  const changed = holdingMilk();
+  changed.state.setRobotContinuedFrom(changed.robot, RunMode.SIMULATE);
+  changed.state.setRobotModel(changed.robot, 'tracy');
+  assert.equal(continued(changed.state, changed.robot), undefined);
 });
 
 test('fields are set and left out', () => {
