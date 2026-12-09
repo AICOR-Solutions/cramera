@@ -107,6 +107,25 @@ def test_the_gripper_action_servers_are_those_the_robot_s_grippers_name(tracy):
     )
 
 
+def test_a_robot_whose_grippers_serve_no_actions_names_no_gripper_server(tmp_path):
+    path = tmp_path / "profile.json"
+    path.write_text(
+        json.dumps(
+            {
+                RobotProfileKey.ROBOT: "franka_mobile_fr3_duo",
+                RobotProfileKey.LABEL: "Franka Mobile FR3 Duo",
+                RobotProfileKey.REAL_ROBOT: {
+                    RealRobotSettingsKey.COMMANDING_GISKARD: COMMANDING,
+                },
+            }
+        )
+    )
+
+    interface = RealRobotInterface.configured(environment_of(path))
+
+    assert interface.gripper_action_servers == ()
+
+
 def test_each_arm_is_commanded_as_many_velocities_as_it_has_joints(tracy):
     assert tracy.arm_commands == (
         ArmCommand(topic=TracyVelocityCommandTopic.LEFT_ARM.value, joints=6),
