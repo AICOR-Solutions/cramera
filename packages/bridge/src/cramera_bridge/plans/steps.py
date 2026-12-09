@@ -61,6 +61,7 @@ from krrood_spatial_math.spatial_types import Pose3Dimensional
 from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.world_description.world_entity import (
     Body,
+    KinematicStructureEntity,
     SemanticAnnotation,
 )
 
@@ -543,18 +544,55 @@ class StepArguments:
         """
         :param identifier: The object's identity.
         :param graspable: Its annotation.
-        :return: The grasp of the object closest to where the robot stands, approached
-            most directly from the robot's side.
+        :return: The grasp of the object closest to where it is grasped from, see
+            :meth:`grasped_from`, approached most directly from there.
         :raises ObjectNotGraspable: When the object offers no grasp.
         """
         closest = GraspsByCloseness(
             graspable=graspable,
-            standing_position=Pose2Dimensional(reference_frame=self.context.robot.root),
+            standing_position=Pose2Dimensional(reference_frame=self.grasped_from()),
             number_of_grasps=1,
         )()
         if not closest:
             raise ObjectNotGraspable(identifier)
         return closest[0]
+
+    def grasped_from(self) -> KinematicStructureEntity:
+        """
+        :return: The shoulder of the one arm the step names, or of the only arm an
+            automatic choice leaves it, so each arm of a robot with several takes an
+            object by the grasp on its own side; else the robot's root, where it
+            stands.
+        """
+        robot = self.context.robot
+        robot_arms = RobotArms(
+            robot, near=self.acted_on(), takes_hold=self.takes_hold()
+        )
+        values = self.values()
+        for offered in self.single_arm_fields():
+            given = values.get(offered.name)
+            arm = None if given is None else self.only_arm(robot_arms, given)
+            if arm is not None:
+                return robot_arms.shoulder(arm)
+        return robot.root
+
+    def only_arm(self, robot_arms: RobotArms, given: str) -> Optional[Arm]:
+        """
+        :param robot_arms: The robot's arms, as the step chooses among them.
+        :param given: The arm a field of the step names.
+        :return: The arm on the side it names, or the only one an automatic choice
+            leaves; None when it names several or the robot has no arm on its side.
+        """
+        robot = robot_arms.robot
+        choice = ENUM_NAMES.member(Arms, given)
+        if choice is Arms.LEFT:
+            return robot.get_left_arm_if_specified()
+        if choice is Arms.RIGHT:
+            return robot.get_right_arm_if_specified()
+        if choice is Arms.AUTOMATIC:
+            arms = robot_arms.arms(Arms.AUTOMATIC)
+            return arms[0] if len(arms) == 1 else None
+        return None
 
     def native(self, planned: PlannedPose) -> Pose3Dimensional:
         """

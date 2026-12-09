@@ -22,7 +22,10 @@ from cramera_bridge.geometry import NumericPose
 from krrood.entity_query_language.factories import variable
 from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm, EndEffector
 from semantic_digital_twin.world_description.connections import ActiveConnection
-from semantic_digital_twin.world_description.world_entity import Body
+from semantic_digital_twin.world_description.world_entity import (
+    Body,
+    KinematicStructureEntity,
+)
 
 
 class Arms(Enum):
@@ -154,20 +157,27 @@ class RobotArms:
     def distance_to_near(self, arm: Arm) -> float:
         """
         :param arm: An arm of the robot.
-        :return: How far, in metres, its shoulder, the first link it moves, lies from
-            the object the step acts on.
+        :return: How far, in metres, its :meth:`shoulder` lies from the object the
+            step acts on.
         """
         world = self.robot._world
-        shoulder = next(
+        return math.dist(
+            NumericPose.of_entity(world, self.shoulder(arm)).position,
+            NumericPose.of_entity(world, self.near).position,
+        )
+
+    def shoulder(self, arm: Arm) -> KinematicStructureEntity:
+        """
+        :param arm: An arm of the robot.
+        :return: Its shoulder, the first link it moves: where the arm reaches from,
+            where its root may be the body both arms share.
+        """
+        return next(
             connection.child
-            for connection in world.compute_chain_of_connections(
+            for connection in self.robot._world.compute_chain_of_connections(
                 root=arm.root, tip=arm.end_effector.tool_frame
             )
             if isinstance(connection, ActiveConnection)
-        )
-        return math.dist(
-            NumericPose.of_entity(world, shoulder).position,
-            NumericPose.of_entity(world, self.near).position,
         )
 
     def value(self, choice: Arms, annotation: Any) -> Any:
