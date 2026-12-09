@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 
+import numpy as np
 import pytest
 
 from coraplex.perception import WorldPerception
@@ -426,6 +427,36 @@ def test_an_object_held_at_the_very_tips_of_the_fingers_counts_as_held(physics_p
     assert held.between_the_fingers(left) == [cube]
     cube_top_at(lowest[2] - 0.03)
     assert held.between_the_fingers(left) == []
+
+
+def test_the_grasp_line_runs_ahead_along_the_grippers_approach(physics_pick):
+    """
+    A gripper coming in from the side holds an object ahead of its grasp point along its
+    approach, as one it holds out to the other arm, not below that point.
+    """
+    plan = physics_pick.continued(place_of_the_red_cube())
+    document = DemoDocument(plan=plan)
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    world = demo.build_world()
+    PlanExecution.of_kind(ExecutorKind.PHYSICS, document).prepare(world)
+    left = the_robot(demo, world).get_left_arm_if_specified().end_effector
+    [wrist] = [
+        connection
+        for connection in world.connections
+        if connection.name.name == "left_wrist_2_joint"
+    ]
+    wrist.position = wrist.position + np.pi / 2
+    root_R_tool = world.compute_forward_kinematics_np(
+        root=world.root, tip=left.tool_frame
+    )[:3, :3]
+    approach = root_R_tool @ left.approach_axis.to_np()[:3]
+
+    line = HeldObjects(world).grasp_line(left)
+
+    # turned off the vertical, the approach parts from the line straight down
+    assert abs(approach[2]) < 0.9
+    direction = (line[-1] - line[0]) / np.linalg.norm(line[-1] - line[0])
+    assert direction == pytest.approx(approach, abs=1e-6)
 
 
 CUBE_HALF = 0.025

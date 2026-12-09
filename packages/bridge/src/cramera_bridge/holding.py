@@ -10,6 +10,7 @@ and, once a physics run starts, free again for friction to hold.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from cramera_bridge.plans.object_bodies import ObjectBodies
@@ -48,8 +49,8 @@ is held at its top, and friction lets it slip a little in the fingers while carr
 
 GRASP_LINE_POINTS = 10
 """
-How many points of the line from a gripper's grasp point down to its fingertips'
-lowest point are tried for lying inside an object held.
+How many points of the line from a gripper's grasp point ahead along its approach to
+its fingertips' farthest point are tried for lying inside an object held.
 """
 
 
@@ -114,7 +115,7 @@ class HeldObjects:
                 self.world.compute_forward_kinematics_np(root=self.world.root, tip=body)
             )
             boxes = ObjectBodies(body).boxes_in_frame(body).bounding_boxes
-            grasp, *below = [
+            grasp, *ahead = [
                 Point3Dimensional(
                     *(body_T_root @ np.append(root_P_point, 1.0))[:3],
                     reference_frame=body,
@@ -125,7 +126,7 @@ class HeldObjects:
                 box.bloat(
                     x_amount=GRASP_MARGIN, y_amount=GRASP_MARGIN, z_amount=GRASP_MARGIN
                 ).contains(point=grasp)
-                or any(box.contains(point=point) for point in below)
+                or any(box.contains(point=point) for point in ahead)
                 for box in boxes
             ):
                 held.append(body)
@@ -135,25 +136,36 @@ class HeldObjects:
         """
         :param end_effector: A gripper of a robot of the world.
         :return: Points, relative to the world's root, from its :meth:`grasp_point`
-            straight down to the lowest point of its fingertips' collision, where a
-            low object such as a nut is held at the very tips of long fingers.
+            ahead along its approach axis to as far as its fingertips' collision reaches
+            that way: a low object such as a nut is held at the very tips of long
+            fingers, below the grasp point of a gripper coming in from above.
         """
         root_P_grasp = self.grasp_point(end_effector)
         if not isinstance(end_effector, HasFingers):
             return [root_P_grasp]
-        lowest = min(
-            float(
-                tip.collision.bounding_box_collection_in_frame(reference_frame=self.world.root)
-                .bounding_box()
-                .min_z
+        root_V_approach = (
+            self.world.compute_forward_kinematics_np(
+                root=self.world.root, tip=end_effector.tool_frame
+            )[:3, :3]
+            @ end_effector.approach_axis.to_np()[:3]
+        )
+        reach = max(
+            float(np.max((corners - root_P_grasp) @ root_V_approach))
+            for corners in (
+                np.array(list(itertools.product(*zip(bounds.lower, bounds.upper))))
+                for bounds in (
+                    tip.collision.bounding_box_collection_in_frame(
+                        reference_frame=self.world.root
+                    )
+                    .bounding_box()
+                    .to_array_bounds()
+                    for tip in end_effector.fingertips_with_collision
+                )
             )
-            for tip in end_effector.fingertips_with_collision
         )
         return [
-            np.array([root_P_grasp[0], root_P_grasp[1], z])
-            for z in np.linspace(
-                root_P_grasp[2], min(lowest, root_P_grasp[2]), GRASP_LINE_POINTS
-            )
+            root_P_grasp + root_V_approach * distance
+            for distance in np.linspace(0.0, max(reach, 0.0), GRASP_LINE_POINTS)
         ]
 
     def grasp_point(self, end_effector: EndEffector) -> np.ndarray:
