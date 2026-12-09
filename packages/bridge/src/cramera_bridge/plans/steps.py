@@ -54,6 +54,7 @@ from cramera_protocol.plan_builder import (
 from krrood.entity_query_language.factories import a
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
+from semantic_digital_twin.robots.robot_parts import Arm
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
 from krrood_spatial_math.spatial_types import Pose3Dimensional
 from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
@@ -220,11 +221,32 @@ class StepArguments:
         body = self.acted_on()
         if body is None:
             return None
-        robot = self.context.robot
-        for arm in robot.all_arms:
-            if GripperHolds(end_effector=arm.end_effector, body=body)():
-                return RobotArms(robot).find_side(arm)
-        return None
+        arm = self.arm_holding(body)
+        if arm is None:
+            return None
+        return RobotArms(self.context.robot).find_side(arm)
+
+    def arm_holding(self, body: Body) -> Optional[Arm]:
+        """
+        :param body: An object of the plan.
+        :return: The arm whose gripper holds it, or None when no gripper does.
+        """
+        return next(
+            (
+                arm
+                for arm in self.context.robot.all_arms
+                if GripperHolds(end_effector=arm.end_effector, body=body)()
+            ),
+            None,
+        )
+
+    def is_held(self, identifier: str) -> bool:
+        """
+        :param identifier: An object's identity, or a reference to one.
+        :return: Whether a gripper holds the object of the plan of that identity.
+        """
+        body = self.bodies.get(identifier)
+        return body is not None and self.arm_holding(body) is not None
 
     def acted_on(self) -> Optional[Body]:
         """
@@ -414,8 +436,9 @@ class StepArguments:
     def objects_expected_in_place(self) -> List[str]:
         """
         :return: The identities of the objects the step expects where the steps before
-            it left them: those it acts on, unless it puts its object down, which it
-            holds then, and the object it puts it on top of or into.
+            it left them: those it acts on that no gripper holds, unless it puts its
+            object down, which it holds then, and the object it puts it on top of or
+            into.
         """
         destinations = self.destinations().values()
         if not destinations:
@@ -424,6 +447,7 @@ class StepArguments:
                 for offered in self.action.schema.fields
                 if offered.kind is ActionFieldKind.BODY
                 and offered.name in self.step.values
+                and not self.is_held(self.step.values[offered.name])
             ]
         return [
             destination.object

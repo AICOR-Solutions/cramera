@@ -232,6 +232,19 @@ def test_a_step_expects_the_cube_it_picks_or_stacks_onto_where_it_was_grounded(
     )
 
 
+def test_a_step_acting_on_a_held_cube_does_not_expect_it_where_it_was_picked(tower):
+    """
+    The cube hangs in the gripper, so the run does not look for it on the table before
+    the step.
+    """
+    [park, pick_red, *_] = tower.performing_robot().steps
+    holding = replace(pick_red, identifier="step_3", action="grasping")
+    steps = grounded(with_steps(tower, [park, pick_red, holding]), [CENTRE])
+
+    assert list(steps[1].expected_positions) == ["red_cube"]
+    assert steps[2].expected_positions == {}
+
+
 def test_a_zone_holding_a_cube_at_its_centre_takes_the_next_one_beside_it(tower):
     [park, pick_red, place_red, pick_yellow, *_] = tower.performing_robot().steps
     place_yellow = replace(
