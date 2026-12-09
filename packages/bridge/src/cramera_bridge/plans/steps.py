@@ -19,6 +19,7 @@ from typing_extensions import Any, Callable, Dict, Iterable, List, Optional, Tup
 from coraplex.querying.grasp_closeness import GraspsByCloseness
 from coraplex.querying.predicates import GripperHolds
 from coraplex.robot_plans.actions.base import Action
+from coraplex.robot_plans.mixins import HasGraspCandidateParameter
 from cramph.composites import StatementNode
 from cramera_bridge.names import ENUM_NAMES
 from cramera_bridge.performing import TaskContext
@@ -178,12 +179,14 @@ class StepArguments:
         """
         :return: The step's values, where a field taking one arm that the step leaves
             to be chosen, or leaves out though the action needs it, is given the arm
-            that holds the object the step acts on, else the :attr:`carrying_arm`;
-            when neither is known, a field left out that the action needs is left to
-            be chosen.
+            that holds the object the step acts on, else the :attr:`carrying_arm`,
+            unless the step :meth:`takes_hold`; when neither is known, a field left out
+            that the action needs is left to be chosen.
         """
         values = dict(self.step.values)
-        holding = self.holding_arms() or self.carrying_arm
+        holding = (
+            None if self.takes_hold() else self.holding_arms() or self.carrying_arm
+        )
         for offered in self.single_arm_fields():
             given = values.get(offered.name)
             if (
@@ -212,6 +215,14 @@ class StepArguments:
             and values[offered.name] != self.step.values.get(offered.name)
             and ENUM_NAMES.member(Arms, values[offered.name]) is not Arms.AUTOMATIC
         }
+
+    def takes_hold(self) -> bool:
+        """
+        :return: Whether the step's action closes a gripper on something, which a
+            gripper already holding an object cannot do, so the step chooses its arm
+            among the free ones rather than taking the arm holding its object.
+        """
+        return issubclass(self.action.action_class, HasGraspCandidateParameter)
 
     def holding_arms(self) -> Optional[Arms]:
         """
@@ -323,9 +334,9 @@ class StepArguments:
         field_type = self.action.field_types[offered.name]
         if ArmField(field_type).part() is not None:
             arms = ENUM_NAMES.member(Arms, value)
-            return RobotArms(self.context.robot, near=self.acted_on()).value(
-                arms, field_type
-            )
+            return RobotArms(
+                self.context.robot, near=self.acted_on(), takes_hold=self.takes_hold()
+            ).value(arms, field_type)
         if field_type is ObjectType:
             return OBJECT_TYPE_ANNOTATIONS[ENUM_NAMES.member(ObjectType, value)]
         return ENUM_NAMES.member(field_type, value)
@@ -497,7 +508,8 @@ class StepArguments:
             pose = destination.pose
             taker = placing.find_taker(
                 Pose3Dimensional.from_xyz_quaternion(
-                    **xyz_quaternion(*pose.to_json()), reference_frame=self.context.world.root
+                    **xyz_quaternion(*pose.to_json()),
+                    reference_frame=self.context.world.root,
                 )
             )
             if taker is not None:

@@ -41,6 +41,7 @@ from cramera_bridge.execution import (
     RealExecution,
     StartingPosture,
 )
+from cramera_bridge.holding import HeldObjects
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.live.perception_images import PNG_DATA_URL_PREFIX, PNG_SIGNATURE
 from cramera_bridge.live.ros_perception_images import image_title
@@ -51,6 +52,7 @@ from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.safety import WORKSPACE_MARGIN
 from cramera_bridge.plans.steps import StepActions
 from cramera_bridge.plans.validating import PlanValidator
+from cramera_bridge.performing import TaskContext
 from cramera_bridge.plans.world import PlannedGraspableFromAbove
 from cramera_bridge.ros_node import SpinningNode
 from cramera_protocol.bundle.scene import PerceptionImageSource
@@ -80,7 +82,7 @@ from cramph.context import StatechartContext
 from cramph.executor import ExecutorExtension
 from giskardpy.motion_statechart.monitors.safety_monitors import SafetyEnvelope
 from rclpy.node import Node
-from typing_extensions import List, Optional, Sequence
+from typing_extensions import List, Optional, Sequence, Tuple
 from rclpy.executors import MultiThreadedExecutor
 from semantic_digital_twin.robots.tracy import Tracy
 from semantic_digital_twin.world import World
@@ -328,6 +330,59 @@ def test_a_cube_both_arms_reach_is_picked_with_the_nearer_one(pick_and_place):
 
     assert report.passed
     assert report.steps[1].arm == Arms.RIGHT.name.lower()
+
+
+def red_cube_held_by_the_left_arm(
+    plan: PlanDocument,
+) -> Tuple[PlannedTaskDemo, TaskContext]:
+    """
+    :return: The plan's demo, and its world and robot with the red cube hanging off the
+        left gripper's tool frame.
+    """
+    demo = PlannedTaskDemo.of_document(DemoDocument(plan=plan), port=0)
+    world = demo.build_world()
+    context = demo.build_context(world)
+    tool_frame = context.robot.get_left_arm_if_specified().end_effector.tool_frame
+    HeldObjects(world).hold({"red_cube": str(tool_frame.name)})
+    return demo, context
+
+
+def with_grasp_of_the_red_cube(plan: PlanDocument) -> PlanDocument:
+    """
+    :return: The plan whose place step grasps the red cube instead, with the arm left
+        open.
+    """
+    [robot] = plan.robots
+    park, pick, place, park_again = robot.steps
+    grasp = replace(
+        place, action="grasping", values={"grasp": "red_cube", "arm": "automatic"}
+    )
+    return replace(plan, robots=[replace(robot, steps=[park, pick, grasp])])
+
+
+def test_a_grasp_of_a_cube_one_arm_holds_leaves_its_arm_to_be_chosen(pick_and_place):
+    plan = with_grasp_of_the_red_cube(pick_and_place)
+    demo, context = red_cube_held_by_the_left_arm(plan)
+    [*_, grasp] = demo.steps()
+
+    arguments = StepActions(context, demo.bodies, demo.discovered_actions).arguments_of(
+        grasp
+    )
+
+    assert arguments.find_open_arm_field() == "arm"
+
+
+def test_a_grasp_of_a_cube_one_arm_holds_is_tried_with_the_other_arm_only(
+    pick_and_place,
+):
+    plan = with_grasp_of_the_red_cube(pick_and_place)
+    demo, context = red_cube_held_by_the_left_arm(plan)
+
+    arms = RobotArms(context.robot, near=demo.bodies["red_cube"], takes_hold=True).arms(
+        Arms.AUTOMATIC
+    )
+
+    assert arms == [context.robot.get_right_arm_if_specified()]
 
 
 def test_a_place_before_any_pick_fails_saying_a_pick_must_come_first(pick_and_place):
@@ -898,7 +953,9 @@ def test_a_passed_validation_passes_its_grounding_on(pick_and_place):
 def test_a_validation_from_the_real_robots_posture_passes_no_grounding_on(
     pick_and_place, monkeypatch
 ):
-    monkeypatch.setattr(PlanValidator, "build_world", lambda self, demo: demo.build_world())
+    monkeypatch.setattr(
+        PlanValidator, "build_world", lambda self, demo: demo.build_world()
+    )
     order = ValidationOrder(
         demo=DemoDocument(plan=pick_and_place), reads_robot_posture=True
     )

@@ -646,9 +646,11 @@ class PlanGrounding:
         arguments = self.arguments(step)
         if arguments.find_open_arm_field() is None:
             return []
-        return RobotArms(self.copied_context.robot, near=arguments.acted_on()).arms(
-            Arms.AUTOMATIC
-        )
+        return RobotArms(
+            self.copied_context.robot,
+            near=arguments.acted_on(),
+            takes_hold=arguments.takes_hold(),
+        ).arms(Arms.AUTOMATIC)
 
     def carried_steps(self, steps: List[PlanStep], position: int) -> List[PlanStep]:
         """

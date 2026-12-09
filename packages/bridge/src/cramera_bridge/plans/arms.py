@@ -110,6 +110,12 @@ class RobotArms:
     to try the arms in the robot's order.
     """
 
+    takes_hold: bool = False
+    """
+    Whether the step closes a gripper on something, so an automatic choice is made among
+    the arms whose gripper holds nothing, as long as one does.
+    """
+
     def arms(self, choice: Arms) -> List[Arm]:
         """
         :param choice: The arms a step names.
@@ -118,9 +124,9 @@ class RobotArms:
         :raises ArmNotOnRobot: When the robot, or a part of it, names no arm on the
             side.
         """
-        if choice is Arms.AUTOMATIC and self.near is not None:
-            return sorted(self.robot.all_arms, key=self.distance_to_near)
-        if choice in (Arms.BOTH, Arms.AUTOMATIC):
+        if choice is Arms.AUTOMATIC:
+            return self.arms_to_choose_among()
+        if choice is Arms.BOTH:
             return list(self.robot.all_arms)
         arm = (
             self.robot.get_left_arm_if_specified()
@@ -130,6 +136,20 @@ class RobotArms:
         if arm is None:
             raise ArmNotOnRobot(choice.name, type(self.robot).__name__)
         return [arm]
+
+    def arms_to_choose_among(self) -> List[Arm]:
+        """
+        :return: The arms an automatic choice tries, nearer ones first where the step
+            acts on an object; only those whose gripper holds nothing where the step
+            :attr:`takes_hold` and any gripper is free.
+        """
+        arms = list(self.robot.all_arms)
+        free = [arm for arm in arms if not arm.end_effector.held_bodies]
+        if self.takes_hold and free:
+            arms = free
+        if self.near is None:
+            return arms
+        return sorted(arms, key=self.distance_to_near)
 
     def distance_to_near(self, arm: Arm) -> float:
         """
