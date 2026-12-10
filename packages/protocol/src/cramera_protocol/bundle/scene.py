@@ -78,6 +78,16 @@ class ModelKey(StrEnum):
     The model's root pose.
     """
 
+    LABEL = "label"
+    """
+    The display name of a robot model.
+    """
+
+    CAMERAS = "cameras"
+    """
+    The cameras of a robot model.
+    """
+
 
 @dataclass(kw_only=True)
 class ModelDescription(JsonDocument):
@@ -135,6 +145,19 @@ class ModelDescription(JsonDocument):
     identifier: Optional[str] = document_field(ModelKey.IDENTIFIER, default=None)
     """
     The identity of one robot instance among several of the same model.
+    """
+
+    label: Optional[str] = document_field(ModelKey.LABEL, default=None)
+    """
+    The display name of a robot model, as :attr:`RobotDescription.label` gives the
+    selected robot's; None for the environment and in scenes written before.
+    """
+
+    cameras: List[RobotCamera] = document_field(ModelKey.CAMERAS, default_factory=list)
+    """
+    The cameras of a robot model, as :attr:`RobotDescription.cameras` gives the selected
+    robot's, so the 3D view can look through the cameras of every robot of a scene;
+    empty for the environment and in scenes written before.
     """
 
     pose: Optional[Pose] = document_field(ModelKey.POSE, default=None)

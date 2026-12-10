@@ -22,7 +22,6 @@ import {
   RecordingState,
   RecordingStatusKey,
   RobotCameraKey,
-  RobotKey,
   SceneKey,
   ViewerEvent,
   ViewerRoute,
@@ -47,7 +46,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
-import { RobotCameras } from '../scene/robot-camera.js';
+import { RobotCameras, sceneRobots } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -673,7 +672,7 @@ export class Application {
     this.#layers.showObjects(loaded.objects.named().map(({ key, name }) => new LayerObject(key, name)));
     this.#labels.show(loaded.objects.named().map(({ key, name }) => ({ name, frame: loaded.objects.holderOf(key) })));
     this.#axes.show(framesOf(loaded));
-    this.#robotCamera.setLenses(loaded.description[SceneKey.ROBOT]?.[RobotKey.CAMERAS] ?? []);
+    this.#robotCamera.setRobots(sceneRobots(loaded.description));
     this.#robotCamera.place(loaded.frames.cameraPoses(0));
     this.#offerRobotCameras();
     this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
@@ -1042,18 +1041,27 @@ export class Application {
   }
 
   /**
-   * Offer each of the robot's cameras below the Robot camera switch, the default one
-   * first and named main.
+   * Offer below the Robot camera switch each of the scene's robots, the selected one
+   * first, and below each robot its cameras, the default one first and named main; a
+   * scene with one robot offers its cameras right below the switch.
    */
   #offerRobotCameras() {
-    this.#layers.showChoices(
-      this.#robotCameraSwitch,
-      this.#robotCamera.lenses.map((lens, index) => {
+    const cameras = (robot) =>
+      robot.lenses.map((lens, index) => {
         const name = lens[RobotCameraKey.NAME];
         const label = name.split('/').at(-1) + (index === 0 ? ' (main)' : '');
         return new ViewSwitch(label, () => this.#robotCamera.isChosen(name), (chosen) => this.#robotCamera.choose(name, chosen));
-      }),
+      });
+    const robots = this.#robotCamera.robots;
+    if (robots.length < 2) {
+      this.#layers.showChoices(this.#robotCameraSwitch, robots.length ? cameras(robots[0]) : []);
+      return;
+    }
+    const robotSwitches = robots.map(
+      (robot) => new ViewSwitch(robot.label, () => this.#robotCamera.isRobotChosen(robot), (chosen) => this.#robotCamera.chooseRobot(robot, chosen)),
     );
+    this.#layers.showChoices(this.#robotCameraSwitch, robotSwitches);
+    robots.forEach((robot, index) => this.#layers.showChoices(robotSwitches[index], cameras(robot)));
   }
 
   /**

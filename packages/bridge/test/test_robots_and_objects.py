@@ -159,9 +159,14 @@ def test_a_camera_stands_where_its_optical_frame_is_in_the_world(robot_world):
     assert parts.camera_poses() == {str(camera.name): expected}
 
 
-def test_the_state_places_the_selected_robot_s_cameras(robot_world):
+@pytest.mark.parametrize("selected", [True, False])
+def test_the_state_places_the_cameras_of_every_robot_selected_or_not(
+    robot_world, selected
+):
     state = WorldStatePublisher().refresh(
-        WorldModelView.of_world(robot_world.world), robot_world.robot, markers_version=0
+        WorldModelView.of_world(robot_world.world),
+        robot_world.robot if selected else None,
+        markers_version=0,
     )
     assert (
         state.camera_poses
@@ -210,13 +215,6 @@ def test_a_camera_is_fixed_to_the_part_a_joint_moves(robot_world):
 def test_a_robot_with_one_camera_keeps_it(robot_world):
     camera = robot_world.robot.get_default_camera()
     assert RobotParts(robot_world.world, robot_world.robot).cameras() == [camera]
-
-
-def test_a_state_without_a_selected_robot_places_no_camera(robot_world):
-    state = WorldStatePublisher().refresh(
-        WorldModelView.of_world(robot_world.world), None, markers_version=0
-    )
-    assert state.camera_poses == {}
 
 
 # %% objects

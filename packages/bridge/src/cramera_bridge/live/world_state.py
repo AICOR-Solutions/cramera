@@ -75,11 +75,11 @@ class WorldStatePublisher:
             if selected_robot is None
             else NumericPose.of_entity(world, selected_robot.root).published()
         )
-        camera_poses = (
-            {}
-            if selected_robot is None
-            else RobotParts(world, selected_robot).camera_poses()
-        )
+        camera_poses = {
+            name: pose
+            for robot in model.robots
+            for name, pose in RobotParts(world, robot).camera_poses().items()
+        }
         with self.lock:
             self.latest = LiveState(
                 sequence_number=self.latest.sequence_number + 1,

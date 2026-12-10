@@ -66,17 +66,11 @@ export class LayersPanel {
   element;
 
   /**
-   * The switches with their checkboxes and the list of the choices each offers while
-   * it is on.
-   * @type {Array<{viewSwitch: ViewSwitch, input: HTMLInputElement, choices: HTMLElement}>}
+   * Every switch shown, the choices included, with its checkbox, the list of the
+   * choices it offers while it is on and those choices.
+   * @type {Map<ViewSwitch, {input: HTMLInputElement, choices: HTMLElement, offered: Array<ViewSwitch>}>}
    */
-  #switches = [];
-
-  /**
-   * The choices each switch offers while it is on, with their checkboxes.
-   * @type {Map<ViewSwitch, Array<{viewSwitch: ViewSwitch, input: HTMLInputElement}>>}
-   */
-  #choices = new Map();
+  #rows = new Map();
 
   /**
    * The list of free objects.
@@ -114,13 +108,7 @@ export class LayersPanel {
     fold.type = 'button';
     fold.addEventListener('click', () => this.setFolded(!element.classList.contains('folded')));
     title.append(caption, fold);
-    const rows = switches.flatMap((viewSwitch) => {
-      const { label, input } = this.#row(viewSwitch);
-      const choices = document.createElement('div');
-      choices.className = 'switch-choices';
-      this.#switches.push({ viewSwitch, input, choices });
-      return [label, choices];
-    });
+    const rows = switches.flatMap((viewSwitch) => this.#row(viewSwitch));
     this.#objects = document.createElement('ul');
     this.#objects.className = 'layer-objects';
     this.#objects.setAttribute('aria-label', 'Objects');
@@ -134,32 +122,43 @@ export class LayersPanel {
    * Show each switch's current state, after a scene set its own.
    */
   refresh() {
-    for (const { viewSwitch, input, choices } of this.#switches) {
+    for (const [viewSwitch, { input, choices }] of this.#rows) {
       input.checked = viewSwitch.read();
       choices.hidden = !input.checked;
-      for (const choice of this.#choices.get(viewSwitch) ?? []) choice.input.checked = choice.viewSwitch.read();
     }
   }
 
   /**
    * Offer, below a switch and while it is on, switches of its own, such as which of the
-   * robot's cameras to look through; none when fewer than two are offered.
-   * @param {ViewSwitch} viewSwitch One of the panel's switches.
+   * robots or which of a robot's cameras to look through; none when fewer than two are
+   * offered. A choice can offer choices of its own in turn.
+   * @param {ViewSwitch} viewSwitch One of the panel's switches or of their choices.
    * @param {Array<ViewSwitch>} choices The switches it offers.
    */
   showChoices(viewSwitch, choices) {
-    const entry = this.#switches.find((each) => each.viewSwitch === viewSwitch);
+    const entry = this.#rows.get(viewSwitch);
     if (!entry) return;
-    const offered = choices.length > 1 ? choices.map((choice) => ({ viewSwitch: choice, ...this.#row(choice) })) : [];
-    this.#choices.set(viewSwitch, offered);
-    entry.choices.replaceChildren(...offered.map(({ label }) => label));
+    this.#forget(entry.offered);
+    entry.offered = choices.length > 1 ? choices : [];
+    entry.choices.replaceChildren(...entry.offered.flatMap((choice) => this.#row(choice)));
     this.refresh();
   }
 
   /**
+   * Drop switches no longer shown, with the choices they offered.
+   * @param {Array<ViewSwitch>} switches The switches.
+   */
+  #forget(switches) {
+    for (const viewSwitch of switches) {
+      this.#forget(this.#rows.get(viewSwitch)?.offered ?? []);
+      this.#rows.delete(viewSwitch);
+    }
+  }
+
+  /**
    * @param {ViewSwitch} viewSwitch A switch.
-   * @returns {{label: HTMLLabelElement, input: HTMLInputElement}} Its row, which turns it
-   *   on and off.
+   * @returns {Array<HTMLElement>} Its row, which turns it on and off, and the list of the
+   *   choices it offers while it is on.
    */
   #row(viewSwitch) {
     const document = this.element.ownerDocument;
@@ -174,7 +173,10 @@ export class LayersPanel {
     const text = document.createElement('span');
     text.textContent = viewSwitch.label;
     label.append(input, text);
-    return { label, input };
+    const choices = document.createElement('div');
+    choices.className = 'switch-choices';
+    this.#rows.set(viewSwitch, { input, choices, offered: [] });
+    return [label, choices];
   }
 
   /**

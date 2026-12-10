@@ -51,6 +51,7 @@ def test_free_objects_are_left_out_of_the_environment(kitchen, tmp_path):
     assert environment.robot is False
     assert environment.links == len(kitchen.world.bodies) - len(objects) + 1
     assert (tmp_path / environment.urdf).is_file()
+    assert environment.cameras == []
     assert bundle.robot is None
 
 
@@ -83,6 +84,13 @@ def test_the_selected_robot_carries_its_cameras(robot_world, robot_bundle):
         robot_bundle.robot.cameras
         == RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
     )
+
+
+def test_each_robot_model_carries_its_label_and_cameras(robot_world, robot_bundle):
+    cameras = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    [robot_model] = [model for model in robot_bundle.models if model.robot]
+    assert robot_model.cameras == cameras
+    assert robot_model.label == RobotRoster.label(robot_world.robot)
 
 
 def test_the_bundle_names_the_class_of_each_entity(robot_world, robot_bundle):

@@ -22,10 +22,11 @@ import {
   insetStorageKey,
   lensAspect,
   resizeInset,
+  sceneRobots,
   uprightTurns,
 } from '../../src/cramera/web/scene/robot-camera.js';
 import { OVERLAY_LAYER } from '../../src/cramera/web/scene/scene-view.js';
-import { PageStorageKey, RobotCameraKey } from '../../src/cramera/web/protocol.js';
+import { ModelKey, PageStorageKey, RobotCameraKey, RobotKey, SceneKey } from '../../src/cramera/web/protocol.js';
 
 /**
  * @param {Object} fields The fields that differ from the PR2's kinect.
@@ -590,4 +591,65 @@ test('an inset beside the pointer does not clear the pointer another one shows',
   }
   canvas.dispatchEvent(pointerAt('pointermove', 10, 10));
   assert.equal(canvas.style.cursor, '');
+});
+
+/**
+ * @returns {Object} A scene with the PR2, whose kinect is its only camera, and the
+ *   Stretch, which is selected and has a head camera and a gripper camera.
+ */
+function twoRobotScene() {
+  const robotModel = (name, identifier, cameras) => ({
+    [ModelKey.NAME]: `${name}_${identifier}`,
+    [ModelKey.LABEL]: name,
+    [ModelKey.ROBOT]: true,
+    [ModelKey.IDENTIFIER]: identifier,
+    [ModelKey.CAMERAS]: cameras,
+  });
+  return {
+    [SceneKey.MODELS]: [
+      { [ModelKey.NAME]: 'environment', [ModelKey.ROBOT]: false, [ModelKey.CAMERAS]: [] },
+      robotModel('pr2', 'pr2-1', [lens()]),
+      robotModel('stretch', 'stretch-1', [
+        lens({ [RobotCameraKey.NAME]: 'StretchGripperCamera', [RobotCameraKey.DEFAULT]: false }),
+        lens({ [RobotCameraKey.NAME]: 'StretchCameraColor' }),
+      ]),
+    ],
+    [SceneKey.ROBOT]: { [RobotKey.IDENTIFIER]: 'stretch-1', [RobotKey.CAMERAS]: [] },
+  };
+}
+
+test('a scene offers the cameras of each of its robots, the selected robot first', () => {
+  const robots = sceneRobots(twoRobotScene());
+  assert.deepEqual(robots.map((robot) => robot.label), ['stretch', 'pr2']);
+  assert.deepEqual(
+    robots.map((robot) => robot.lenses.map((each) => each[RobotCameraKey.NAME])),
+    [['StretchCameraColor', 'StretchGripperCamera'], ['PR2KinectV1']],
+  );
+});
+
+test('a scene written before its robot models named their cameras offers its robot\'s', () => {
+  const robots = sceneRobots({ [SceneKey.ROBOT]: { [RobotKey.NAME]: 'pr2', [RobotKey.CAMERAS]: [lens()] } });
+  assert.deepEqual(robots.map((robot) => [robot.label, robot.lenses.length]), [['pr2', 1]]);
+  assert.deepEqual(sceneRobots({}), []);
+});
+
+test('choosing a robot looks through its default camera, unchoosing it through none of its', () => {
+  const cameras = new RobotCameras(sizedView(), [], memoryStorage());
+  cameras.setRobots(sceneRobots(twoRobotScene()));
+  const [stretch, pr2] = cameras.robots;
+  assert.ok(cameras.isRobotChosen(stretch));
+  assert.ok(!cameras.isRobotChosen(pr2));
+  cameras.chooseRobot(pr2, true);
+  assert.ok(cameras.isChosen('PR2KinectV1'));
+  cameras.choose('StretchGripperCamera', true);
+  cameras.chooseRobot(stretch, true);
+  assert.deepEqual(
+    cameras.lenses.map((each) => each[RobotCameraKey.NAME]).filter((name) => cameras.isChosen(name)),
+    ['StretchCameraColor', 'StretchGripperCamera', 'PR2KinectV1'],
+  );
+  cameras.chooseRobot(stretch, false);
+  assert.ok(!cameras.isRobotChosen(stretch));
+  assert.ok(cameras.isChosen('PR2KinectV1'));
+  assert.ok(cameras.viewOf('PR2KinectV1'));
+  assert.equal(cameras.viewOf('StretchCameraColor'), null);
 });
