@@ -46,7 +46,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
-import { RobotCameras, sceneRobots } from '../scene/robot-camera.js';
+import { RobotCameras, lensLabel, sceneRobots } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -1048,10 +1048,9 @@ export class Application {
   #offerRobotCameras() {
     const cameras = this.#robotCameras;
     const lensSwitches = (robot) =>
-      robot.lenses.map((lens, index) => {
+      robot.lenses.map((lens) => {
         const name = lens[RobotCameraKey.NAME];
-        const label = name.split('/').at(-1) + (index === 0 ? ' (main)' : '');
-        return new ViewSwitch(label, () => cameras.isChosen(name), (chosen) => cameras.choose(name, chosen));
+        return new ViewSwitch(lensLabel(robot, lens), () => cameras.isChosen(name), (chosen) => cameras.choose(name, chosen));
       });
     const robots = cameras.robots;
     if (robots.length === 1) {
