@@ -92,9 +92,21 @@ export const InsetSide = Object.freeze({ LEFT: 'left', RIGHT: 'right', TOP: 'top
  */
 
 /**
- * The colours of the inset's frame and of what its camera sees nothing at.
+ * The name tag in the inset's top left corner, in CSS pixels: its height, the space
+ * beside its text and the text's size.
  */
-const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3 });
+const INSET_LABEL = Object.freeze({ HEIGHT: 18, PADDING: 6, FONT_SIZE: 11 });
+
+/**
+ * The colours of the inset's frame, of what its camera sees nothing at, and of its name
+ * tag.
+ */
+const INSET_COLORS = Object.freeze({ BORDER: 0x1f2933, BACKGROUND: 0xd9dee3, LABEL: 'rgba(31, 41, 51, 0.8)', LABEL_TEXT: '#ffffff' });
+
+/**
+ * Looks at a plane that fills the viewport, on which the name tag is drawn.
+ */
+const LABEL_CAMERA = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
 
 /**
  * The inset that last set each canvas's pointer and tooltip, so that insets on one
@@ -134,6 +146,16 @@ export function sceneRobots(description) {
  */
 export function insetStorageKey(name) {
   return `${PageStorageKey.ROBOT_CAMERA}.${name}`;
+}
+
+/**
+ * @param {SceneRobot} robot One of the scene's robots.
+ * @param {Object} lens One of its cameras.
+ * @returns {string} The camera's name without its path, the robot's default camera
+ *   marked main.
+ */
+export function lensLabel(robot, lens) {
+  return lens[RobotCameraKey.NAME].split('/').at(-1) + (lens === robot.lenses[0] ? ' (main)' : '');
 }
 
 /**
@@ -290,6 +312,36 @@ export function resizeInset(area, grip, x, y, aspect) {
 }
 
 /**
+ * @param {THREE.WebGLRenderer} renderer The renderer of the 3D view.
+ * @param {string} text The text of an inset's name tag.
+ * @returns {{scene: THREE.Scene, width: number}|null} The tag on a plane that fills the
+ *   viewport, drawn at the screen's pixel ratio, and its width in CSS pixels; null
+ *   without a text or where the page cannot draw text.
+ */
+function labelScene(renderer, text) {
+  const canvas = text ? renderer.domElement.ownerDocument?.createElement('canvas') : null;
+  const context = canvas?.getContext?.('2d');
+  if (!context) return null;
+  const ratio = renderer.getPixelRatio?.() ?? 1;
+  const font = `600 ${INSET_LABEL.FONT_SIZE * ratio}px system-ui, sans-serif`;
+  context.font = font;
+  const width = Math.ceil(context.measureText(text).width / ratio) + 2 * INSET_LABEL.PADDING;
+  canvas.width = width * ratio;
+  canvas.height = INSET_LABEL.HEIGHT * ratio;
+  // a canvas forgets its font when it is resized
+  context.font = font;
+  context.fillStyle = INSET_COLORS.LABEL;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = INSET_COLORS.LABEL_TEXT;
+  context.textBaseline = 'middle';
+  context.fillText(text, INSET_LABEL.PADDING * ratio, canvas.height / 2);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  return { scene: new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)), width };
+}
+
+/**
  * @param {Array<THREE.Object3D>} children The children of a scene.
  * @param {Set<THREE.Object3D>} shown The children the inset shows.
  * @returns {Array<THREE.Object3D>} The visible children the inset hides while it is drawn.
@@ -385,6 +437,18 @@ export class RobotCameraView {
   #listeners;
 
   /**
+   * The text of the inset's name tag.
+   * @type {string}
+   */
+  #label;
+
+  /**
+   * The name tag to draw over the image, or null.
+   * @type {{scene: THREE.Scene, width: number}|null}
+   */
+  #labelScene;
+
+  /**
    * @param {import('./scene-view.js').SceneView} view The 3D view to draw in.
    * @param {Object} lens The robot's camera to look through.
    * @param {Object} [options]
@@ -394,10 +458,13 @@ export class RobotCameraView {
    *   a person placed the inset.
    * @param {function(RobotCameraView): InsetArea|null} [options.row] Where the inset
    *   stands while nobody placed it.
+   * @param {string} [options.label] The text of the inset's name tag; none when empty.
    */
-  constructor(view, lens, { lights = [], storage = null, row = null } = {}) {
+  constructor(view, lens, { lights = [], storage = null, row = null, label = '' } = {}) {
     this.#view = view;
     this.#lens = lens;
+    this.#label = label;
+    this.#labelScene = labelScene(view.renderer, label);
     this.#storage = storage;
     this.#row = row;
     this.#choice = this.#stored();
@@ -456,6 +523,13 @@ export class RobotCameraView {
   }
 
   /**
+   * @returns {string} The text of the inset's name tag.
+   */
+  get label() {
+    return this.#label;
+  }
+
+  /**
    * @param {Object<string, Array<number>>} poses The world pose of each camera's optical
    *   frame by camera name; the camera stays where it is when its own is missing.
    */
@@ -490,6 +564,10 @@ export class RobotCameraView {
     const canvas = this.#view.renderer.domElement;
     for (const [type, listener, options] of this.#listeners) canvas.removeEventListener(type, listener, options);
     if (HINTING.get(canvas) === this) this.#hint(null);
+    const tag = this.#labelScene?.scene.children[0];
+    tag?.material.map.dispose();
+    tag?.material.dispose();
+    tag?.geometry.dispose();
   }
 
   /**
@@ -641,6 +719,14 @@ export class RobotCameraView {
     // the shadows were cast for the frame just drawn and stay the same
     renderer.shadowMap.autoUpdate = false;
     renderer.render(scene, this.camera);
+    if (this.#labelScene) {
+      // the name tag over the image's top left corner, which it is not to clear
+      const clears = renderer.autoClear;
+      renderer.setViewport(x, y + height - INSET_LABEL.HEIGHT, this.#labelScene.width, INSET_LABEL.HEIGHT);
+      renderer.autoClear = false;
+      renderer.render(this.#labelScene.scene, LABEL_CAMERA);
+      renderer.autoClear = clears;
+    }
     renderer.shadowMap.autoUpdate = updatesShadows;
     for (const child of hidden) child.visible = true;
     const size = renderer.getSize(new THREE.Vector2());
@@ -819,9 +905,12 @@ export class RobotCameras {
    * @param {string} name The camera's name.
    */
   #open(name) {
-    const lens = this.lenses.find((each) => each[RobotCameraKey.NAME] === name);
+    const named = (each) => each[RobotCameraKey.NAME] === name;
+    const robot = this.#robots.find((each) => each.lenses.some(named));
+    const lens = robot?.lenses.find(named);
     if (!lens) return;
-    const inset = new RobotCameraView(this.#view, lens, { ...this.#insetOptions, row: (view) => this.#rowArea(view) });
+    const label = `${robot.label} · ${lensLabel(robot, lens)}`;
+    const inset = new RobotCameraView(this.#view, lens, { ...this.#insetOptions, label, row: (view) => this.#rowArea(view) });
     inset.place(this.#poses);
     inset.setShown(this.#shown);
     this.#insets.set(name, inset);

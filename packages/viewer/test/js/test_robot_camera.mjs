@@ -20,6 +20,7 @@ import {
   insetRow,
   insetStorageKey,
   lensAspect,
+  lensLabel,
   resizeInset,
   sceneRobots,
   uprightTurns,
@@ -637,4 +638,15 @@ test('choosing a robot looks through its default camera, unchoosing it through n
   assert.ok(cameras.isChosen('PR2KinectV1'));
   assert.ok(cameras.viewOf('PR2KinectV1'));
   assert.equal(cameras.viewOf('StretchCameraColor'), null);
+});
+
+test('each inset is tagged with its robot and camera, the default camera marked main', () => {
+  const [hsr] = oneRobot(twoLenses());
+  assert.equal(lensLabel(hsr, hsr.lenses[0]), 'PR2KinectV1 (main)');
+  assert.equal(lensLabel(hsr, hsr.lenses[1]), 'hand_camera');
+  const cameras = new RobotCameras(sizedView(), [], memoryStorage());
+  cameras.setRobots(sceneRobots(twoRobotScene()));
+  cameras.choose('StretchGripperCamera', true);
+  assert.equal(cameras.viewOf('StretchCameraColor').label, 'stretch · StretchCameraColor (main)');
+  assert.equal(cameras.viewOf('StretchGripperCamera').label, 'stretch · StretchGripperCamera');
 });
