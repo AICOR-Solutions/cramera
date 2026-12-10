@@ -324,13 +324,13 @@ export class Application {
   #axes = null;
 
   /**
-   * The views through the robot's cameras, once the 3D view exists.
+   * The robot camera insets, once the 3D view exists.
    * @type {RobotCameras|null}
    */
-  #robotCamera = null;
+  #robotCameras = null;
 
   /**
-   * The Layers switch that shows the robot's cameras, under which each camera is offered.
+   * The Layers switch Robot camera, which offers the robots and cameras to look through.
    * @type {ViewSwitch|null}
    */
   #robotCameraSwitch = null;
@@ -599,7 +599,7 @@ export class Application {
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
-    this.#robotCamera = new RobotCameras(this.#view, [this.#lighting.group], this.#storage);
+    this.#robotCameras = new RobotCameras(this.#view, [this.#lighting.group], this.#storage);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
@@ -672,8 +672,8 @@ export class Application {
     this.#layers.showObjects(loaded.objects.named().map(({ key, name }) => new LayerObject(key, name)));
     this.#labels.show(loaded.objects.named().map(({ key, name }) => ({ name, frame: loaded.objects.holderOf(key) })));
     this.#axes.show(framesOf(loaded));
-    this.#robotCamera.setRobots(sceneRobots(loaded.description));
-    this.#robotCamera.place(loaded.frames.cameraPoses(0));
+    this.#robotCameras.setRobots(sceneRobots(loaded.description));
+    this.#robotCameras.place(loaded.frames.cameraPoses(0));
     this.#offerRobotCameras();
     this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
     this.#collisions.showFrame(0);
@@ -893,7 +893,7 @@ export class Application {
     if (!this.#scene) return;
     this.#scene.showState(state);
     this.#markers.place(state[LiveStateKey.MARKERS_VERSION], state[LiveStateKey.MARKER_POSES] ?? {});
-    this.#robotCamera.place(state[LiveStateKey.CAMERA_POSES] ?? {});
+    this.#robotCameras.place(state[LiveStateKey.CAMERA_POSES] ?? {});
     this.#follow.follow(this.#scene.robotPosition());
     this.#picking.update();
     this.#highlights.update();
@@ -1027,7 +1027,7 @@ export class Application {
     const frame = this.#clock.frame;
     this.#scene.showFrame(frame);
     this.#collisions.showFrame(frame);
-    this.#robotCamera.place(this.#scene.frames.cameraPoses(frame));
+    this.#robotCameras.place(this.#scene.frames.cameraPoses(frame));
     const segment = this.#scene.frames.segmentAt(frame);
     this.#timeline.update(segment);
     const robot = this.#scene.robotPosition();
@@ -1041,34 +1041,33 @@ export class Application {
   }
 
   /**
-   * Offer below the Robot camera switch each of the scene's robots, the selected one
-   * first, and below each robot its cameras, the default one first and named main; a
-   * scene with one robot offers its cameras right below the switch.
+   * Offer below the Robot camera switch the scene's robots, the selected one first, and
+   * below each robot its cameras, the default one first and marked main. With one robot,
+   * its cameras stand right below the switch.
    */
   #offerRobotCameras() {
-    const cameras = (robot) =>
+    const cameras = this.#robotCameras;
+    const lensSwitches = (robot) =>
       robot.lenses.map((lens, index) => {
         const name = lens[RobotCameraKey.NAME];
         const label = name.split('/').at(-1) + (index === 0 ? ' (main)' : '');
-        return new ViewSwitch(label, () => this.#robotCamera.isChosen(name), (chosen) => this.#robotCamera.choose(name, chosen));
+        return new ViewSwitch(label, () => cameras.isChosen(name), (chosen) => cameras.choose(name, chosen));
       });
-    const robots = this.#robotCamera.robots;
-    if (robots.length < 2) {
-      this.#layers.showChoices(this.#robotCameraSwitch, robots.length ? cameras(robots[0]) : []);
+    const robots = cameras.robots;
+    if (robots.length === 1) {
+      this.#layers.showChoices(this.#robotCameraSwitch, lensSwitches(robots[0]));
       return;
     }
-    const robotSwitches = robots.map(
-      (robot) => new ViewSwitch(robot.label, () => this.#robotCamera.isRobotChosen(robot), (chosen) => this.#robotCamera.chooseRobot(robot, chosen)),
-    );
+    const robotSwitches = robots.map((robot) => new ViewSwitch(robot.label, () => cameras.isRobotChosen(robot), (chosen) => cameras.chooseRobot(robot, chosen)));
     this.#layers.showChoices(this.#robotCameraSwitch, robotSwitches);
-    robots.forEach((robot, index) => this.#layers.showChoices(robotSwitches[index], cameras(robot)));
+    robotSwitches.forEach((robotSwitch, index) => this.#layers.showChoices(robotSwitch, lensSwitches(robots[index])));
   }
 
   /**
    * @param {SceneView} view The 3D view the overlay's switches change.
    */
   #addLayers(view) {
-    this.#robotCameraSwitch = new ViewSwitch('Robot camera', () => this.#robotCamera.shown, (shown) => this.#robotCamera.setShown(shown));
+    this.#robotCameraSwitch = new ViewSwitch('Robot camera', () => this.#robotCameras.shown, (shown) => this.#robotCameras.setShown(shown));
     this.#layers = new LayersPanel(
       this.#elements.layers,
       [

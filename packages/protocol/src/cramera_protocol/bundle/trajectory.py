@@ -62,7 +62,7 @@ class TrajectoryKey(StrEnum):
 
     CAMERA_POSES = "cameraPoses"
     """
-    The pose of the robot's cameras per frame.
+    The poses of the robot cameras per frame.
     """
 
 
@@ -125,8 +125,8 @@ class Trajectory(JsonDocument):
         TrajectoryKey.CAMERA_POSES, default_factory=list
     )
     """
-    The pose in the world of the optical frame of every camera of the scene's robots, by
-    the camera's name, per frame; empty for a recording without cameras.
+    The world pose of each robot camera's optical frame, by camera name, per frame;
+    empty in recordings without cameras.
     """
 
     def frame_count(self) -> int:

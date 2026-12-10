@@ -91,9 +91,6 @@ def test_a_state_places_cameras_by_their_names():
     state = LiveState(camera_poses={"PR2KinectV1": pose})
     assert state.to_json()[LiveStateKey.CAMERA_POSES] == {"PR2KinectV1": pose.to_json()}
     assert LiveState.from_json(state.to_json()) == state
-
-
-def test_a_state_from_before_cameras_places_none():
     assert LiveState.from_json({}).camera_poses == {}
 
 
