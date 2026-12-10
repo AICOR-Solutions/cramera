@@ -113,9 +113,8 @@ class PageStorageKey(StrEnum):
 
     ROBOT_CAMERA = "cramera.robot-camera"
     """
-    The start of the keys under which the browser keeps where a person placed the inset
-    of each robot camera in the 3D view and how wide they made it, followed by a dot and
-    the camera's name.
+    The prefix of the keys that keep where a person placed a robot camera's inset and
+    how wide they made it, followed by a dot and the camera's name.
     """
 
     VIEW = "cramera.view"

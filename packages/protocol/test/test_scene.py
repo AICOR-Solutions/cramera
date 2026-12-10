@@ -14,6 +14,8 @@ from cramera_protocol.bundle.scene import (
     DetectedEventKey,
     DetectedEventKind,
     LegacyPlanNodeKind,
+    ModelDescription,
+    ModelKey,
     PartRole,
     PartSide,
     PlanNode,
@@ -21,8 +23,6 @@ from cramera_protocol.bundle.scene import (
     PlanNodeKind,
     RobotCamera,
     RobotCameraKey,
-    RobotDescription,
-    RobotKey,
     SceneDescription,
     SceneKey,
 )
@@ -162,7 +162,7 @@ def test_a_plan_node_that_never_ran_has_no_frames(read_json):
     assert PlanNodeKey.START not in place.to_json()
 
 
-def test_a_robot_names_the_lens_of_each_camera():
+def test_a_robot_model_names_its_label_and_cameras(read_json):
     kinect = RobotCamera(
         name="PR2KinectV1",
         horizontal_field_of_view=0.99483,
@@ -171,17 +171,19 @@ def test_a_robot_names_the_lens_of_each_camera():
         far=10.0,
         default=True,
     )
-    robot = RobotDescription(
-        name="pr2", prefix="", base_body="pr2/base_footprint", cameras=[kinect]
+    model = ModelDescription(
+        name="pr2",
+        urdf="pr2.urdf",
+        prefix="",
+        robot=True,
+        label="PR2",
+        cameras=[kinect],
     )
-    data = robot.to_json()
-    assert data[RobotKey.CAMERAS][0][RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW] == 0.99483
-    assert RobotDescription.from_json(data) == robot
-
-
-def test_a_robot_from_before_cameras_has_none(read_json):
-    data = read_json("recorded_warehouse_scene.json")
-    assert SceneDescription.from_json(data).robot.cameras == []
+    data = model.to_json()
+    assert data[ModelKey.CAMERAS][0][RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW] == 0.99483
+    assert ModelDescription.from_json(data) == model
+    older = SceneDescription.from_json(read_json("recorded_warehouse_scene.json"))
+    assert all(not model.cameras and model.label is None for model in older.models)
 
 
 def test_each_plan_root_names_the_robot_that_performed_it(read_json):

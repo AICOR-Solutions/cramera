@@ -66,8 +66,8 @@ export class LayersPanel {
   element;
 
   /**
-   * Every switch shown, the choices included, with its checkbox, the list of the
-   * choices it offers while it is on and those choices.
+   * Every switch shown, choices included: its checkbox, the element that holds its
+   * choices, and the choices it offers.
    * @type {Map<ViewSwitch, {input: HTMLInputElement, choices: HTMLElement, offered: Array<ViewSwitch>}>}
    */
   #rows = new Map();
@@ -129,9 +129,8 @@ export class LayersPanel {
   }
 
   /**
-   * Offer, below a switch and while it is on, switches of its own, such as which of the
-   * robots or which of a robot's cameras to look through; none when fewer than two are
-   * offered. A choice can offer choices of its own in turn.
+   * Offer switches below a switch, shown while it is on, such as the robots or cameras to
+   * look through; none when fewer than two are offered. A choice can offer choices too.
    * @param {ViewSwitch} viewSwitch One of the panel's switches or of their choices.
    * @param {Array<ViewSwitch>} choices The switches it offers.
    */
@@ -157,8 +156,8 @@ export class LayersPanel {
 
   /**
    * @param {ViewSwitch} viewSwitch A switch.
-   * @returns {Array<HTMLElement>} Its row, which turns it on and off, and the list of the
-   *   choices it offers while it is on.
+   * @returns {Array<HTMLElement>} Its row with the checkbox, and the element that holds
+   *   its choices.
    */
   #row(viewSwitch) {
     const document = this.element.ownerDocument;

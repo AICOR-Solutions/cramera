@@ -79,13 +79,6 @@ def test_the_selected_robot_carries_its_parts(robot_world, robot_bundle):
     assert robot_bundle.robot.parts == {part.name: part.links for part in parts}
 
 
-def test_the_selected_robot_carries_its_cameras(robot_world, robot_bundle):
-    assert (
-        robot_bundle.robot.cameras
-        == RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
-    )
-
-
 def test_each_robot_model_carries_its_label_and_cameras(robot_world, robot_bundle):
     cameras = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
     [robot_model] = [model for model in robot_bundle.models if model.robot]

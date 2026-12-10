@@ -110,9 +110,7 @@ class RobotParts:
 
     def cameras(self) -> List[CramRobotCamera]:
         """
-        :return: The cameras the robot's annotation names as its parts, one of each
-            device: a RealSense's depth and infrared images, or a stereo pair beside
-            the camera between them, are not offered beside the device's default image.
+        :return: The robot's cameras, one per device (see :class:`CameraDevices`).
         """
         return CameraDevices.one_per_device(
             self.world,
@@ -125,9 +123,8 @@ class RobotParts:
 
     def camera_descriptions(self) -> List[RobotCamera]:
         """
-        :return: Every camera with the lens it sees through, drawn from just past its
-            own housing on, so a gripper and what it holds stay in a hand camera's
-            view, as far as the world model camera traces.
+        :return: The lens of each camera, seeing from just past its housing as far as
+            the world model camera traces.
         """
         return [
             RobotCamera(
@@ -147,8 +144,7 @@ class RobotParts:
 
     def camera_poses(self) -> Dict[str, Pose]:
         """
-        :return: The pose in the world of every camera's optical frame, by the camera's
-            name.
+        :return: The world pose of each camera's optical frame, by camera name.
         """
         return {
             str(camera.name): NumericPose.of_entity(self.world, camera.root).published()

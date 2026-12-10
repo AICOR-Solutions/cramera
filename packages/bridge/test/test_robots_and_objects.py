@@ -22,14 +22,14 @@ from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_bridge.world_objects import WorldObjects
 from cramera_protocol.bundle.scene import PartRole, PartSide
-from semantic_digital_twin.semantic_annotations.semantic_annotations import (
-    Handle,
-    Milk,
-)
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix3Dimensional,
 )
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.semantic_annotations.semantic_annotations import (
+    Handle,
+    Milk,
+)
 from semantic_digital_twin.world_description.connections import (
     Connection6DoF,
     FixedConnection,
@@ -196,13 +196,8 @@ def test_a_stereo_pair_is_one_device_and_a_camera_farther_or_on_a_joint_another(
         (wrist, (0.04, 0.02, 0.815)),  # a hand camera held beside the head
     ]
     assert CameraDevices.groups(mounts) == [[0, 1, 2], [3], [4]]
-    assert CameraDevices.groups(mounts, reach=DEVICE_REACH / 2) == [
-        [0],
-        [1],
-        [2],
-        [3],
-        [4],
-    ]
+    alone = CameraDevices.groups(mounts, reach=DEVICE_REACH / 2)
+    assert alone == [[index] for index in range(len(mounts))]
 
 
 def test_a_camera_is_fixed_to_the_part_a_joint_moves(robot_world):

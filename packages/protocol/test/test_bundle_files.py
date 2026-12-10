@@ -51,7 +51,7 @@ def test_trajectory_poses_are_read_per_frame():
     assert trajectory.objects[0]["cup"].y == 1.0
 
 
-def test_a_trajectory_places_cameras_per_frame():
+def test_a_trajectory_places_cameras_per_frame(read_json):
     trajectory = Trajectory.from_json(
         {
             TrajectoryKey.FRAMES: [{"joint": 0.5}],
@@ -62,11 +62,8 @@ def test_a_trajectory_places_cameras_per_frame():
         {"kinect": Pose(1.0, 0.0, 1.5, 0.0, 0.0, 0.0, 1.0)}
     ]
     assert Trajectory.from_json(trajectory.to_json()) == trajectory
-
-
-def test_a_trajectory_from_before_cameras_places_none(read_json):
-    trajectory = Trajectory.from_json(read_json("recorded_cell/trajectory.json"))
-    assert trajectory.camera_poses == []
+    older = Trajectory.from_json(read_json("recorded_cell/trajectory.json"))
+    assert older.camera_poses == []
 
 
 # %% statecharts

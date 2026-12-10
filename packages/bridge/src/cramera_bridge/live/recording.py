@@ -135,7 +135,7 @@ class RecordedFrame:
 
     camera_poses: Dict[str, Pose] = field(default_factory=dict)
     """
-    The pose of every camera of the selected robot by the camera's name.
+    The world pose of each robot camera, by camera name.
     """
 
     @classmethod

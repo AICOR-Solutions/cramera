@@ -12,7 +12,6 @@ import {
   RobotCameraView,
   RobotCameras,
   anchorInset,
-  chooseLens,
   defaultFirst,
   hiddenFromInset,
   insetChoiceOf,
@@ -26,7 +25,7 @@ import {
   uprightTurns,
 } from '../../src/cramera/web/scene/robot-camera.js';
 import { OVERLAY_LAYER } from '../../src/cramera/web/scene/scene-view.js';
-import { ModelKey, PageStorageKey, RobotCameraKey, RobotKey, SceneKey } from '../../src/cramera/web/protocol.js';
+import { ModelKey, RobotCameraKey, RobotKey, SceneKey } from '../../src/cramera/web/protocol.js';
 
 /**
  * @param {Object} fields The fields that differ from the PR2's kinect.
@@ -72,16 +71,11 @@ function closeTo(actual, expected) {
 
 // %% lenses
 
-test('the robot looks through its default camera, else its first', () => {
-  const stereo = lens({ [RobotCameraKey.NAME]: 'stereo', [RobotCameraKey.DEFAULT]: false });
-  assert.equal(chooseLens([stereo, lens()])[RobotCameraKey.NAME], 'PR2KinectV1');
-  assert.equal(chooseLens([stereo]), stereo);
-  assert.equal(chooseLens([]), null);
-});
-
-test('the default camera comes first, the others keep their order', () => {
+test('the default camera comes first, else the first, the others keep their order', () => {
   const [left, right] = ['left', 'right'].map((name) => lens({ [RobotCameraKey.NAME]: name, [RobotCameraKey.DEFAULT]: false }));
-  assert.deepEqual(defaultFirst([left, lens(), right]).map((each) => each[RobotCameraKey.NAME]), ['PR2KinectV1', 'left', 'right']);
+  const names = (lenses) => defaultFirst(lenses).map((each) => each[RobotCameraKey.NAME]);
+  assert.deepEqual(names([left, lens(), right]), ['PR2KinectV1', 'left', 'right']);
+  assert.deepEqual(names([left, right]), ['left', 'right']);
   assert.deepEqual(defaultFirst([]), []);
 });
 
@@ -90,8 +84,7 @@ test('the image is as much wider than high as the angles of view say', () => {
 });
 
 test('the camera takes the lens angle from top to bottom and its distances', () => {
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(fakeView(), lens());
   assert.ok(Math.abs(view.camera.fov - THREE.MathUtils.radToDeg(0.75049)) < 1e-9);
   assert.equal(view.camera.near, 0.2);
   assert.equal(view.camera.far, 10);
@@ -100,8 +93,7 @@ test('the camera takes the lens angle from top to bottom and its distances', () 
 // %% placing
 
 test('the camera looks along its optical frame z axis, with the image top along -y', () => {
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(fakeView(), lens());
   view.place({ PR2KinectV1: [1, 2, 1.5, 0, 0, 0, 1] });
   closeTo(view.camera.position, [1, 2, 1.5]);
   closeTo(view.camera.getWorldDirection(new THREE.Vector3()), [0, 0, 1]);
@@ -113,8 +105,7 @@ test('a camera whose optical frame looks along x sees along x with z up', () => 
   const optical = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0),
   ));
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(fakeView(), lens());
   view.place({ PR2KinectV1: [0, 0, 0, optical.x, optical.y, optical.z, optical.w] });
   closeTo(view.camera.getWorldDirection(new THREE.Vector3()), [1, 0, 0]);
   closeTo(new THREE.Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion), [0, 0, 1]);
@@ -129,8 +120,7 @@ function stretchPose() {
 }
 
 test('a camera mounted on its side shows its image upright and as high as it is wide', () => {
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(fakeView(), lens());
   view.place({ PR2KinectV1: stretchPose() });
   assert.equal(view.turns, 1);
   closeTo(view.camera.getWorldDirection(new THREE.Vector3()), [1, 0, 0]);
@@ -139,17 +129,13 @@ test('a camera mounted on its side shows its image upright and as high as it is 
   assert.ok(Math.abs(view.camera.fov - THREE.MathUtils.radToDeg(0.99483)) < 1e-9);
 });
 
-test('the image keeps its turn while the camera tilts, until a new scene', () => {
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+test('the image keeps its turn while the camera tilts', () => {
+  const view = new RobotCameraView(fakeView(), lens());
   view.place({ PR2KinectV1: stretchPose() });
   // looking straight down, where no turn is nearer upright than another
   const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   view.place({ PR2KinectV1: [0, 0, 1, down.x, down.y, down.z, down.w] });
   assert.equal(view.turns, 1);
-  view.setLenses([lens()]);
-  assert.equal(view.turns, 0);
-  assert.ok(Math.abs(view.camera.aspect - lensAspect(lens())) < 1e-12);
 });
 
 test('an upright camera is not turned and one upside down is turned half', () => {
@@ -165,8 +151,7 @@ test('an upright camera is not turned and one upside down is turned half', () =>
 
 test('the view is drawn only once it is shown and placed', () => {
   const sceneView = fakeView();
-  const view = new RobotCameraView(sceneView);
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(sceneView, lens());
   view.setShown(true);
   assert.equal(view.drawn, false);
   const requests = sceneView.renderRequests;
@@ -179,31 +164,17 @@ test('the view is drawn only once it is shown and placed', () => {
 
 test('the view draws after each frame of the 3D view until it is disposed', () => {
   const sceneView = fakeView();
-  const view = new RobotCameraView(sceneView);
+  const view = new RobotCameraView(sceneView, lens());
   assert.equal(sceneView.renderListeners.size, 1);
   view.dispose();
   assert.equal(sceneView.renderListeners.size, 0);
 });
 
 test('a state without the lens pose leaves the camera where it was', () => {
-  const view = new RobotCameraView(fakeView());
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(fakeView(), lens());
   view.place({ PR2KinectV1: [1, 0, 0, 0, 0, 0, 1] });
   view.place({});
   closeTo(view.camera.position, [1, 0, 0]);
-});
-
-test('a new scene is not drawn until its robot camera is placed', () => {
-  const sceneView = fakeView();
-  const view = new RobotCameraView(sceneView);
-  view.setShown(true);
-  view.setLenses([lens()]);
-  view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
-  view.setLenses([lens()]);
-  assert.equal(view.drawn, false);
-  view.setLenses([]);
-  view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
-  assert.equal(view.drawn, false);
 });
 
 // %% what the robot sees
@@ -216,7 +187,7 @@ test('the robot camera does not see the axis triads the view camera sees', () =>
   const viewCamera = new THREE.PerspectiveCamera();
   viewCamera.layers.enable(OVERLAY_LAYER);
   assert.ok(triad.layers.test(viewCamera.layers));
-  assert.ok(!triad.layers.test(new RobotCameraView(fakeView()).camera.layers));
+  assert.ok(!triad.layers.test(new RobotCameraView(fakeView(), lens()).camera.layers));
 });
 
 // %% the inset
@@ -365,8 +336,7 @@ function pointerAt(type, x, y) {
  * @returns {RobotCameraView} A robot camera view shown and placed, so drawn.
  */
 function drawnView(sceneView, storage = memoryStorage()) {
-  const view = new RobotCameraView(sceneView, [], storage);
-  view.setLenses([lens()]);
+  const view = new RobotCameraView(sceneView, lens(), { storage });
   view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
   view.setShown(true);
   return view;
@@ -386,8 +356,8 @@ test('dragging the inset moves it and the browser remembers where', () => {
   assert.ok(Math.abs(moved.x - (start.x - 900)) < 1e-9);
   assert.ok(Math.abs(moved.y - (start.y + 300)) < 1e-9);
   assert.equal(view.choice.horizontal, InsetSide.LEFT);
-  assert.deepEqual(JSON.parse(storage.getItem(PageStorageKey.ROBOT_CAMERA)), view.choice);
-  assert.deepEqual(new RobotCameraView(sizedView(), [], storage).choice, view.choice);
+  assert.deepEqual(JSON.parse(storage.getItem(insetStorageKey('PR2KinectV1'))), view.choice);
+  assert.deepEqual(new RobotCameraView(sizedView(), lens(), { storage }).choice, view.choice);
 });
 
 test('the release of a drag picks nothing behind the inset', () => {
@@ -420,7 +390,7 @@ test('dragging a corner scales the inset, a double click puts it back', () => {
   assert.ok(Math.abs(grown.y - start.y) < 1e-9);
   canvas.dispatchEvent(pointerAt('dblclick', grown.x + 50, grown.y + 50));
   assert.equal(view.choice, null);
-  assert.equal(storage.getItem(PageStorageKey.ROBOT_CAMERA), null);
+  assert.equal(storage.getItem(insetStorageKey('PR2KinectV1')), null);
 });
 
 /**
@@ -496,8 +466,24 @@ test('the pointer over the inset shows what a press takes and how to place it', 
 // %% several cameras
 
 /**
- * @returns {Array<Object>} A robot's cameras: the default kinect and a hand camera,
- *   which looks along the world's x.
+ * @param {string} name A robot's name, label and identity.
+ * @param {Array<Object>} cameras Its cameras.
+ * @returns {Object} The robot's model in `scene.json`.
+ */
+function robotModel(name, cameras) {
+  return { [ModelKey.NAME]: name, [ModelKey.LABEL]: name, [ModelKey.ROBOT]: true, [ModelKey.IDENTIFIER]: name, [ModelKey.CAMERAS]: cameras };
+}
+
+/**
+ * @param {Array<Object>} cameras A robot's cameras.
+ * @returns {Array<Object>} The robots of a scene with that robot only.
+ */
+function oneRobot(cameras) {
+  return sceneRobots({ [SceneKey.MODELS]: [robotModel('hsr', cameras)] });
+}
+
+/**
+ * @returns {Array<Object>} A robot's cameras: a hand camera and the default kinect.
  */
 function twoLenses() {
   return [lens({ [RobotCameraKey.NAME]: 'hsrb/hand_camera', [RobotCameraKey.DEFAULT]: false }), lens()];
@@ -511,7 +497,7 @@ const TWO_POSES = Object.freeze({ PR2KinectV1: [0, 0, 1, 0, 0, 0, 1], 'hsrb/hand
 test('the robot looks through its default camera until a person chooses others', () => {
   const sceneView = sizedView();
   const cameras = new RobotCameras(sceneView, [], memoryStorage());
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   assert.deepEqual(cameras.lenses.map((each) => each[RobotCameraKey.NAME]), ['PR2KinectV1', 'hsrb/hand_camera']);
   assert.ok(cameras.isChosen('PR2KinectV1'));
   assert.ok(!cameras.isChosen('hsrb/hand_camera'));
@@ -521,7 +507,7 @@ test('the robot looks through its default camera until a person chooses others',
 test('a camera chosen later starts at its last pose and draws an inset of its own', () => {
   const sceneView = sizedView();
   const cameras = new RobotCameras(sceneView, [], memoryStorage());
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   cameras.setShown(true);
   cameras.place(TWO_POSES);
   cameras.choose('hsrb/hand_camera', true);
@@ -537,7 +523,7 @@ test('a camera chosen later starts at its last pose and draws an inset of its ow
 test('the insets of several cameras stand side by side, the default one in the corner', () => {
   const sceneView = sizedView();
   const cameras = new RobotCameras(sceneView, [], memoryStorage());
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   cameras.choose('hsrb/hand_camera', true);
   cameras.setShown(true);
   cameras.place(TWO_POSES);
@@ -558,7 +544,7 @@ test('the insets of several cameras stand side by side, the default one in the c
 test('each camera\'s inset is remembered under a key of its own', () => {
   const storage = memoryStorage();
   const cameras = new RobotCameras(sizedView(), [], storage);
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   cameras.choose('hsrb/hand_camera', true);
   cameras.viewOf('hsrb/hand_camera').choose(choice());
   assert.deepEqual(JSON.parse(storage.getItem(insetStorageKey('hsrb/hand_camera'))), choice());
@@ -567,20 +553,31 @@ test('each camera\'s inset is remembered under a key of its own', () => {
 
 test('a new scene keeps the chosen cameras its robot has, else its default one', () => {
   const cameras = new RobotCameras(sizedView(), [], memoryStorage());
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   cameras.choose('hsrb/hand_camera', true);
   cameras.choose('PR2KinectV1', false);
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   assert.ok(cameras.isChosen('hsrb/hand_camera'));
   assert.ok(!cameras.isChosen('PR2KinectV1'));
-  cameras.setLenses([lens()]);
+  cameras.setRobots(oneRobot([lens()]));
   assert.ok(cameras.isChosen('PR2KinectV1'));
+});
+
+test('the insets of a new scene are drawn once its cameras are placed', () => {
+  const cameras = new RobotCameras(sizedView(), [], memoryStorage());
+  cameras.setShown(true);
+  cameras.setRobots(oneRobot([lens()]));
+  cameras.place(TWO_POSES);
+  cameras.setRobots(oneRobot([lens()]));
+  assert.equal(cameras.viewOf('PR2KinectV1').drawn, false);
+  cameras.place(TWO_POSES);
+  assert.equal(cameras.viewOf('PR2KinectV1').drawn, true);
 });
 
 test('an inset beside the pointer does not clear the pointer another one shows', () => {
   const sceneView = sizedView();
   const cameras = new RobotCameras(sceneView, [], memoryStorage());
-  cameras.setLenses(twoLenses());
+  cameras.setRobots(oneRobot(twoLenses()));
   cameras.choose('hsrb/hand_camera', true);
   cameras.setShown(true);
   cameras.place(TWO_POSES);
@@ -595,26 +592,19 @@ test('an inset beside the pointer does not clear the pointer another one shows',
 
 /**
  * @returns {Object} A scene with the PR2, whose kinect is its only camera, and the
- *   Stretch, which is selected and has a head camera and a gripper camera.
+ *   Stretch, which is selected and has a gripper camera and a head camera.
  */
 function twoRobotScene() {
-  const robotModel = (name, identifier, cameras) => ({
-    [ModelKey.NAME]: `${name}_${identifier}`,
-    [ModelKey.LABEL]: name,
-    [ModelKey.ROBOT]: true,
-    [ModelKey.IDENTIFIER]: identifier,
-    [ModelKey.CAMERAS]: cameras,
-  });
   return {
     [SceneKey.MODELS]: [
       { [ModelKey.NAME]: 'environment', [ModelKey.ROBOT]: false, [ModelKey.CAMERAS]: [] },
-      robotModel('pr2', 'pr2-1', [lens()]),
-      robotModel('stretch', 'stretch-1', [
+      robotModel('pr2', [lens()]),
+      robotModel('stretch', [
         lens({ [RobotCameraKey.NAME]: 'StretchGripperCamera', [RobotCameraKey.DEFAULT]: false }),
         lens({ [RobotCameraKey.NAME]: 'StretchCameraColor' }),
       ]),
     ],
-    [SceneKey.ROBOT]: { [RobotKey.IDENTIFIER]: 'stretch-1', [RobotKey.CAMERAS]: [] },
+    [SceneKey.ROBOT]: { [RobotKey.IDENTIFIER]: 'stretch' },
   };
 }
 
@@ -625,11 +615,6 @@ test('a scene offers the cameras of each of its robots, the selected robot first
     robots.map((robot) => robot.lenses.map((each) => each[RobotCameraKey.NAME])),
     [['StretchCameraColor', 'StretchGripperCamera'], ['PR2KinectV1']],
   );
-});
-
-test('a scene written before its robot models named their cameras offers its robot\'s', () => {
-  const robots = sceneRobots({ [SceneKey.ROBOT]: { [RobotKey.NAME]: 'pr2', [RobotKey.CAMERAS]: [lens()] } });
-  assert.deepEqual(robots.map((robot) => [robot.label, robot.lenses.length]), [['pr2', 1]]);
   assert.deepEqual(sceneRobots({}), []);
 });
 
