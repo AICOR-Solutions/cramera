@@ -83,6 +83,8 @@ test('layer switches show and change their state', () => {
   assert.equal(input.checked, false);
 });
 
+const switchRows = (list) => list.children.filter((child) => child.className === 'switch');
+
 test('a switch offers its choices below it while it is on', () => {
   let shown = false;
   const chosen = new Set(['main']);
@@ -91,12 +93,12 @@ test('a switch offers its choices below it while it is on', () => {
   const panel = new LayersPanel(new FakeDocument().createElement('div'), [cameras], () => {});
   const [, row, choices] = panel.element.children;
   panel.showChoices(cameras, [choiceOf('main'), choiceOf('hand')]);
-  assert.deepEqual(choices.children.map((label) => label.children[1].textContent), ['main', 'hand']);
+  assert.deepEqual(switchRows(choices).map((label) => label.children[1].textContent), ['main', 'hand']);
   assert.equal(choices.hidden, true);
   row.children[0].checked = true;
   row.children[0].dispatch('change');
   assert.equal(choices.hidden, false);
-  const [main, hand] = choices.children.map((label) => label.children[0]);
+  const [main, hand] = switchRows(choices).map((label) => label.children[0]);
   assert.equal(main.checked, true);
   assert.equal(hand.checked, false);
   hand.checked = true;
@@ -104,6 +106,28 @@ test('a switch offers its choices below it while it is on', () => {
   assert.deepEqual([...chosen], ['main', 'hand']);
   panel.showChoices(cameras, [choiceOf('main')]);
   assert.deepEqual(choices.children, []);
+});
+
+test('a choice offers choices of its own below it while it is on', () => {
+  const chosen = new Set(['pr2']);
+  const choiceOf = (name) => new ViewSwitch(name, () => chosen.has(name), (on) => (on ? chosen.add(name) : chosen.delete(name)));
+  const cameras = new ViewSwitch('Robot camera', () => true, () => {});
+  const [pr2, stretch] = [choiceOf('pr2'), choiceOf('stretch')];
+  const panel = new LayersPanel(new FakeDocument().createElement('div'), [cameras], () => {});
+  const [, , robots] = panel.element.children;
+  panel.showChoices(cameras, [pr2, stretch]);
+  panel.showChoices(stretch, [choiceOf('head'), choiceOf('gripper')]);
+  const [, , , stretchCameras] = robots.children;
+  assert.deepEqual(switchRows(stretchCameras).map((label) => label.children[1].textContent), ['head', 'gripper']);
+  assert.equal(stretchCameras.hidden, true);
+  const stretchBox = switchRows(robots)[1].children[0];
+  stretchBox.checked = true;
+  stretchBox.dispatch('change');
+  assert.equal(stretchCameras.hidden, false);
+  assert.equal(switchRows(stretchCameras)[0].children[0].checked, false);
+  chosen.add('head');
+  panel.refresh();
+  assert.equal(switchRows(stretchCameras)[0].children[0].checked, true);
 });
 
 test('the layers fold down to their title and open again', () => {

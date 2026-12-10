@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 
-import { PageStorageKey, RobotCameraKey } from '../protocol.js';
+import { ModelKey, PageStorageKey, RobotCameraKey, RobotKey, SceneKey } from '../protocol.js';
 import { applyPose } from './poses.js';
 
 /**
@@ -113,6 +113,34 @@ export function chooseLens(lenses) {
 export function defaultFirst(lenses) {
   const chosen = chooseLens(lenses);
   return chosen ? [chosen, ...lenses.filter((lens) => lens !== chosen)] : [];
+}
+
+/**
+ * @param {Object} description A scene's ``scene.json``.
+ * @returns {Array<{identifier: string|null, label: string, lenses: Array<Object>}>} The
+ *   scene's robots that have cameras, the selected one first, each with its cameras,
+ *   the default one first; a scene written before its robot models named their cameras
+ *   offers its selected robot's.
+ */
+export function sceneRobots(description) {
+  const selected = description[SceneKey.ROBOT] ?? null;
+  const models = (description[SceneKey.MODELS] ?? []).filter((model) => model[ModelKey.ROBOT] && model[ModelKey.CAMERAS]?.length);
+  const robots = models.length
+    ? models.map((model) => ({
+        identifier: model[ModelKey.IDENTIFIER] ?? null,
+        label: model[ModelKey.LABEL] ?? model[ModelKey.NAME],
+        cameras: model[ModelKey.CAMERAS],
+      }))
+    : [selected]
+        .filter((robot) => robot?.[RobotKey.CAMERAS]?.length)
+        .map((robot) => ({
+          identifier: robot[RobotKey.IDENTIFIER] ?? null,
+          label: robot[RobotKey.LABEL] ?? robot[RobotKey.NAME],
+          cameras: robot[RobotKey.CAMERAS],
+        }));
+  const first = robots.findIndex((robot) => robot.identifier !== null && robot.identifier === selected?.[RobotKey.IDENTIFIER]);
+  const ordered = first > 0 ? [robots[first], ...robots.filter((_, index) => index !== first)] : robots;
+  return ordered.map(({ identifier, label, cameras }) => ({ identifier, label, lenses: defaultFirst(cameras) }));
 }
 
 /**
@@ -715,10 +743,17 @@ export class RobotCameras {
   #storage;
 
   /**
-   * The robot's cameras, the one it looks through unless asked otherwise first.
+   * The cameras of the scene's robots, the one looked through unless asked otherwise
+   * first.
    * @type {Array<Object>}
    */
   #lenses = [];
+
+  /**
+   * The scene's robots with their cameras, the selected one first.
+   * @type {Array<{identifier: string|null, label: string, lenses: Array<Object>}>}
+   */
+  #robots = [];
 
   /**
    * The names of the cameras a person chose to look through.
@@ -765,10 +800,49 @@ export class RobotCameras {
   }
 
   /**
-   * @returns {Array<Object>} The robot's cameras, the default one first.
+   * @returns {Array<Object>} The cameras of the scene's robots, the default one first.
    */
   get lenses() {
     return this.#lenses;
+  }
+
+  /**
+   * @returns {Array<{identifier: string|null, label: string, lenses: Array<Object>}>} The
+   *   scene's robots with their cameras, the selected one first.
+   */
+  get robots() {
+    return this.#robots;
+  }
+
+  /**
+   * Look through the cameras of a scene's robots: those chosen before that they have
+   * too, else the selected robot's default one.
+   * @param {Array<{identifier: string|null, label: string, lenses: Array<Object>}>} robots
+   *   The scene's robots, as :func:`sceneRobots` gives them.
+   */
+  setRobots(robots) {
+    this.setLenses(robots.flatMap((robot) => robot.lenses));
+    this.#robots = robots;
+  }
+
+  /**
+   * @param {{lenses: Array<Object>}} robot One of the scene's robots.
+   * @returns {boolean} Whether a person looks through any of its cameras.
+   */
+  isRobotChosen(robot) {
+    return robot.lenses.some((lens) => this.#chosen.has(lens[RobotCameraKey.NAME]));
+  }
+
+  /**
+   * Look through a robot's default camera, unless one of its cameras is looked through
+   * already, or through none of its cameras any longer.
+   * @param {{lenses: Array<Object>}} robot One of the scene's robots.
+   * @param {boolean} chosen Whether to look through it.
+   */
+  chooseRobot(robot, chosen) {
+    if (chosen && this.isRobotChosen(robot)) return;
+    const names = robot.lenses.map((lens) => lens[RobotCameraKey.NAME]);
+    for (const name of chosen ? names.slice(0, 1) : names) this.choose(name, chosen);
   }
 
   /**
@@ -793,6 +867,7 @@ export class RobotCameras {
    * @param {Array<Object>} lenses The robot's cameras.
    */
   setLenses(lenses) {
+    this.#robots = [{ identifier: null, label: '', lenses: defaultFirst(lenses) }];
     this.#lenses = defaultFirst(lenses);
     this.#poses = {};
     const names = this.#lenses.map((lens) => lens[RobotCameraKey.NAME]);

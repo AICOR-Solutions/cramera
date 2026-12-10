@@ -125,7 +125,7 @@ class Trajectory(JsonDocument):
         TrajectoryKey.CAMERA_POSES, default_factory=list
     )
     """
-    The pose in the world of the optical frame of every camera of the scene's robot, by
+    The pose in the world of the optical frame of every camera of the scene's robots, by
     the camera's name, per frame; empty for a recording without cameras.
     """
 

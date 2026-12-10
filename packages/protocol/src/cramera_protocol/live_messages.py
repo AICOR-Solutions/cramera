@@ -220,8 +220,8 @@ class LiveState(JsonDocument):
         LiveStateKey.CAMERA_POSES, default_factory=dict
     )
     """
-    The pose in the world of the optical frame of every camera of the selected robot, by
-    the camera's name, as :class:`~cramera_protocol.bundle.scene.RobotCamera` names it.
+    The pose in the world of the optical frame of every camera of every robot, by the
+    camera's name, as :class:`~cramera_protocol.bundle.scene.RobotCamera` names it.
     """
 
 
