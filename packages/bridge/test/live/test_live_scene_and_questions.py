@@ -5,6 +5,7 @@ The live bundle of the current model, and questions about the live world.
 from __future__ import annotations
 
 import json
+import logging
 from http import HTTPStatus
 
 import pytest
@@ -75,7 +76,7 @@ def another_versions_scene(scene: dict) -> str:
 
 @pytest.mark.parametrize("valid_json", [True, False], ids=["unknown key", "no JSON"])
 def test_a_live_bundle_that_cannot_be_read_is_written_again(
-    publisher, locations, valid_json
+    publisher, locations, valid_json, caplog, monkeypatch
 ):
     scene_file = locations.local_scenes / ReservedSceneName.LIVE / BundleFile.SCENE
     publisher.live_scene()
@@ -84,7 +85,13 @@ def test_a_live_bundle_that_cannot_be_read_is_written_again(
     scene_file.write_text(
         another_versions_scene(scene) if valid_json else "{", encoding="utf-8"
     )
-    assert publisher.live_scene().scene == ReservedSceneName.LIVE
+    bundles_logger = logging.getLogger("cramera_bridge.live.bundles")
+    # ROS's launch package, once imported, makes new loggers keep their records from
+    # the root logger, where caplog listens.
+    monkeypatch.setattr(bundles_logger, "propagate", True)
+    with caplog.at_level(logging.WARNING, logger=bundles_logger.name):
+        assert publisher.live_scene().scene == ReservedSceneName.LIVE
+    assert f"{scene_file} cannot be read and is written again" in caplog.text
     description = DocumentFile(scene_file).read(SceneDescription)
     assert description.bundle_signature == publisher.info().bundle_signature
 
