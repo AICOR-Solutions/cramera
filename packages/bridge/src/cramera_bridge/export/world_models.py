@@ -34,6 +34,7 @@ from cramera_bridge.geometry import (
     PublishedScale,
     SIZE_PRECISION,
 )
+from cramera_bridge.mesh_files import existing_mesh_file
 from cramera_bridge.names import class_path
 from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_protocol.bundle.files import BundleFile
@@ -327,8 +328,8 @@ class ObjectFiles:
         if not shapes:
             return description
         for shape in shapes:
-            if isinstance(shape, Mesh) and not Path(shape.filename).is_file():
-                raise MissingMeshFile(Path(shape.filename))
+            if isinstance(shape, Mesh) and existing_mesh_file(shape) is None:
+                raise MissingMeshFile(shape.filename)
         description.color = PublishedColor(shapes[0].color).hexadecimal()
         description.height = self.height_of(shapes)
         surfaces = [TexturedSurface.of(shape) for shape in shapes]
@@ -395,11 +396,11 @@ class ObjectFiles:
         """
         Copy a mesh file with the files it references.
 
-        :param mesh: The mesh shape.
+        :param mesh: The mesh shape, whose file :meth:`describe` found.
         :param key: The object's key.
         :param description: The description receiving the mesh and material library.
         """
-        source = Path(mesh.filename)
+        source = existing_mesh_file(mesh)
         assets = BundledAssets(bundle_root=self.output_directory, work=self.work)
         destination = self.object_directory(key) / source.name
         assets.copy_mesh(source, destination)

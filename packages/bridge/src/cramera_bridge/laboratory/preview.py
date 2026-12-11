@@ -21,6 +21,7 @@ from cramera_bridge.laboratory.transfer import TRANSFER_CAMERA, VesselTransferDe
 from cramera_bridge.live.bundles import BundleDirectory
 from cramera_bridge.live.world_model import WorldModelView
 from cramera_bridge.live.world_state import WorldStatePublisher
+from cramera_bridge.mesh_files import existing_mesh_file
 from cramera_bridge.robots import RobotRoster
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.index import SceneIndexEntry
@@ -166,11 +167,15 @@ class LaboratoryPreview:
         packages = set()
         for body in robot.bodies:
             for shape in (*body.visual.shapes, *body.collision.shapes):
-                if isinstance(shape, Mesh):
-                    for parent in Path(shape.filename).parents:
-                        if (parent / "package.xml").is_file():
-                            packages.add(parent)
-                            break
+                if not isinstance(shape, Mesh):
+                    continue
+                mesh_file = existing_mesh_file(shape)
+                if mesh_file is None:
+                    continue
+                for parent in mesh_file.parents:
+                    if (parent / "package.xml").is_file():
+                        packages.add(parent)
+                        break
         for package in packages:
             notices = {package / "package.xml"}
             for pattern in ("LICENSE*", "COPYING*", "NOTICE*"):

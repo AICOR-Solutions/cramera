@@ -32,6 +32,7 @@ from semantic_digital_twin.world_description.geometry import Box, Color, Scale
 from ..dataset.worlds import (
     BRICKS_TEXTURE,
     CUP_MESH,
+    PACKAGED_CUP,
     UV_MAPPED_MESH,
     WrittenSurface,
 )
@@ -165,6 +166,18 @@ def test_a_single_mesh_is_copied_with_its_material_library(kitchen, tmp_path):
     assert description.mesh == f"{BundleFile.OBJECT_MESHES}/{key}/{CUP_MESH.name}"
     assert (tmp_path / description.mesh).read_bytes() == CUP_MESH.read_bytes()
     assert description.material_library == f"{BundleFile.OBJECT_MESHES}/{key}/cup.mtl"
+
+
+def test_a_mesh_named_by_its_ros_package_is_copied(kitchen, tmp_path, ros_package):
+    [mesh] = kitchen.cup.visual.shapes
+    mesh.filename = PACKAGED_CUP
+    key = str(kitchen.cup.id)
+    description = ObjectFiles(tmp_path / "bundle").describe(
+        kitchen.cup, key, spawn_of(kitchen.world, kitchen.cup)
+    )
+    assert description.mesh == f"{BundleFile.OBJECT_MESHES}/{key}/{CUP_MESH.name}"
+    copied = tmp_path / "bundle" / description.mesh
+    assert copied.read_bytes() == CUP_MESH.read_bytes()
 
 
 def test_a_missing_mesh_file_is_an_error(kitchen, tmp_path):

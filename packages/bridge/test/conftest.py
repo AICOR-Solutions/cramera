@@ -76,7 +76,13 @@ def tests_needing_cram() -> list:
 if any(importlib.util.find_spec(package) is None for package in CRAM_PACKAGES):
     collect_ignore = tests_needing_cram()
 else:
-    from .dataset.worlds import KitchenWorld, RobotWorld, TexturedWorld
+    from .dataset.worlds import (
+        CUP_MESH,
+        ROS_PACKAGE_NAME,
+        KitchenWorld,
+        RobotWorld,
+        TexturedWorld,
+    )
 
     @pytest.fixture
     def kitchen() -> KitchenWorld:
@@ -98,3 +104,20 @@ else:
         :return: A world holding a PR2, shared by the tests that only read it.
         """
         return RobotWorld.build()
+
+    @pytest.fixture
+    def ros_package(tmp_path, monkeypatch) -> Path:
+        """
+        Write a ROS package holding the cup's mesh and material library under
+        ``objects``, where ``PACKAGED_CUP`` of :mod:`dataset.worlds` names the mesh.
+        ``ROS_PACKAGE_PATH`` is replaced by the package's folder for the test: CRAM
+        finds a package there only by an entry that is the package's folder itself.
+
+        :return: The package's folder.
+        """
+        package = tmp_path / ROS_PACKAGE_NAME
+        (package / "objects").mkdir(parents=True)
+        for source in (CUP_MESH, CUP_MESH.with_suffix(".mtl")):
+            (package / "objects" / source.name).write_bytes(source.read_bytes())
+        monkeypatch.setenv("ROS_PACKAGE_PATH", str(package))
+        return package
