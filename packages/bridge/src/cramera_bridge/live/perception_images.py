@@ -468,7 +468,7 @@ class WorldModelCamera(PerceptionCamera):
         :return: The color of its first visual shape.
         """
         for shape in body.visual.shapes:
-            return shape.color.R, shape.color.G, shape.color.B
+            return shape.color.red, shape.color.green, shape.color.blue
         return 1.0, 1.0, 1.0
 
     def shaded(

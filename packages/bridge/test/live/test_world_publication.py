@@ -86,7 +86,7 @@ def test_objects_carry_their_native_shapes(publisher, kitchen):
     milk = catalog[str(kitchen.milk.name)]
     cup = catalog[str(kitchen.cup.name)]
     assert [shape.kind for shape in milk.shapes] == [ShapeKind.CYLINDER]
-    assert milk.shapes[0].opacity == kitchen.milk.visual.shapes[0].color.A
+    assert milk.shapes[0].opacity == kitchen.milk.visual.shapes[0].color.opacity
     assert cup.shapes[0].kind is ShapeKind.MESH
     assert cup.shapes[0].file_format == CUP_MESH.suffix.lstrip(".")
 

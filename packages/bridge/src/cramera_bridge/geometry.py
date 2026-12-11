@@ -162,7 +162,7 @@ class PublishedColor:
         """
         :return: The colour as a CSS hexadecimal colour without its opacity.
         """
-        channels = (self.color.R, self.color.G, self.color.B)
+        channels = (self.color.red, self.color.green, self.color.blue)
         return "#" + "".join(
             "%02x" % round(self.clamped(channel) * COLOR_CHANNEL_MAXIMUM)
             for channel in channels
@@ -172,7 +172,7 @@ class PublishedColor:
         """
         :return: The colour's opacity between 0 and 1.
         """
-        return self.clamped(self.color.A)
+        return self.clamped(self.color.opacity)
 
     @staticmethod
     def clamped(channel: float) -> float:

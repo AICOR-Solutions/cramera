@@ -117,7 +117,7 @@ class KitchenWorld:
                 shapes=[
                     Box(
                         scale=Scale(x=1.0, y=0.6, z=0.05),
-                        color=Color.from_rgba(red=0.6, green=0.4, blue=0.2),
+                        color=Color.from_red_green_blue(red=0.6, green=0.4, blue=0.2),
                     )
                 ]
             ),
@@ -129,7 +129,7 @@ class KitchenWorld:
                     Cylinder(
                         width=0.06,
                         height=0.2,
-                        color=Color.from_rgba(
+                        color=Color.from_red_green_blue(
                             red=0.2, green=0.4, blue=0.8, opacity=0.5
                         ),
                     )
