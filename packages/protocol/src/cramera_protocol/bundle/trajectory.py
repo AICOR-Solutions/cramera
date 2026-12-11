@@ -60,6 +60,11 @@ class TrajectoryKey(StrEnum):
     The pose of loose bodies of a physics scene per frame.
     """
 
+    CAMERA_POSES = "cameraPoses"
+    """
+    The poses of the robot cameras per frame.
+    """
+
 
 @dataclass(kw_only=True)
 class Trajectory(JsonDocument):
@@ -114,6 +119,14 @@ class Trajectory(JsonDocument):
     )
     """
     The pose of every loose body of a physics scene, by its name, per frame.
+    """
+
+    camera_poses: List[Dict[str, Pose]] = document_field(
+        TrajectoryKey.CAMERA_POSES, default_factory=list
+    )
+    """
+    The world pose of each robot camera's optical frame, by camera name, per frame;
+    empty in recordings without cameras.
     """
 
     def frame_count(self) -> int:

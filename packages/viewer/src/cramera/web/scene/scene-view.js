@@ -47,6 +47,12 @@ const GROUND_SHADOW_OPACITY = 0.22;
  */
 const LONGEST_STEP = 0.1;
 
+/**
+ * The layer of what the viewer draws inside the content to help people, such as axis
+ * triads on links, which the view's camera sees and the robot's camera does not.
+ */
+export const OVERLAY_LAYER = 1;
+
 // %% errors
 
 /**
@@ -163,6 +169,7 @@ export class SceneView {
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
     this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA.FIELD_OF_VIEW, 1, DEFAULT_CAMERA.NEAR, DEFAULT_CAMERA.FAR);
     this.camera.up.set(0, 0, 1);
+    this.camera.layers.enable(OVERLAY_LAYER);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.zoomToCursor = true;

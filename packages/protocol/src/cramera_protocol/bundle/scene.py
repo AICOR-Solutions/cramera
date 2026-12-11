@@ -78,6 +78,16 @@ class ModelKey(StrEnum):
     The model's root pose.
     """
 
+    LABEL = "label"
+    """
+    The robot's display name.
+    """
+
+    CAMERAS = "cameras"
+    """
+    The robot's cameras.
+    """
+
 
 @dataclass(kw_only=True)
 class ModelDescription(JsonDocument):
@@ -142,6 +152,16 @@ class ModelDescription(JsonDocument):
     The model's root pose, when the scene places it.
     """
 
+    label: Optional[str] = document_field(ModelKey.LABEL, default=None)
+    """
+    The robot's display name; None for the environment and in older scenes.
+    """
+
+    cameras: List[RobotCamera] = document_field(ModelKey.CAMERAS, default_factory=list)
+    """
+    The robot's cameras; empty for the environment and in older scenes.
+    """
+
 
 # %% robot
 
@@ -184,6 +204,42 @@ class RobotKey(StrEnum):
     LABEL = "label"
     """
     The robot's display name.
+    """
+
+
+class RobotCameraKey(StrEnum):
+    """
+    The keys of a robot camera.
+    """
+
+    NAME = "name"
+    """
+    The camera's name.
+    """
+
+    HORIZONTAL_FIELD_OF_VIEW = "horizontalFieldOfView"
+    """
+    The horizontal field of view.
+    """
+
+    VERTICAL_FIELD_OF_VIEW = "verticalFieldOfView"
+    """
+    The vertical field of view.
+    """
+
+    NEAR = "near"
+    """
+    The near clipping distance.
+    """
+
+    FAR = "far"
+    """
+    The far clipping distance.
+    """
+
+    DEFAULT = "default"
+    """
+    Whether this is the robot's default camera.
     """
 
 
@@ -279,6 +335,48 @@ class RobotPart(JsonDocument):
     attached_to: Optional[str] = document_field(PartKey.ATTACHED_TO, default=None)
     """
     The name of the part this part hangs from, if any.
+    """
+
+
+@dataclass(kw_only=True)
+class RobotCamera(JsonDocument):
+    """
+    A robot camera, looking from its optical frame: x right, y down, z forward.
+    """
+
+    name: str = document_field(RobotCameraKey.NAME)
+    """
+    The name of the camera's annotation, under which live states and trajectories place
+    it.
+    """
+
+    horizontal_field_of_view: float = document_field(
+        RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW
+    )
+    """
+    The horizontal field of view, in radians.
+    """
+
+    vertical_field_of_view: float = document_field(
+        RobotCameraKey.VERTICAL_FIELD_OF_VIEW
+    )
+    """
+    The vertical field of view, in radians.
+    """
+
+    near: float = document_field(RobotCameraKey.NEAR)
+    """
+    The near clipping distance, in metres.
+    """
+
+    far: float = document_field(RobotCameraKey.FAR)
+    """
+    The far clipping distance, in metres.
+    """
+
+    default: bool = document_field(RobotCameraKey.DEFAULT, default=False)
+    """
+    Whether this is the robot's default camera.
     """
 
 

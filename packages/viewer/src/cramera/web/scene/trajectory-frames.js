@@ -171,6 +171,15 @@ export class TrajectoryFrames {
 
   /**
    * @param {number} frame A frame.
+   * @returns {Object<string, Array<number>>} The pose of each camera of the robot by the
+   *   camera's name, empty when not recorded.
+   */
+  cameraPoses(frame) {
+    return this.#trajectory[TrajectoryKey.CAMERA_POSES]?.[frame] ?? {};
+  }
+
+  /**
+   * @param {number} frame A frame.
    * @returns {number} The position of the step the frame belongs to, -1 for none.
    */
   segmentAt(frame) {

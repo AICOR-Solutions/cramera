@@ -86,6 +86,14 @@ def test_a_state_without_collision_checks_names_version_zero():
     assert LiveState.from_json({}).collision_checks_version == 0
 
 
+def test_a_state_places_cameras_by_their_names():
+    pose = Pose(1.0, 2.0, 1.5, 0.5, -0.5, 0.5, -0.5)
+    state = LiveState(camera_poses={"PR2KinectV1": pose})
+    assert state.to_json()[LiveStateKey.CAMERA_POSES] == {"PR2KinectV1": pose.to_json()}
+    assert LiveState.from_json(state.to_json()) == state
+    assert LiveState.from_json({}).camera_poses == {}
+
+
 def test_each_collision_check_names_its_pair_points_and_proximity(read_json):
     checks = CollisionChecks.from_json(read_json("live/collision_checks.json"))
     violated = checks.checks[1]

@@ -5,6 +5,8 @@
 
 import * as THREE from 'three';
 
+import { OVERLAY_LAYER } from './scene-view.js';
+
 /**
  * The length of each axis, in metres.
  */
@@ -56,6 +58,7 @@ export class FrameAxes {
     }
     this.#triads = frames.map((frame) => {
       const triad = new THREE.AxesHelper(AXIS_LENGTH);
+      triad.layers.set(OVERLAY_LAYER);
       triad.visible = this.#shown;
       frame.add(triad);
       return triad;

@@ -182,6 +182,8 @@ class WorldModels:
             )
             model = self.description(report, robot=True)
             model.identifier = roster.identifier(robot)
+            model.label = roster.label(robot)
+            model.cameras = RobotParts(self.world, robot).camera_descriptions()
             model.pose = NumericPose.of_entity(self.world, robot.root).published()
             bundle.models.append(model)
             reports.append(report)

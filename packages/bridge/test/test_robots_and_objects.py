@@ -6,14 +6,39 @@ from __future__ import annotations
 
 import pytest
 
+from cramera_bridge.cameras import (
+    DEVICE_REACH,
+    FARTHEST_SURFACE,
+    HOUSING_MARGIN,
+    NEAREST_DRAWN,
+    NEAREST_SURFACE,
+    CameraDevices,
+    SeenDistances,
+)
 from cramera_bridge.exceptions import UnknownArm, UnknownRobot
+from cramera_bridge.geometry import NumericPose
+from cramera_bridge.live.world_model import WorldModelView
+from cramera_bridge.live.world_state import WorldStatePublisher
 from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_bridge.world_objects import WorldObjects
 from cramera_protocol.bundle.scene import PartRole, PartSide
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Handle,
     Milk,
 )
+from semantic_digital_twin.world_description.connections import (
+    Connection6DoF,
+    FixedConnection,
+)
+from semantic_digital_twin.world_description.geometry import Box, Scale
+from semantic_digital_twin.world_description.shape_collection import ShapeCollection
+from semantic_digital_twin.world_description.world_entity import Body
+
+from .dataset.worlds import RobotWorld
 
 # %% robots
 
@@ -56,6 +81,135 @@ def test_an_arm_is_found_by_name(robot_world):
     assert parts.arm_named(str(left.name)) is left
     with pytest.raises(UnknownArm):
         parts.arm_named("tail")
+
+
+# %% cameras
+
+
+def test_a_robot_s_camera_names_the_lens_of_its_annotation(robot_world):
+    [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    camera = robot_world.robot.get_default_camera()
+    assert lens.name == str(camera.name)
+    assert lens.default
+    assert lens.horizontal_field_of_view == pytest.approx(
+        float(camera.field_of_view.horizontal_angle)
+    )
+    assert lens.vertical_field_of_view == pytest.approx(
+        float(camera.field_of_view.vertical_angle)
+    )
+
+
+def test_a_camera_shows_what_lies_just_ahead_of_its_housing_as_far_as_it_is_traced(
+    robot_world,
+):
+    # the PR2's head mount reaches 1.1 cm ahead of its kinect
+    [lens] = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    assert (lens.near, lens.far) == (NEAREST_DRAWN, FARTHEST_SURFACE)
+    assert lens.near < NEAREST_SURFACE
+
+
+def plate_ahead_of_the_camera(fixed: bool) -> RobotWorld:
+    """
+    :param fixed: Whether the plate is fixed to the camera, as its housing is, or moved
+        by a joint, as a gripper is.
+    :return: A PR2 with a plate 4 to 6 cm ahead of its kinect's lens.
+    """
+    robot_world = RobotWorld.build()
+    world = robot_world.world
+    camera = robot_world.robot.get_default_camera()
+    plate = Body(
+        name=PrefixedName(name="plate"),
+        visual=ShapeCollection(shapes=[Box(scale=Scale(x=0.05, y=0.05, z=0.02))]),
+    )
+    ahead = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.05)
+    with world.modify_world():
+        if fixed:
+            connection = FixedConnection(
+                parent=camera.root, child=plate, parent_T_connection_expression=ahead
+            )
+        else:
+            connection = Connection6DoF.create_with_dofs(
+                parent=camera.root, child=plate, world=world
+            )
+        world.add_connection(connection=connection)
+    if not fixed:
+        connection.origin = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            z=0.05, reference_frame=camera.root
+        )
+    return robot_world
+
+
+def test_a_housing_that_reaches_into_the_view_is_not_drawn():
+    robot_world = plate_ahead_of_the_camera(fixed=True)
+    camera = robot_world.robot.get_default_camera()
+    near = SeenDistances.nearest_drawn(robot_world.world, camera)
+    assert near == pytest.approx(0.06 + HOUSING_MARGIN, abs=1e-3)
+
+
+def test_what_a_joint_holds_ahead_of_the_camera_stays_drawn():
+    robot_world = plate_ahead_of_the_camera(fixed=False)
+    camera = robot_world.robot.get_default_camera()
+    assert SeenDistances.nearest_drawn(robot_world.world, camera) == NEAREST_DRAWN
+
+
+def test_a_camera_stands_where_its_optical_frame_is_in_the_world(robot_world):
+    parts = RobotParts(robot_world.world, robot_world.robot)
+    camera = robot_world.robot.get_default_camera()
+    expected = NumericPose.of_entity(robot_world.world, camera.root).published()
+    assert parts.camera_poses() == {str(camera.name): expected}
+
+
+@pytest.mark.parametrize("selected", [True, False])
+def test_the_state_places_the_cameras_of_every_robot_selected_or_not(
+    robot_world, selected
+):
+    state = WorldStatePublisher().refresh(
+        WorldModelView.of_world(robot_world.world),
+        robot_world.robot if selected else None,
+        markers_version=0,
+    )
+    assert (
+        state.camera_poses
+        == RobotParts(robot_world.world, robot_world.robot).camera_poses()
+    )
+
+
+def test_the_images_of_one_realsense_are_one_device():
+    # the Stretch's head: color, depth and both infrared images within 7 cm on one part
+    head = object()
+    mounts = [
+        (head, (0.045, 0.0, 1.322)),
+        (head, (0.045, 0.0, 1.307)),
+        (head, (0.045, 0.0, 1.307)),
+        (head, (0.045, 0.0, 1.257)),
+    ]
+    assert CameraDevices.groups(mounts) == [[0, 1, 2, 3]]
+
+
+def test_a_stereo_pair_is_one_device_and_a_camera_farther_or_on_a_joint_another():
+    head, wrist = object(), object()
+    mounts = [
+        (head, (0.04, 0.0, 0.815)),  # between the stereo cameras
+        (head, (0.04, 0.07, 0.815)),  # left
+        (head, (0.04, -0.07, 0.815)),  # right, 14 cm from the left
+        (head, (-0.06, 0.022, 0.97)),  # the Xtion, 18 cm above
+        (wrist, (0.04, 0.02, 0.815)),  # a hand camera held beside the head
+    ]
+    assert CameraDevices.groups(mounts) == [[0, 1, 2], [3], [4]]
+    alone = CameraDevices.groups(mounts, reach=DEVICE_REACH / 2)
+    assert alone == [[index] for index in range(len(mounts))]
+
+
+def test_a_camera_is_fixed_to_the_part_a_joint_moves(robot_world):
+    camera = robot_world.robot.get_default_camera()
+    base = CameraDevices.rigid_base(robot_world.world, camera.root)
+    assert not isinstance(base.parent_connection, FixedConnection)
+    assert base is CameraDevices.rigid_base(robot_world.world, base)
+
+
+def test_a_robot_with_one_camera_keeps_it(robot_world):
+    camera = robot_world.robot.get_default_camera()
+    assert RobotParts(robot_world.world, robot_world.robot).cameras() == [camera]
 
 
 # %% objects

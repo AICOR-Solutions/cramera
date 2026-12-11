@@ -21,6 +21,7 @@ import {
   PageState,
   RecordingState,
   RecordingStatusKey,
+  RobotCameraKey,
   SceneKey,
   ViewerEvent,
   ViewerRoute,
@@ -45,6 +46,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
+import { RobotCameras, lensLabel, sceneRobots } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -322,6 +324,18 @@ export class Application {
   #axes = null;
 
   /**
+   * The robot camera insets, once the 3D view exists.
+   * @type {RobotCameras|null}
+   */
+  #robotCameras = null;
+
+  /**
+   * The Layers switch Robot camera, which offers the robots and cameras to look through.
+   * @type {ViewSwitch|null}
+   */
+  #robotCameraSwitch = null;
+
+  /**
    * The live publisher's debug markers, once the 3D view exists.
    * @type {DebugMarkers|null}
    */
@@ -473,6 +487,12 @@ export class Application {
   #remembered = null;
 
   /**
+   * The browser's local storage, or null where it is refused.
+   * @type {Storage|null}
+   */
+  #storage;
+
+  /**
    * @param {PageElements} elements The page elements.
    * @param {import('../core/viewer-api.js').ViewerApi} api The viewer's routes.
    * @param {Location} location The page's location.
@@ -485,6 +505,7 @@ export class Application {
   constructor(elements, api, location, history, fetch, timers, storage, memory = new ViewMemory(null)) {
     this.#elements = elements;
     this.#memory = memory;
+    this.#storage = storage;
     this.#fetch = fetch;
     this.#timers = timers;
     this.#api = api;
@@ -578,6 +599,7 @@ export class Application {
     this.#view.scene.add(this.#lighting.group);
     this.#labels = new ObjectLabels(this.#elements.stage, this.#view);
     this.#axes = new FrameAxes(this.#view);
+    this.#robotCameras = new RobotCameras(this.#view, [this.#lighting.group], this.#storage);
     this.#markers = new DebugMarkers(this.#view, this.#elements.document);
     this.#collisions = new CollisionChecks(this.#view, this.#elements.document);
     this.#follow = new CameraFollow(this.#view);
@@ -650,6 +672,9 @@ export class Application {
     this.#layers.showObjects(loaded.objects.named().map(({ key, name }) => new LayerObject(key, name)));
     this.#labels.show(loaded.objects.named().map(({ key, name }) => ({ name, frame: loaded.objects.holderOf(key) })));
     this.#axes.show(framesOf(loaded));
+    this.#robotCameras.setRobots(sceneRobots(loaded.description));
+    this.#robotCameras.place(loaded.frames.cameraPoses(0));
+    this.#offerRobotCameras();
     this.#collisions.showRecorded(this.#live ? null : loaded.collisionChecks);
     this.#collisions.showFrame(0);
     this.#follow.reset(loaded.robotPosition());
@@ -868,6 +893,7 @@ export class Application {
     if (!this.#scene) return;
     this.#scene.showState(state);
     this.#markers.place(state[LiveStateKey.MARKERS_VERSION], state[LiveStateKey.MARKER_POSES] ?? {});
+    this.#robotCameras.place(state[LiveStateKey.CAMERA_POSES] ?? {});
     this.#follow.follow(this.#scene.robotPosition());
     this.#picking.update();
     this.#highlights.update();
@@ -1001,6 +1027,7 @@ export class Application {
     const frame = this.#clock.frame;
     this.#scene.showFrame(frame);
     this.#collisions.showFrame(frame);
+    this.#robotCameras.place(this.#scene.frames.cameraPoses(frame));
     const segment = this.#scene.frames.segmentAt(frame);
     this.#timeline.update(segment);
     const robot = this.#scene.robotPosition();
@@ -1014,13 +1041,37 @@ export class Application {
   }
 
   /**
+   * Offer below the Robot camera switch the scene's robots, the selected one first, and
+   * below each robot its cameras, the default one first and marked main. With one robot,
+   * its cameras stand right below the switch.
+   */
+  #offerRobotCameras() {
+    const cameras = this.#robotCameras;
+    const lensSwitches = (robot) =>
+      robot.lenses.map((lens) => {
+        const name = lens[RobotCameraKey.NAME];
+        return new ViewSwitch(lensLabel(robot, lens), () => cameras.isChosen(name), (chosen) => cameras.choose(name, chosen));
+      });
+    const robots = cameras.robots;
+    if (robots.length === 1) {
+      this.#layers.showChoices(this.#robotCameraSwitch, lensSwitches(robots[0]));
+      return;
+    }
+    const robotSwitches = robots.map((robot) => new ViewSwitch(robot.label, () => cameras.isRobotChosen(robot), (chosen) => cameras.chooseRobot(robot, chosen)));
+    this.#layers.showChoices(this.#robotCameraSwitch, robotSwitches);
+    robotSwitches.forEach((robotSwitch, index) => this.#layers.showChoices(robotSwitch, lensSwitches(robots[index])));
+  }
+
+  /**
    * @param {SceneView} view The 3D view the overlay's switches change.
    */
   #addLayers(view) {
+    this.#robotCameraSwitch = new ViewSwitch('Robot camera', () => this.#robotCameras.shown, (shown) => this.#robotCameras.setShown(shown));
     this.#layers = new LayersPanel(
       this.#elements.layers,
       [
         new ViewSwitch('Objects', () => this.#objectsShown, (shown) => this.#showObjects(shown)),
+        this.#robotCameraSwitch,
         new ViewSwitch('TF frames', () => this.#axes.shown, (shown) => this.#axes.setShown(shown)),
         new ViewSwitch('ROS markers', () => this.#markers.shown, (shown) => this.#markers.setShown(shown)),
         new ViewSwitch('Collision checks', () => this.#collisions.shown, (shown) => this.#collisions.setShown(shown)),
