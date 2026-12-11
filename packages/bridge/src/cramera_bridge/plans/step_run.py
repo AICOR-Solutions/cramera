@@ -89,6 +89,7 @@ from krrood_spatial_math.spatial_types import (
     Point3Dimensional,
 )
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.world_description.color_names import ColorName
 from semantic_digital_twin.world_description.geometry import VolumetricBoundingBox
 from semantic_digital_twin.world_description.world_entity import Body
@@ -568,7 +569,9 @@ class AttemptProgress(TickingExecutorExtension, StateHistoryObserver):
         :return: Its arm as a sentence names it: ``the left arm``, or ``the arm`` for
             the only arm of a robot or a tool no arm carries.
         """
-        for robot in tool._world.get_semantic_annotations_by_type(semantic_annotation_type=AbstractRobot):
+        for robot in tool._world.get_semantic_annotations_by_type(
+            semantic_annotation_type=AbstractRobot
+        ):
             arms = RobotArms(robot)
             for arm in robot.all_arms:
                 side = arms.find_side(arm)
@@ -870,7 +873,9 @@ class StepRun:
         expected = [
             ExpectedPosition(
                 body=self.bodies[identifier],
-                position=Point3Dimensional(*position, reference_frame=self.context.world.root),
+                position=Point3Dimensional(
+                    *position, reference_frame=self.context.world.root
+                ),
             )
             for identifier, position in scheduled.expected_positions.items()
         ]
@@ -901,12 +906,16 @@ class StepRun:
     def is_detected_again(self, identifier: str) -> bool:
         """
         :param identifier: An object a step expects in place.
-        :return: Whether the step detects it again before it acts: every object but a
-            container, which the twin's belief places, as perception that finds parts
-            on a table need not know containers; the check that it still lies where
-            the plan was grounded with it stays.
+        :return: Whether the step detects it again before it acts: an object the robot
+            can take, other than a container; the twin's belief places the rest, which
+            a perception finding parts on a table need not know, and the check that it
+            still lies where the plan was grounded with it stays.
         """
-        return not ContainerInterior(self.bodies[identifier]).holds_things()
+        body = self.bodies[identifier]
+        return (
+            isinstance(PlannedObjects.object_annotation(body=body), IsGraspable)
+            and not ContainerInterior(body).holds_things()
+        )
 
     def tolerance(self, scheduled: ScheduledStep) -> float:
         """
@@ -930,7 +939,9 @@ class StepRun:
             plan was grounded with it: :attr:`search_distance` beyond its own bounding
             box.
         """
-        extent = body.collision.bounding_box_collection_in_frame(reference_frame=body).bounding_box()
+        extent = body.collision.bounding_box_collection_in_frame(
+            reference_frame=body
+        ).bounding_box()
         return (
             max(
                 extent.max_x - extent.min_x,
@@ -1166,7 +1177,8 @@ class StepRun:
         world = self.context.world
         parent = body.parent_connection.parent
         parent_P_object = world.transform(
-            spatial_object=Point3Dimensional(*position, reference_frame=world.root), target_frame=parent
+            spatial_object=Point3Dimensional(*position, reference_frame=world.root),
+            target_frame=parent,
         )
         body.parent_connection.origin = (
             HomogeneousTransformationMatrix3Dimensional.from_point_rotation_matrix(

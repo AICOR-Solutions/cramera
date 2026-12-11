@@ -66,8 +66,16 @@ from cramera_protocol.validation import (
     StepVerdict,
     ValidationOrder,
 )
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
 from semantic_digital_twin.robots.robotiq_85_gripper import Robotiq85Gripper
 from semantic_digital_twin.robots.tracy import Tracy
+from semantic_digital_twin.semantic_annotations.semantic_annotations import Table
+from semantic_digital_twin.specifications.kinematic_structure_entities import (
+    BodySpecification,
+)
+from semantic_digital_twin.world_description.geometry import Scale
 
 from ..dataset.bundles import DATASET
 
@@ -577,7 +585,9 @@ def released_into_the_tray(kitting: PlanDocument) -> float:
         by the arm that picked it up.
     """
     tray = PlannedObject(
-        identifier="tray", model=TRAY_MODEL, pose=Pose(0.75, 0.15, TABLE_TOP, 0, 0, 0, 1)
+        identifier="tray",
+        model=TRAY_MODEL,
+        pose=Pose(0.75, 0.15, TABLE_TOP, 0, 0, 0, 1),
     )
     plan = replace(kitting, objects=[*kitting.objects, tray])
     planned = grounding(plan, [CENTRE])
@@ -655,6 +665,39 @@ def test_a_step_putting_a_cube_into_the_tote_checks_the_tote_without_detecting_i
     assert run.is_detected_again("blue_cube")
     assert [type(child) for child in node.nodes][:1] == [BodiesWhereExpected]
     assert not any(isinstance(child, DetectAction) for child in node.nodes)
+
+
+def test_a_step_checks_an_object_the_robot_cannot_take_without_detecting_it(
+    kitting,
+):
+    """
+    The twin's belief places an object the robot cannot take, such as a stand on the
+    table: a perception that finds parts need not know it, so it is not detected again,
+    while a cube is.
+    """
+    planning = grounding(kitting, [CENTRE])
+    world = planning.copied_context.world
+    stand = BodySpecification.box(
+        name="stand",
+        scale=Scale(x=0.1, y=0.1, z=0.2),
+        origin=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(z=0.1),
+    ).spawn(
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=1.0, y=-0.5, z=RegionBoxes(planning.copied_context.robot).table().min_z
+        ),
+    )
+    with world.modify_world():
+        world.add_semantic_annotation(semantic_annotation=Table(root=stand))
+    run = StepRun(
+        context=planning.copied_context,
+        bodies={**planning.copied_bodies, "stand": stand},
+        actions=planning.actions,
+        steps=[],
+    )
+
+    assert not run.is_detected_again("stand")
+    assert run.is_detected_again("blue_cube")
 
 
 def test_a_cube_put_into_an_object_that_holds_nothing_fails_its_step(kitting):
