@@ -451,6 +451,10 @@ export class LivePanel {
    */
   showRecording(status) {
     const state = status[RecordingStatusKey.STATE];
+    // the controls depend on the state and, once the recording ended, on whether it is
+    // written: a recording shows Stop, a written ended recording the save form and
+    // Discard, anything else only the summary. A control that depends on more of the
+    // status must add it to this key, or it is not shown when that part changes.
     const layout = `${state}:${isWritten(status)}`;
     if (layout === this.#recordingLayout) {
       this.#recordingSummary.textContent = recordingText(status);

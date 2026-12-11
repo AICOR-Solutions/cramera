@@ -453,7 +453,7 @@ test('the Live panel keeps the name being typed while the same recording status 
   assert.equal(recording.children.length, 1);
   panel.showRecording(ended(41));
   assert.notEqual(recording.children[1], save);
-  assert.equal(recording.children[1].children[0].value ?? '', '');
+  assert.equal(recording.children[1].children[0].value, '');
 });
 
 test('the Live panel shows the waiting sign until the publisher answers', () => {
