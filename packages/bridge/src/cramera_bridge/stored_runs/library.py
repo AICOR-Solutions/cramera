@@ -30,7 +30,7 @@ from cramera_bridge.stored_runs.command import (
     bundle_name,
 )
 from cramera_bridge.stored_runs.database_uri import DatabaseUri
-from cramera_bridge.stored_runs.replay import StoredRunReplay
+from cramera_bridge.stored_runs.replay import StoredRunReplay, TimeSpan
 from cramera_bridge.stored_runs.sources import StoredRunEntry, StoredRunSources
 from cramera_protocol.live_messages import RecordingSaveRequest, SceneDestination
 from cramera_protocol.stored_runs import (
@@ -70,17 +70,25 @@ class OfferedRun:
     several databases are configured.
     """
 
+    span: TimeSpan = field(default_factory=TimeSpan)
+    """
+    The stretch of the run that is replayed; the whole run by default.
+    """
+
     def scene(self) -> str:
         """
         :return: The name ``cramera-replay-run`` gives the run by default, with the
             database's name in front where the run is qualified and that name does not
-            already stand for a missing task.
+            already stand for a missing task, and the span's words at its end where the
+            replay is cut, so the cut has a bundle of its own.
         """
         name = EntrySceneName(self.entry, self.uri.text).text()
         database = self.uri.database_name()
-        if not (self.qualified and self.entry.task and database):
-            return name
-        return bundle_name(f"{database}-{name}")
+        if self.qualified and self.entry.task and database:
+            name = bundle_name(f"{database}-{name}")
+        if self.span.label():
+            name = bundle_name(f"{name}-{self.span.label()}")
+        return name
 
     def task(self) -> str:
         """
@@ -106,6 +114,8 @@ class OfferedRun:
             robot=self.entry.robot,
             environment=self.entry.environment,
             scene=self.scene(),
+            start=self.span.start,
+            end=self.span.end,
         )
 
 
@@ -283,11 +293,13 @@ class StoredRunLibrary:
             request names it.
         :raises UnknownStoredRun: When the database holds no such run.
         :raises StoredRunError: When no source can read the database.
+        :raises InvalidTimeSpan: When the request ends before it starts.
         """
+        span = TimeSpan(request.start, request.end)
         uri = self.uri_shown_as(request.database)
         self.require_own_name(uri)
         entry = self.sources.database(uri, self.source).entry(request.run)
-        return OfferedRun(entry, DatabaseUri(uri), len(self.uris) > 1).choice()
+        return OfferedRun(entry, DatabaseUri(uri), len(self.uris) > 1, span).choice()
 
     def replay(
         self,
@@ -295,9 +307,9 @@ class StoredRunLibrary:
         report: Callable[[StoredRunReplayStatus], None],
     ) -> StoredRunReplayStatus:
         """
-        Replay a run whole into its bundle in the local scenes directory, telling how
-        far it is as it goes; whatever fails is answered, not raised, since a replay
-        runs where no request waits for it.
+        Replay a run, or the stretch of it the choice names, into its bundle in the
+        local scenes directory, telling how far it is as it goes; whatever fails is
+        answered, not raised, since a replay runs where no request waits for it.
 
         :param choice: The run, as :meth:`choice` returned it.
         :param report: Told how far the replay is whenever that changes.
@@ -336,7 +348,11 @@ class StoredRunLibrary:
         progress.report(progress.building)
         database = self.sources.database(uri, self.source)
         run = database.source.replayable_run(uri, choice.identifier)
-        StoredRunReplay(run, progress=progress.recorded).save(
+        StoredRunReplay(
+            run,
+            span=TimeSpan(choice.start, choice.end),
+            progress=progress.recorded,
+        ).save(
             self.locations,
             RecordingSaveRequest(
                 name=choice.scene,
