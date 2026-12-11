@@ -495,6 +495,20 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A live bundle another version of cramera wrote no longer stops the live view.** The
+  publisher read the `scene.json` of `__live__` before writing it again, and failed on
+  one it could not read, such as one written by another version of cramera with a key
+  this one does not know (`RobotDescription does not know the keys ['cameras']`):
+  `/live_scene` answered 400 and the viewer kept waiting for the bundle of its world
+  until `~/.cramera/scenes/__live__` was deleted by hand. A bundle whose `scene.json`
+  cannot be read now counts as showing no model and is written again, with a warning
+  that names the file and why it could not be read (#161).
+- **The name of a recording to save is no longer wiped while it is typed.** The Live
+  panel built its recording controls anew with every status it read, once a second, so
+  the name field of an ended recording was replaced by an empty one about a second after
+  a person started typing, and the run could hardly be saved. The controls are now built
+  anew only when the recording's state changes, and the sentence about its frames is
+  updated in place (#163).
 - **A mesh named by its ROS package is shown live and recorded.** A demo that gives an
   object's mesh as a `package://` reference, as the HSR's MuJoCo demo gives its milk
   (`package://iai_objects/objects/milk.stl`), stopped `cramera-live` with `The mesh file
