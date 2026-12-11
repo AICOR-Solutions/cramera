@@ -147,6 +147,16 @@ class StoredRunChoiceKey(StrEnum):
     The name of the bundle the run is replayed into.
     """
 
+    START = "start"
+    """
+    The simulated time, in seconds, the replay starts at.
+    """
+
+    END = "end"
+    """
+    The simulated time, in seconds, the replay ends at.
+    """
+
 
 @dataclass(kw_only=True)
 class StoredRunChoice(JsonDocument):
@@ -186,6 +196,19 @@ class StoredRunChoice(JsonDocument):
     """
     The name of the bundle the run is replayed into; once a scenes directory holds it,
     the run was replayed.
+
+    A replay cut to a time span has a bundle of its own.
+    """
+
+    start: Optional[float] = document_field(StoredRunChoiceKey.START, default=None)
+    """
+    The simulated time, in seconds, the replay starts at, or None from the run's
+    beginning.
+    """
+
+    end: Optional[float] = document_field(StoredRunChoiceKey.END, default=None)
+    """
+    The simulated time, in seconds, the replay ends at, or None to the run's end.
     """
 
 
@@ -278,6 +301,16 @@ class StoredRunReplayRequestKey(StrEnum):
     The run's identifier.
     """
 
+    START = "start"
+    """
+    The simulated time, in seconds, the replay starts at.
+    """
+
+    END = "end"
+    """
+    The simulated time, in seconds, the replay ends at.
+    """
+
 
 @dataclass(kw_only=True)
 class StoredRunReplayRequest(JsonDocument):
@@ -294,6 +327,19 @@ class StoredRunReplayRequest(JsonDocument):
     run: str = document_field(StoredRunReplayRequestKey.RUN)
     """
     The run's identifier.
+    """
+
+    start: Optional[float] = document_field(
+        StoredRunReplayRequestKey.START, default=None
+    )
+    """
+    The simulated time, in seconds, the replay starts at, so a demonstration can start
+    at the attempt that succeeded; None from the run's beginning.
+    """
+
+    end: Optional[float] = document_field(StoredRunReplayRequestKey.END, default=None)
+    """
+    The simulated time, in seconds, the replay ends at; None to the run's end.
     """
 
 

@@ -8,11 +8,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from typing_extensions import List
+from typing_extensions import List, Optional
 
 from cramera.locations import DataLocations
 from cramera_bridge.documents import DocumentFile
-from cramera_bridge.exceptions import UnknownStoredRun, UnknownStoredRunDatabase
+from cramera_bridge.exceptions import (
+    InvalidTimeSpan,
+    UnknownStoredRun,
+    UnknownStoredRunDatabase,
+)
 from cramera_bridge.stored_runs.library import StoredRunLibrary
 from cramera_bridge.stored_runs.sources import StoredRunSources
 from cramera_protocol.bundle.files import ScenesDirectoryFile
@@ -106,15 +110,31 @@ def library(
 
 
 def replayed(
-    library: StoredRunLibrary, database: str, run: str
+    library: StoredRunLibrary,
+    database: str,
+    run: str,
+    start: Optional[float] = None,
+    end: Optional[float] = None,
 ) -> List[StoredRunReplayStatus]:
     """
-    :return: Every state the replay of a run told, then how it ended.
+    :return: Every state the replay of a run, or of its time span, told, then how it
+        ended.
     """
     told: List[StoredRunReplayStatus] = []
-    choice = library.choice(StoredRunReplayRequest(database=database, run=run))
+    choice = library.choice(
+        StoredRunReplayRequest(database=database, run=run, start=start, end=end)
+    )
     ended = library.replay(choice, told.append)
     return told + [ended]
+
+
+def SceneIndexOf(locations: DataLocations) -> SceneIndex:
+    """
+    :return: The index of the local scenes.
+    """
+    return DocumentFile(locations.local_scenes / ScenesDirectoryFile.INDEX).read(
+        SceneIndex
+    )
 
 
 # %% listing
@@ -209,6 +229,27 @@ def test_a_run_is_chosen_by_its_database_as_the_listing_shows_it(source, locatio
     assert choice.scene == "slide_the_milk-7"
 
 
+def test_a_time_span_of_a_run_has_a_bundle_of_its_own(source, locations):
+    choices = library(source, locations, KITCHEN)
+    whole = choices.choice(StoredRunReplayRequest(database=SHOWN_KITCHEN, run="7"))
+    cut = choices.choice(
+        StoredRunReplayRequest(database=SHOWN_KITCHEN, run="7", start=0.5, end=1.0)
+    )
+    assert (whole.scene, whole.start, whole.end) == ("slide_the_milk-7", None, None)
+    assert (cut.scene, cut.start, cut.end) == (
+        "slide_the_milk-7-from-0_5-to-1",
+        0.5,
+        1.0,
+    )
+
+
+def test_a_span_that_ends_before_it_starts_is_refused(source, locations):
+    with pytest.raises(InvalidTimeSpan):
+        library(source, locations, KITCHEN).choice(
+            StoredRunReplayRequest(database=SHOWN_KITCHEN, run="7", start=1.0, end=0.5)
+        )
+
+
 def test_a_database_that_is_not_configured_is_refused(source, locations):
     with pytest.raises(UnknownStoredRunDatabase) as refused:
         library(source, locations, KITCHEN).choice(
@@ -252,6 +293,22 @@ def test_a_run_is_replayed_into_the_local_scenes_telling_how_far_it_is(
         "pr2",
         "kitchen",
     )
+
+
+def test_a_time_span_is_replayed_into_its_own_bundle_beside_the_whole_run(
+    source, locations
+):
+    choices = library(source, locations, KITCHEN)
+    whole = replayed(choices, SHOWN_KITCHEN, "7")
+    cut = replayed(choices, SHOWN_KITCHEN, "7", start=0.5)
+
+    assert whole[-1].state == cut[-1].state == StoredRunReplayState.REPLAYED
+    assert whole[1].total == 31
+    assert cut[1].total == 16
+    assert {entry.name for entry in SceneIndexOf(locations).scenes} == {
+        "slide_the_milk-7",
+        "slide_the_milk-7-from-0_5",
+    }
 
 
 def test_a_run_whose_bundle_name_is_taken_fails_before_its_world_is_built(
