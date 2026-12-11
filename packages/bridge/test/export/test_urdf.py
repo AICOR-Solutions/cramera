@@ -142,7 +142,7 @@ def test_visuals_carry_the_native_colour(kitchen, tmp_path):
     rgba = milk.find("visual/material/color").attrib[UrdfAttribute.RGBA]
     # the colour is stored as HSV, so its RGBA carries rounding errors the file drops
     assert [float(value) for value in rgba.split()] == pytest.approx(
-        list(kitchen.milk.visual.shapes[0].color.to_rgba()), abs=1e-6
+        list(kitchen.milk.visual.shapes[0].color.to_red_green_blue_opacity()), abs=1e-6
     )
 
 

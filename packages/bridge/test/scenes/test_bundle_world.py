@@ -256,4 +256,9 @@ def test_a_written_world_builds_again(kitchen, tmp_path):
 
 
 def test_a_css_colour_becomes_a_native_colour():
-    assert ColorText("#ff8000").native().to_rgba() == (1.0, 128 / 255, 0.0, 1.0)
+    assert ColorText("#ff8000").native().to_red_green_blue_opacity() == (
+        1.0,
+        128 / 255,
+        0.0,
+        1.0,
+    )

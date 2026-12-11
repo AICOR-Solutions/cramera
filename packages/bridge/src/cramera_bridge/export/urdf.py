@@ -582,7 +582,11 @@ class UrdfDocument:
             ElementTree.SubElement(
                 material,
                 UrdfElement.COLOR,
-                {UrdfAttribute.RGBA: UrdfNumbers.text(shape.color.to_rgba())},
+                {
+                    UrdfAttribute.RGBA: UrdfNumbers.text(
+                        shape.color.to_red_green_blue_opacity()
+                    )
+                },
             )
         for shape in body.collision.shapes:
             self.add_shape(link, UrdfElement.COLLISION, shape)

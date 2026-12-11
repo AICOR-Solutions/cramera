@@ -300,7 +300,7 @@ class ColorChannels:
         :return: The colour as the geometry boundary publishes it.
         """
         return PublishedColor(
-            Color.from_rgba(
+            Color.from_red_green_blue(
                 red=self.message.r,
                 green=self.message.g,
                 blue=self.message.b,

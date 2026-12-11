@@ -98,7 +98,7 @@ class ColorText:
             for channel in range(COLOR_CHANNELS)
         ]
         red, green, blue = channels
-        return Color.from_rgba(red=red, green=green, blue=blue)
+        return Color.from_red_green_blue(red=red, green=green, blue=blue)
 
 
 @dataclass(frozen=True)

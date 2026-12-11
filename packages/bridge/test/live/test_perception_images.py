@@ -115,7 +115,7 @@ class BoxWorld:
             shapes=[
                 Box(
                     scale=Scale(x=0.2, y=0.4, z=0.4),
-                    color=Color.from_rgba(red=0.8, green=0.1, blue=0.1),
+                    color=Color.from_red_green_blue(red=0.8, green=0.1, blue=0.1),
                 )
             ]
         )
@@ -184,7 +184,7 @@ class RobotBeforeABox:
             shapes=[
                 Box(
                     scale=Scale(x=0.4, y=0.4, z=0.4),
-                    color=Color.from_rgba(red=0.1, green=0.4, blue=0.8),
+                    color=Color.from_red_green_blue(red=0.1, green=0.4, blue=0.8),
                 )
             ]
         )
