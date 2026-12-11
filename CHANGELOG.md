@@ -491,6 +491,11 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A recorded bundle keeps the opacity of a shape's colour.** A free object with several
+  shapes drawn in their colours was written as one OBJ mesh, which cannot hold an
+  opacity, so every window and glass pane of a recorded lab showed as opaque. A body with
+  a shape whose colour is translucent is now written as one binary glTF mesh, whose
+  materials carry each shape's colour and blend where it is translucent (#172).
 - The laboratory's tool goals at a vessel are bound relative to the world rather than to
   the PR2's base. CRAM binds a goal relative to the robot's root when it starts, and the
   held base still gives by up to a millimetre while the arm reaches, so the tool stopped
@@ -795,6 +800,10 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **The Plan tab of the questions graphs is gone.** Since the plan and the motion
+  statechart are one thing in CRAM, the graph tabs listed them twice under two names;
+  only the Statechart tab and the Kinematics tab remain. Recordings that hold a plan
+  graph still load (#169).
 - **cramera-bridge follows CRAM main's keyword-only semantic_digital_twin.** Since
   cram2/cognitive_robot_abstract_machine#1084, semantic_digital_twin's classes and
   methods take keyword arguments only, so the bridge, the demos and the plan builder
