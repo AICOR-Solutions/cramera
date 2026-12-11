@@ -26,6 +26,10 @@ which this repository was mirrored until 22 Oct 2026.
   removed.
 
 ### Added
+- **A yellow marker shows where the camera is focused.** While the camera is moved by
+  hand, a yellow ball stands at the point it orbits around, as RViz draws it, and goes a
+  moment after the camera rests, so it never shows in a still view or in a recording
+  (#170).
 - **The scene picker offers the runs stored in a database.** With
   `cramera-stored-runs` installed and `CRAMERA_STORED_RUNS` naming one or more database
   URIs, the picker offers each run their sources list beside the saved bundles, its task
