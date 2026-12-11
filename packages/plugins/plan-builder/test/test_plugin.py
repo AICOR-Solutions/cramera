@@ -1420,11 +1420,13 @@ def test_a_step_of_a_skill_the_profile_lacks_fails_without_trying(validating, pl
 def real_robot_profile(tmp_path) -> Path:
     """
     :return: Tracy's test profile, written into the test's directory, that runs the
-        robot run mode on the real robot.
+        robot run mode on the real robot and lists no skills, so the test plan, whose
+        steps name none, is offered there.
     """
     profile_file = TRACY
     document = json.loads(profile_file.read_text("utf-8"))
     document[RobotProfileKey.EXECUTORS] = {RunMode.ROBOT: ExecutorKind.REAL}
+    del document[RobotProfileKey.SKILLS]
     real = tmp_path / "profile" / "tracy.json"
     real.parent.mkdir()
     real.write_text(json.dumps(document), "utf-8")
