@@ -9,11 +9,15 @@ import pytest
 from cramera_bridge.documents import DocumentFile
 from cramera_bridge.exceptions import SceneNameTaken
 from cramera_bridge.laboratory.command import prepare_preview
-from cramera_bridge.laboratory.preview import PREVIEW_NAME
+from cramera_bridge.laboratory.preview import PREVIEW_NAME, LaboratoryPreview
 from cramera_bridge.laboratory.transfer import ROBOT_START, VesselTransferDemo
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.scene import SceneDescription
 from cramera_protocol.bundle.trajectory import Trajectory
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
+from semantic_digital_twin.robots.minimal_robot import MinimalRobot
+
+from ..dataset.worlds import PACKAGED_CUP, ROS_PACKAGE_NAME
 
 
 @pytest.fixture(scope="module")
@@ -92,3 +96,20 @@ def test_an_existing_user_scene_is_never_replaced_by_a_preview(
     with pytest.raises(SceneNameTaken):
         prepare_preview(str(laboratory_bundle), str(tmp_path))
     assert original.read_text(encoding="utf-8") == "user recording"
+
+
+def test_the_notices_of_a_mesh_named_by_its_ros_package_are_kept(
+    kitchen, ros_package, tmp_path
+):
+    (ros_package / "package.xml").write_text(
+        "<package><license>BSD</license></package>", encoding="utf-8"
+    )
+    (ros_package / "LICENSE").write_text("BSD", encoding="utf-8")
+    [mesh] = kitchen.cup.visual.shapes
+    mesh.filename = PACKAGED_CUP
+    robot = MinimalRobot(name=PrefixedName(name="robot"), root=kitchen.cup)
+    with kitchen.world.modify_world():
+        kitchen.world.add_semantic_annotation(semantic_annotation=robot)
+    LaboratoryPreview.copy_asset_notices(robot, tmp_path / "preview")
+    kept = tmp_path / "preview" / "asset-sources" / ROS_PACKAGE_NAME
+    assert sorted(path.name for path in kept.iterdir()) == ["LICENSE", "package.xml"]

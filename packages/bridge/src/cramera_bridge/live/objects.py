@@ -15,7 +15,6 @@ from typing_extensions import Dict, List, Optional
 
 from cramera.confinement import ConfinedDirectory
 from cramera_bridge.exceptions import MissingMeshFile, UnknownMesh, UnsupportedShape
-from cramera_bridge.export.assets import existing_mesh_file
 from cramera_bridge.geometry import (
     SIZE_PRECISION,
     NumericPose,
@@ -23,6 +22,7 @@ from cramera_bridge.geometry import (
     PublishedScale,
 )
 from cramera_bridge.live.world_model import ObjectKey, WorldModelView
+from cramera_bridge.mesh_files import existing_mesh_file
 from cramera_protocol.live import LiveRoute
 from cramera_protocol.live_messages import (
     LiveObject,

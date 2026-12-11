@@ -38,7 +38,7 @@ from krrood_spatial_math.spatial_types import (
 from semantic_digital_twin.world_description.geometry import Mesh
 
 from ..dataset.live_worlds import HeightChart
-from ..dataset.worlds import CUP_MESH
+from ..dataset.worlds import CUP_MESH, PACKAGED_CUP
 from .conftest import live_request
 
 # %% state
@@ -132,17 +132,19 @@ def test_a_mesh_without_its_file_is_an_error(tmp_path):
         publication.description("key")
 
 
-def test_a_mesh_named_by_its_ros_package_is_served(tmp_path, monkeypatch):
-    package = tmp_path / "cramera_test_objects"
-    (package / "objects").mkdir(parents=True)
-    mesh = package / "objects" / "part.stl"
-    mesh.write_bytes(b"solid part\nendsolid part\n")
-    monkeypatch.setenv("ROS_PACKAGE_PATH", str(package))
-    publication = ShapePublication(
-        Mesh(filename="package://cramera_test_objects/objects/part.stl")
-    )
+def test_a_mesh_of_a_package_not_installed_is_named_as_the_shape_names_it():
+    filename = f"package://no_such_cramera_package/objects/{CUP_MESH.name}"
+    publication = ShapePublication(Mesh(filename=filename))
+    with pytest.raises(MissingMeshFile) as raised:
+        publication.description("key")
+    assert filename in raised.value.message()
+
+
+def test_a_mesh_named_by_its_ros_package_is_served(ros_package):
+    publication = ShapePublication(Mesh(filename=PACKAGED_CUP))
     assert publication.description("key").kind == ShapeKind.MESH
-    assert publication.served_mesh().path == mesh.resolve()
+    served = publication.served_mesh().path
+    assert served == (ros_package / "objects" / CUP_MESH.name).resolve()
 
 
 def test_a_mesh_of_another_format_has_no_material_library(tmp_path):

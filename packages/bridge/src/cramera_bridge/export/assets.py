@@ -21,7 +21,6 @@ from cramera_bridge.exceptions import PathOutsideBundle
 from cramera_protocol.bundle.files import BundleFile
 from semantic_digital_twin.adapters.package_resolver import PackageUriResolver
 from semantic_digital_twin.exceptions import ParsingError
-from semantic_digital_twin.world_description.geometry import Mesh
 
 # %% formats
 
@@ -361,21 +360,6 @@ class BundledAssets:
 
 
 # %% references of existing URDF files
-
-
-def existing_mesh_file(mesh: Mesh) -> Optional[Path]:
-    """
-    :param mesh: A mesh shape.
-    :return: The file on this machine the shape is read from, as CRAM resolves its
-        filename, a ``package://`` reference included, or None when there is none.
-    """
-    if not mesh.filename:
-        return None
-    try:
-        path = mesh.local_file
-    except ParsingError:
-        return None
-    return path if path.is_file() else None
 
 
 @dataclass(frozen=True)

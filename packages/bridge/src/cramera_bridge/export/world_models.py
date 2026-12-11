@@ -20,7 +20,6 @@ from cramera_bridge.export.assets import (
     FileWork,
     MaterialLibrary,
     MeshFormat,
-    existing_mesh_file,
 )
 from cramera_bridge.export.textures import SurfaceFile, TexturedSurface
 from cramera_bridge.export.urdf import ModelReport, UrdfDocument
@@ -31,6 +30,7 @@ from cramera_bridge.geometry import (
     PublishedScale,
     SIZE_PRECISION,
 )
+from cramera_bridge.mesh_files import existing_mesh_file
 from cramera_bridge.names import class_path
 from cramera_bridge.robots import RobotParts, RobotRoster
 from cramera_protocol.bundle.files import BundleFile
@@ -386,11 +386,11 @@ class ObjectFiles:
         """
         Copy a mesh file with the files it references.
 
-        :param mesh: The mesh shape.
+        :param mesh: The mesh shape, whose file :meth:`describe` found.
         :param key: The object's key.
         :param description: The description receiving the mesh and material library.
         """
-        source = existing_mesh_file(mesh) or Path(mesh.filename)
+        source = existing_mesh_file(mesh)
         assets = BundledAssets(bundle_root=self.output_directory, work=self.work)
         destination = self.object_directory(key) / source.name
         assets.copy_mesh(source, destination)

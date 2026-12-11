@@ -31,6 +31,7 @@ from semantic_digital_twin.world_description.connections import ScrewAxisConnect
 from ..dataset.worlds import (
     BRICKS_TEXTURE,
     CUP_MESH,
+    PACKAGED_CUP,
     UV_MAPPED_MESH,
     WrittenSurface,
 )
@@ -166,14 +167,9 @@ def test_a_single_mesh_is_copied_with_its_material_library(kitchen, tmp_path):
     assert description.material_library == f"{BundleFile.OBJECT_MESHES}/{key}/cup.mtl"
 
 
-def test_a_mesh_named_by_its_ros_package_is_copied(kitchen, tmp_path, monkeypatch):
-    package = tmp_path / "cramera_test_objects"
-    (package / "objects").mkdir(parents=True)
-    for source in (CUP_MESH, CUP_MESH.with_suffix(".mtl")):
-        (package / "objects" / source.name).write_bytes(source.read_bytes())
-    monkeypatch.setenv("ROS_PACKAGE_PATH", str(package))
+def test_a_mesh_named_by_its_ros_package_is_copied(kitchen, tmp_path, ros_package):
     [mesh] = kitchen.cup.visual.shapes
-    mesh.filename = f"package://cramera_test_objects/objects/{CUP_MESH.name}"
+    mesh.filename = PACKAGED_CUP
     key = str(kitchen.cup.id)
     description = ObjectFiles(tmp_path / "bundle").describe(
         kitchen.cup, key, spawn_of(kitchen.world, kitchen.cup)
