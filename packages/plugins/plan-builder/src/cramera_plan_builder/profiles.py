@@ -47,7 +47,6 @@ The identity of the robot the twin adds when its scene holds none of the profile
 """
 
 
-
 @dataclass(frozen=True)
 class ConfiguredProfile:
     """
@@ -383,17 +382,29 @@ class ConfiguredProfile:
     def find_unoffered_steps(self, plan: PlanDocument) -> List[PlanStep]:
         """
         :param plan: A plan.
-        :return: The performing robot's steps naming a skill the profile does not offer;
-            none without a profile.
+        :return: The performing robot's steps the profile does not offer, see
+            :meth:`offers`; none without a profile.
         """
         robot = plan.performing_robot()
         if self.profile is None or robot is None:
             return []
-        return [
-            step
-            for step in robot.steps
-            if step.skill is not None and self.profile.skill_named(step.skill) is None
-        ]
+        return [step for step in robot.steps if not self.offers(step)]
+
+    def offers(self, step: PlanStep) -> bool:
+        """
+        :param step: A step of a plan.
+        :return: Whether the profile offers the step: a step naming a skill when the
+            profile has that skill. A step naming no skill everywhere but on the real
+            robot, and there only when the profile lists no skills or one of them
+            carries out the step's action, so a plan written by hand cannot move the
+            real robot with an action its site leaves out.
+        """
+        if step.skill is not None:
+            return self.profile.skill_named(step.skill) is not None
+        if not self.profile.skills or not self.moves_real_robot(RunMode.ROBOT):
+            return True
+        action = Registry.installed().public_name_of(IdKind.ACTION, step.action)
+        return any(skill.action == action for skill in self.profile.skills)
 
     def resolved(self, plan: PlanDocument) -> PlanDocument:
         """
