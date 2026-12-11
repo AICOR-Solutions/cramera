@@ -483,8 +483,8 @@ class ObjectFiles:
             in its colour.
         :param key: The object's key.
         :param description: The description receiving the mesh.
-        :param translucent: Whether a shape's colour is translucent, so that every
-            shape drawn in its colour gets a material of it.
+        :param translucent: Whether a shape's colour is translucent, so that every shape
+            drawn in its colour gets a material of it.
         """
         snapshots = [
             ShapeSnapshot(
