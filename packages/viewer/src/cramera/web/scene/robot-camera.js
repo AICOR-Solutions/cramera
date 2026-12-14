@@ -92,6 +92,15 @@ export const InsetSide = Object.freeze({ LEFT: 'left', RIGHT: 'right', TOP: 'top
  */
 
 /**
+ * @typedef {Object} CameraChoice What the Layers panel offers below the Robot camera
+ *   switch: a robot, with its cameras below it, or one of its cameras.
+ * @property {string} label The switch's text.
+ * @property {SceneRobot} [robot] The robot a robot's switch chooses.
+ * @property {Array<CameraChoice>} [choices] A robot's cameras.
+ * @property {string} [lens] The name of the camera a camera's switch chooses.
+ */
+
+/**
  * The name tag in the inset's top left corner, in CSS pixels: its height, the space
  * beside its text and the text's size.
  */
@@ -114,6 +123,19 @@ const LABEL_CAMERA = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
  * @type {WeakMap<EventTarget, RobotCameraView>}
  */
 const HINTING = new WeakMap();
+
+/**
+ * The insets on each canvas in the order they are drawn, so the last one is on top.
+ * @type {WeakMap<EventTarget, Array<RobotCameraView>>}
+ */
+const DRAWING_ORDER = new WeakMap();
+
+/**
+ * How far up the image's top must point, as the cosine of its angle to the world's up,
+ * for a quarter turn to count as upright; a camera looking nearly straight up or down
+ * has none.
+ */
+const CLEARLY_UP = 0.5;
 
 // %% lenses
 
@@ -159,6 +181,17 @@ export function lensLabel(robot, lens) {
 }
 
 /**
+ * @param {Array<SceneRobot>} robots The scene's robots with cameras.
+ * @returns {Array<CameraChoice>} What to offer below the Robot camera switch: one
+ *   robot's cameras right below it; several robots each, with its cameras below it.
+ */
+export function cameraChoices(robots) {
+  const lensChoices = (robot) => robot.lenses.map((lens) => ({ label: lensLabel(robot, lens), lens: lens[RobotCameraKey.NAME] }));
+  if (robots.length === 1) return lensChoices(robots[0]);
+  return robots.map((robot) => ({ label: robot.label, robot, choices: lensChoices(robot) }));
+}
+
+/**
  * @param {Object} lens A robot's camera.
  * @returns {number} Its image's width over its height.
  */
@@ -168,17 +201,18 @@ export function lensAspect(lens) {
 
 /**
  * @param {THREE.Quaternion} orientation A three.js camera's orientation in the world.
- * @returns {number} The quarter turns (0 to 3, counterclockwise as the camera looks) to
- *   roll the camera about its line of sight so that the image's top is nearest the
+ * @returns {number|null} The quarter turns (0 to 3, counterclockwise as the camera looks)
+ *   to roll the camera about its line of sight so that the image's top is nearest the
  *   world's up: 0 for an upright camera, 1 or 3 for one mounted on its side, such as the
- *   Stretch's.
+ *   Stretch's; null while it looks so far up or down that no turn is clearly upright.
  */
 export function uprightTurns(orientation) {
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(orientation).dot(WORLD_UP);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation).dot(WORLD_UP);
   // how far up the image's top points after each quarter turn
   const tops = [up, -right, -up, right];
-  return tops.indexOf(Math.max(...tops));
+  const highest = Math.max(...tops);
+  return highest > CLEARLY_UP ? tops.indexOf(highest) : null;
 }
 
 // %% inset layout
@@ -379,11 +413,17 @@ export class RobotCameraView {
 
   /**
    * The quarter turns the camera is rolled about its line of sight to keep the image
-   * upright; fixed at the first pose, so the image does not flip when the robot looks
-   * down.
+   * upright; fixed at the first pose that is clearly upright, so the image does not flip
+   * when the robot looks down.
    * @type {number}
    */
   #turns = 0;
+
+  /**
+   * Whether the quarter turns are fixed yet.
+   * @type {boolean}
+   */
+  #turned = false;
 
   /**
    * The 3D view the inset is drawn in.
@@ -424,9 +464,9 @@ export class RobotCameraView {
   #row;
 
   /**
-   * While a person moves or scales the inset: what follows the pointer and what ends it;
-   * else null.
-   * @type {{move: function(PointerEvent): void, drop: function(PointerEvent): void}|null}
+   * While a person moves or scales the inset: what follows the pointer, what ends it and
+   * what lets go of the pointer when the inset goes first; else null.
+   * @type {{move: function(PointerEvent): void, drop: function(PointerEvent): void, release: function(): void}|null}
    */
   #dragging = null;
 
@@ -471,11 +511,13 @@ export class RobotCameraView {
     this.#seen = new Set([view.ground, view.content, ...lights]);
     this.#fitLens();
     this.#stopDrawing = view.onRender(() => this.#draw());
+    const canvas = view.renderer.domElement;
+    DRAWING_ORDER.set(canvas, [...(DRAWING_ORDER.get(canvas) ?? []), this]);
     // capturing listeners run before those of the controls and of picking, which are not
     const capture = { capture: true };
     this.#listeners = [
       ['pointerdown', (event) => this.#press(event), capture],
-      ['wheel', (event) => this.#hold(event), capture],
+      ['wheel', (event) => this.#hold(event) && event.preventDefault(), capture],
       ['dblclick', (event) => this.#hold(event) && this.choose(null), capture],
       ['pointermove', (event) => (this.#dragging ? this.#dragging.move(event) : this.#hint(event)), capture],
       ['pointerup', (event) => this.#dragging?.drop(event), capture],
@@ -538,8 +580,10 @@ export class RobotCameraView {
     if (!pose) return;
     applyPose(this.camera, pose);
     this.camera.quaternion.multiply(OPTICAL_TO_CAMERA);
-    if (!this.#placed) {
-      this.#turns = uprightTurns(this.camera.quaternion);
+    const turns = this.#turned ? null : uprightTurns(this.camera.quaternion);
+    if (turns !== null) {
+      this.#turns = turns;
+      this.#turned = true;
       this.#fitLens();
     }
     this.camera.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (this.#turns * Math.PI) / 2));
@@ -562,7 +606,10 @@ export class RobotCameraView {
   dispose() {
     this.#stopDrawing();
     const canvas = this.#view.renderer.domElement;
+    DRAWING_ORDER.set(canvas, (DRAWING_ORDER.get(canvas) ?? []).filter((each) => each !== this));
     for (const [type, listener, options] of this.#listeners) canvas.removeEventListener(type, listener, options);
+    this.#dragging?.release();
+    this.#dragging = null;
     if (HINTING.get(canvas) === this) this.#hint(null);
     const tag = this.#labelScene?.scene.children[0];
     tag?.material.map.dispose();
@@ -618,7 +665,20 @@ export class RobotCameraView {
   #gripAt(event) {
     const area = this.#area();
     const point = area && this.#pointOf(event);
-    return point ? insetGrip(area, point.x, point.y) : null;
+    const grip = point ? insetGrip(area, point.x, point.y) : null;
+    return grip && !this.#coveredAt(point) ? grip : null;
+  }
+
+  /**
+   * @param {{x: number, y: number}} point A point from the view's bottom left.
+   * @returns {boolean} Whether an inset drawn over this one covers the point.
+   */
+  #coveredAt(point) {
+    const order = DRAWING_ORDER.get(this.#view.renderer.domElement) ?? [];
+    return order.slice(order.indexOf(this) + 1).some((above) => {
+      const area = above.#area();
+      return area !== null && insetGrip(area, point.x, point.y) !== null;
+    });
   }
 
   /**
@@ -639,14 +699,18 @@ export class RobotCameraView {
    */
   #press(event) {
     const grip = this.#hold(event);
-    if (!grip || event.button !== 0) return;
+    // a second pointer while one drags is held from the view but moves nothing
+    if (!grip || event.button !== 0 || this.#dragging) return;
     event.preventDefault();
     const area = this.#area();
     const start = this.#pointOf(event);
-    this.#view.renderer.domElement.setPointerCapture?.(event.pointerId);
+    const canvas = this.#view.renderer.domElement;
+    const { pointerId } = event;
+    canvas.setPointerCapture?.(pointerId);
     const aspect = this.camera.aspect;
     this.#dragging = {
       move: (moving) => {
+        if (moving.pointerId !== pointerId) return;
         const at = this.#pointOf(moving);
         const moved = grip === InsetGrip.MOVE
           ? { ...area, x: area.x + at.x - start.x, y: area.y + at.y - start.y }
@@ -658,11 +722,15 @@ export class RobotCameraView {
         this.#view.requestRender();
       },
       drop: (dropping) => {
+        if (dropping.pointerId !== pointerId) return;
         // the release belongs to the inset, not to a pick behind it
         dropping.stopImmediatePropagation();
         this.#dragging = null;
         this.choose(this.#choice);
         this.#hint(dropping);
+      },
+      release: () => {
+        if (canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
       },
     };
   }
@@ -686,13 +754,14 @@ export class RobotCameraView {
   }
 
   /**
-   * @returns {InsetArea|null} Where the inset is drawn, or null while it is not.
+   * @returns {InsetArea|null} Where the inset is drawn, or null while it is not, as in a
+   *   view with no room for it.
    */
   #area() {
     if (!this.drawn) return null;
-    if (!this.#choice && this.#row) return this.#row(this);
     const size = this.#size();
-    return insetPlacement(size.x, size.y, this.camera.aspect, this.#choice);
+    const area = !this.#choice && this.#row ? this.#row(this) : insetPlacement(size.x, size.y, this.camera.aspect, this.#choice);
+    return area?.width >= 1 && area.height >= 1 ? area : null;
   }
 
   /**

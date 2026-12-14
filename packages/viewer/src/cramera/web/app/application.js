@@ -21,7 +21,6 @@ import {
   PageState,
   RecordingState,
   RecordingStatusKey,
-  RobotCameraKey,
   SceneKey,
   ViewerEvent,
   ViewerRoute,
@@ -46,7 +45,7 @@ import { CinematicCamera, ShotPlan } from '../scene/cinematic-camera.js';
 import { CollisionChecks } from '../scene/collision-checks.js';
 import { DebugMarkers } from '../scene/debug-markers.js';
 import { FrameAxes, framesOf } from '../scene/frame-axes.js';
-import { RobotCameras, lensLabel, sceneRobots } from '../scene/robot-camera.js';
+import { RobotCameras, cameraChoices, sceneRobots } from '../scene/robot-camera.js';
 import { ObjectLabels } from '../scene/object-labels.js';
 import { SceneLighting } from '../scene/scene-lighting.js';
 import { SceneLoader } from '../scene/scene-loader.js';
@@ -1047,19 +1046,16 @@ export class Application {
    */
   #offerRobotCameras() {
     const cameras = this.#robotCameras;
-    const lensSwitches = (robot) =>
-      robot.lenses.map((lens) => {
-        const name = lens[RobotCameraKey.NAME];
-        return new ViewSwitch(lensLabel(robot, lens), () => cameras.isChosen(name), (chosen) => cameras.choose(name, chosen));
-      });
-    const robots = cameras.robots;
-    if (robots.length === 1) {
-      this.#layers.showChoices(this.#robotCameraSwitch, lensSwitches(robots[0]));
-      return;
-    }
-    const robotSwitches = robots.map((robot) => new ViewSwitch(robot.label, () => cameras.isRobotChosen(robot), (chosen) => cameras.chooseRobot(robot, chosen)));
-    this.#layers.showChoices(this.#robotCameraSwitch, robotSwitches);
-    robotSwitches.forEach((robotSwitch, index) => this.#layers.showChoices(robotSwitch, lensSwitches(robots[index])));
+    const offer = (parent, choices) => {
+      const switches = choices.map(({ label, robot, lens }) =>
+        robot
+          ? new ViewSwitch(label, () => cameras.isRobotChosen(robot), (chosen) => cameras.chooseRobot(robot, chosen))
+          : new ViewSwitch(label, () => cameras.isChosen(lens), (chosen) => cameras.choose(lens, chosen)),
+      );
+      this.#layers.showChoices(parent, switches);
+      choices.forEach((choice, index) => choice.choices && offer(switches[index], choice.choices));
+    };
+    offer(this.#robotCameraSwitch, cameraChoices(cameras.robots));
   }
 
   /**

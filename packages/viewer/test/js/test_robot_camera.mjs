@@ -12,6 +12,7 @@ import {
   RobotCameraView,
   RobotCameras,
   anchorInset,
+  cameraChoices,
   defaultFirst,
   hiddenFromInset,
   insetChoiceOf,
@@ -146,6 +147,23 @@ test('an upright camera is not turned and one upside down is turned half', () =>
   assert.equal(uprightTurns(ahead), 0);
   const upsideDown = ahead.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI));
   assert.equal(uprightTurns(upsideDown), 2);
+});
+
+test('a camera that first looks straight down is turned once it clearly looks ahead', () => {
+  // nearly straight down, the image's right edge tipped 0.3° up: no turn is upright
+  const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-0.3)).multiply(
+    new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1),
+    )),
+  );
+  const looking = down.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
+  assert.equal(uprightTurns(looking), null);
+  const view = new RobotCameraView(fakeView(), lens());
+  view.place({ PR2KinectV1: [0, 0, 1, down.x, down.y, down.z, down.w] });
+  assert.equal(view.turns, 0);
+  view.place({ PR2KinectV1: stretchPose() });
+  assert.equal(view.turns, 1);
+  assert.ok(Math.abs(view.camera.aspect - 1 / lensAspect(lens())) < 1e-12);
 });
 
 // %% showing
@@ -307,7 +325,7 @@ function memoryStorage() {
 
 /**
  * @returns {Object} A 3D view 1600 by 800 CSS pixels at the page's top left, whose
- *   canvas has a pointer and tooltip.
+ *   canvas has a pointer and tooltip and notes which pointers it captured.
  */
 function sizedView() {
   const view = fakeView();
@@ -315,7 +333,16 @@ function sizedView() {
     style: {},
     title: '',
     getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 800 }),
-    setPointerCapture() {},
+    captured: new Set(),
+    setPointerCapture(pointerId) {
+      this.captured.add(pointerId);
+    },
+    hasPointerCapture(pointerId) {
+      return this.captured.has(pointerId);
+    },
+    releasePointerCapture(pointerId) {
+      this.captured.delete(pointerId);
+    },
   });
   view.renderer = { domElement: canvas, getSize: (target) => target.set(1600, 800) };
   return view;
@@ -462,6 +489,185 @@ test('the pointer over the inset shows what a press takes and how to place it', 
   canvas.dispatchEvent(pointerAt('pointermove', 10, 10));
   assert.equal(canvas.style.cursor, '');
   assert.equal(canvas.title, '');
+});
+
+test('an inset disposed while it is dragged lets go of the pointer and clears its hint', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const canvas = sceneView.renderer.domElement;
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  canvas.dispatchEvent(pointerAt('pointermove', area.x + 50, area.y + 50));
+  canvas.dispatchEvent(pointerAt('pointerdown', area.x + 50, area.y + 50));
+  assert.ok(canvas.hasPointerCapture(1));
+  view.dispose();
+  assert.equal(canvas.style.cursor, '');
+  assert.equal(canvas.title, '');
+  assert.ok(!canvas.hasPointerCapture(1));
+});
+
+/**
+ * @param {number} x Its distance from the view's left.
+ * @param {number} y Its distance from the view's bottom.
+ * @returns {Event} A wheel turn at that point of the view that the page would scroll by.
+ */
+function wheelAt(x, y) {
+  return Object.assign(new Event('wheel', { cancelable: true }), { clientX: x, clientY: 800 - y, deltaY: -200, deltaMode: 0 });
+}
+
+test('a wheel turn on the inset does not scroll the page, one beside it is left alone', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  const onInset = wheelAt(area.x + 50, area.y + 50);
+  sceneView.renderer.domElement.dispatchEvent(onInset);
+  assert.ok(onInset.defaultPrevented);
+  const beside = wheelAt(10, 10);
+  sceneView.renderer.domElement.dispatchEvent(beside);
+  assert.ok(!beside.defaultPrevented);
+});
+
+test('a second pointer neither moves the inset another one drags nor grabs it', () => {
+  const sceneView = sizedView();
+  const view = drawnView(sceneView);
+  const canvas = sceneView.renderer.domElement;
+  const start = insetPlacement(1600, 800, view.camera.aspect);
+  const middle = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+  const second = (type, x, y) => Object.assign(pointerAt(type, x, y), { pointerId: 2 });
+  canvas.dispatchEvent(pointerAt('pointerdown', middle.x, middle.y));
+  // a second finger on a corner, then moved and lifted elsewhere
+  canvas.dispatchEvent(second('pointerdown', start.x + 2, start.y + start.height - 2));
+  canvas.dispatchEvent(second('pointermove', 10, 10));
+  canvas.dispatchEvent(second('pointerup', 10, 10));
+  assert.equal(view.choice, null);
+  canvas.dispatchEvent(pointerAt('pointermove', middle.x - 100, middle.y));
+  canvas.dispatchEvent(pointerAt('pointerup', middle.x - 100, middle.y));
+  const moved = insetPlacement(1600, 800, view.camera.aspect, view.choice);
+  assert.ok(Math.abs(moved.x - (start.x - 100)) < 1e-9);
+  assert.ok(Math.abs(moved.width - start.width) < 1e-9);
+});
+
+// %% drawing the inset
+
+/**
+ * @param {number} width The view's width, in CSS pixels.
+ * @param {number} height Its height.
+ * @returns {Object} A 3D view of that size whose renderer keeps the state a WebGL
+ *   renderer keeps and notes each scene it is asked to render, and whose page draws text.
+ */
+function drawingView(width = 1600, height = 800) {
+  const view = sizedView();
+  const context = { measureText: (text) => ({ width: 6 * text.length }), fillRect() {}, fillText() {} };
+  const canvas = view.renderer.domElement;
+  canvas.ownerDocument = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+  view.scene.add(view.ground, view.content);
+  view.renderer = Object.assign(view.renderer, {
+    renders: [],
+    autoClear: true,
+    shadowMap: { autoUpdate: true },
+    clearColor: new THREE.Color(0x123456),
+    clearAlpha: 0.5,
+    scissorTest: false,
+    viewport: [0, 0, width, height],
+    getSize: (target) => target.set(width, height),
+    getPixelRatio: () => 1,
+    getClearColor(target) {
+      return target.copy(this.clearColor);
+    },
+    getClearAlpha() {
+      return this.clearAlpha;
+    },
+    setClearColor(color, alpha) {
+      this.clearColor = new THREE.Color(color);
+      this.clearAlpha = alpha;
+    },
+    setScissorTest(test) {
+      this.scissorTest = test;
+    },
+    setScissor() {},
+    setViewport(...area) {
+      this.viewport = area;
+    },
+    clear() {},
+    render(scene, camera) {
+      this.renders.push({
+        scene,
+        camera,
+        viewport: [...this.viewport],
+        visible: scene.children.map((child) => child.visible),
+        updatesShadows: this.shadowMap.autoUpdate,
+        autoClear: this.autoClear,
+      });
+    },
+  });
+  return view;
+}
+
+/**
+ * @param {Object} sceneView A 3D view.
+ */
+function drawFrame(sceneView) {
+  for (const listener of sceneView.renderListeners) listener();
+}
+
+test('the inset draws what the camera sees in its area, without helpers, and restores the renderer', () => {
+  const sceneView = drawingView();
+  const [markers, hiddenAlready] = [new THREE.Group(), new THREE.Group()];
+  hiddenAlready.visible = false;
+  sceneView.scene.add(markers, hiddenAlready);
+  const view = drawnView(sceneView);
+  drawFrame(sceneView);
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  const [drawn] = sceneView.renderer.renders;
+  assert.equal(sceneView.renderer.renders.length, 1);
+  assert.equal(drawn.camera, view.camera);
+  assert.deepEqual(drawn.viewport, [area.x, area.y, area.width, area.height]);
+  assert.deepEqual(drawn.visible, [true, true, false, false]);
+  assert.equal(drawn.updatesShadows, false);
+  const renderer = sceneView.renderer;
+  assert.deepEqual(sceneView.scene.children.map((child) => child.visible), [true, true, true, false]);
+  assert.deepEqual(renderer.viewport, [0, 0, 1600, 800]);
+  assert.equal(renderer.scissorTest, false);
+  assert.equal(renderer.clearColor.getHex(), 0x123456);
+  assert.equal(renderer.clearAlpha, 0.5);
+  assert.equal(renderer.shadowMap.autoUpdate, true);
+});
+
+test('the name tag is drawn over the image\'s top left corner and freed with the inset', () => {
+  const sceneView = drawingView();
+  const view = new RobotCameraView(sceneView, lens(), { label: 'pr2 · PR2KinectV1 (main)' });
+  view.place({ PR2KinectV1: [0, 0, 0, 0, 0, 0, 1] });
+  view.setShown(true);
+  drawFrame(sceneView);
+  const area = insetPlacement(1600, 800, view.camera.aspect);
+  const [, tag] = sceneView.renderer.renders;
+  const [x, y, width, height] = tag.viewport;
+  assert.equal(x, area.x);
+  assert.ok(height > 0 && width > 0);
+  assert.equal(y + height, area.y + area.height);
+  assert.equal(tag.autoClear, false);
+  assert.equal(sceneView.renderer.autoClear, true);
+  const freed = [];
+  const [plane] = tag.scene.children;
+  for (const part of [plane.material.map, plane.material, plane.geometry]) part.addEventListener('dispose', () => freed.push(part));
+  view.dispose();
+  assert.equal(freed.length, 3);
+});
+
+test('a view without room for the inset draws none and holds back no press', () => {
+  const sceneView = drawingView(0, 0);
+  drawnView(sceneView);
+  const reached = reachingTheView(sceneView);
+  drawFrame(sceneView);
+  sceneView.renderer.domElement.dispatchEvent(pointerAt('pointerdown', 0, 0));
+  assert.deepEqual(sceneView.renderer.renders, []);
+  assert.deepEqual(reached, ['pointerdown']);
+  // placed by a person, in a view narrower than the inset's frame
+  const tiny = drawingView(2, 1);
+  const storage = memoryStorage();
+  storage.setItem(insetStorageKey('PR2KinectV1'), JSON.stringify(choice()));
+  drawnView(tiny, storage);
+  drawFrame(tiny);
+  assert.deepEqual(tiny.renderer.renders, []);
 });
 
 // %% several cameras
@@ -619,6 +825,27 @@ test('a scene offers the cameras of each of its robots, the selected robot first
   assert.deepEqual(sceneRobots({}), []);
 });
 
+test('one robot offers its cameras, several robots each robot with its cameras below it', () => {
+  assert.deepEqual(cameraChoices([]), []);
+  const [hsr] = oneRobot(twoLenses());
+  assert.deepEqual(cameraChoices([hsr]), [
+    { label: 'PR2KinectV1 (main)', lens: 'PR2KinectV1' },
+    { label: 'hand_camera', lens: 'hsrb/hand_camera' },
+  ]);
+  const [stretch, pr2] = sceneRobots(twoRobotScene());
+  assert.deepEqual(cameraChoices([stretch, pr2]), [
+    {
+      label: 'stretch',
+      robot: stretch,
+      choices: [
+        { label: 'StretchCameraColor (main)', lens: 'StretchCameraColor' },
+        { label: 'StretchGripperCamera', lens: 'StretchGripperCamera' },
+      ],
+    },
+    { label: 'pr2', robot: pr2, choices: [{ label: 'PR2KinectV1 (main)', lens: 'PR2KinectV1' }] },
+  ]);
+});
+
 test('choosing a robot looks through its default camera, unchoosing it through none of its', () => {
   const cameras = new RobotCameras(sizedView(), [], memoryStorage());
   cameras.setRobots(sceneRobots(twoRobotScene()));
@@ -649,4 +876,28 @@ test('each inset is tagged with its robot and camera, the default camera marked 
   cameras.choose('StretchGripperCamera', true);
   assert.equal(cameras.viewOf('StretchCameraColor').label, 'stretch · StretchCameraColor (main)');
   assert.equal(cameras.viewOf('StretchGripperCamera').label, 'stretch · StretchGripperCamera');
+});
+
+test('a press where two insets overlap takes the one drawn on top', () => {
+  const sceneView = sizedView();
+  const cameras = new RobotCameras(sceneView, [], memoryStorage());
+  cameras.setRobots(oneRobot(twoLenses()));
+  cameras.choose('hsrb/hand_camera', true);
+  cameras.setShown(true);
+  cameras.place(TWO_POSES);
+  const [main, hand] = [cameras.viewOf('PR2KinectV1'), cameras.viewOf('hsrb/hand_camera')];
+  // the hand camera's inset, opened last and so drawn last, put over the default one's
+  const [corner] = insetRow(1600, 800, [lensAspect(lens())]);
+  hand.choose(anchorInset(corner, 1600, 800));
+  const placed = insetPlacement(1600, 800, hand.camera.aspect, hand.choice);
+  const canvas = sceneView.renderer.domElement;
+  const middle = { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 };
+  canvas.dispatchEvent(pointerAt('pointermove', middle.x, middle.y));
+  assert.equal(canvas.style.cursor, 'move');
+  canvas.dispatchEvent(pointerAt('pointerdown', middle.x, middle.y));
+  canvas.dispatchEvent(pointerAt('pointermove', middle.x - 300, middle.y));
+  canvas.dispatchEvent(pointerAt('pointerup', middle.x - 300, middle.y));
+  assert.equal(main.choice, null);
+  const moved = insetPlacement(1600, 800, hand.camera.aspect, hand.choice);
+  assert.ok(Math.abs(moved.x - (placed.x - 300)) < 1e-9);
 });
