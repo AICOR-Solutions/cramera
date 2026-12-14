@@ -1,7 +1,8 @@
 """
-Only cramera-bridge, of the repository's packages, imports the CRAM workspace, as
-``AGENTS.md`` asks: every Python file outside ``packages/bridge`` is read for imports of
-a CRAM package, without importing anything.
+No package of this repository imports the CRAM workspace, as ``AGENTS.md`` asks:
+
+cramera-bridge, which does, lives in the CRAM workspace. Every Python file of the
+packages is read for imports of a CRAM package, without importing anything.
 """
 
 from __future__ import annotations
@@ -14,11 +15,6 @@ from typing_extensions import Dict, FrozenSet, Iterator, List
 PACKAGES = Path(__file__).resolve().parents[2]
 """
 The repository's ``packages`` directory.
-"""
-
-CRAMERA_BRIDGE = PACKAGES / "bridge"
-"""
-The package that may import CRAM.
 """
 
 SKIPPED_DIRECTORIES = frozenset({"build", "node_modules", "__pycache__"})
@@ -52,13 +48,10 @@ The top-level packages of the CRAM workspace, with those of older checkouts.
 
 def python_files() -> Iterator[Path]:
     """
-    :return: Every Python file of the repository's packages outside cramera-bridge.
+    :return: Every Python file of the repository's packages.
     """
     for path in sorted(PACKAGES.rglob("*.py")):
-        relative = path.relative_to(PACKAGES)
-        if path.is_relative_to(CRAMERA_BRIDGE) or SKIPPED_DIRECTORIES.intersection(
-            relative.parts
-        ):
+        if SKIPPED_DIRECTORIES.intersection(path.relative_to(PACKAGES).parts):
             continue
         yield path
 
@@ -82,8 +75,8 @@ def imported_cram_packages(path: Path) -> FrozenSet[str]:
 
 def cram_imports() -> Dict[str, FrozenSet[str]]:
     """
-    :return: The files outside cramera-bridge that import CRAM packages, relative to
-        :data:`PACKAGES`, with what they import.
+    :return: The files that import CRAM packages, relative to :data:`PACKAGES`, with
+        what they import.
     """
     found = {
         path.relative_to(PACKAGES).as_posix(): imported_cram_packages(path)
@@ -92,7 +85,7 @@ def cram_imports() -> Dict[str, FrozenSet[str]]:
     return {file: packages for file, packages in found.items() if packages}
 
 
-def test_only_cramera_bridge_imports_cram():
+def test_no_package_imports_cram():
     assert cram_imports() == {}
 
 
