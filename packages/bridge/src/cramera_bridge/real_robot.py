@@ -882,21 +882,23 @@ class JointStateMessages:
         """
         :param node: A spinning node.
         :param wait_seconds: How long, in seconds, to wait for every topic's message.
-        :return: The first message of each topic that sent one in time, by topic.
+        :return: The first message of each topic that sent one in time, by topic; arms
+            sharing a topic, as the Walker S2's do, wait for its message once.
         """
+        topics = list(dict.fromkeys(self.topics))
         received: dict[str, JointState] = {}
         complete = threading.Event()
 
         def keep(topic: str, message: JointState) -> None:
             received.setdefault(topic, message)
-            if len(received) == len(self.topics):
+            if len(received) == len(topics):
                 complete.set()
 
         subscriptions = [
             node.create_subscription(
                 JointState, topic, lambda message, topic=topic: keep(topic, message), 1
             )
-            for topic in self.topics
+            for topic in topics
         ]
         complete.wait(wait_seconds)
         for subscription in subscriptions:
