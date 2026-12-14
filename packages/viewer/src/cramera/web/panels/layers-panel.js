@@ -66,9 +66,9 @@ export class LayersPanel {
   element;
 
   /**
-   * Every switch shown, choices included: its checkbox, the element that holds its
-   * choices, and the choices it offers.
-   * @type {Map<ViewSwitch, {input: HTMLInputElement, choices: HTMLElement, offered: Array<ViewSwitch>}>}
+   * Every switch, choices included: its row, its checkbox, the element that holds its
+   * choices, the choices it offers, and whether the panel shows it.
+   * @type {Map<ViewSwitch, {row: HTMLElement, input: HTMLInputElement, choices: HTMLElement, offered: Array<ViewSwitch>, shown: boolean}>}
    */
   #rows = new Map();
 
@@ -122,9 +122,10 @@ export class LayersPanel {
    * Show each switch's current state, after a scene set its own.
    */
   refresh() {
-    for (const [viewSwitch, { input, choices }] of this.#rows) {
+    for (const [viewSwitch, { row, input, choices, shown }] of this.#rows) {
       input.checked = viewSwitch.read();
-      choices.hidden = !input.checked;
+      row.hidden = !shown;
+      choices.hidden = !shown || !input.checked;
     }
   }
 
@@ -140,6 +141,19 @@ export class LayersPanel {
     this.#forget(entry.offered);
     entry.offered = choices.length > 1 ? choices : [];
     entry.choices.replaceChildren(...entry.offered.flatMap((choice) => this.#row(choice)));
+    this.refresh();
+  }
+
+  /**
+   * Show a switch or leave it out with its choices, such as Robot camera in a scene whose
+   * robots have no camera.
+   * @param {ViewSwitch} viewSwitch One of the panel's switches or of their choices.
+   * @param {boolean} shown Whether the panel shows it.
+   */
+  showSwitch(viewSwitch, shown) {
+    const entry = this.#rows.get(viewSwitch);
+    if (!entry) return;
+    entry.shown = shown;
     this.refresh();
   }
 
@@ -174,7 +188,7 @@ export class LayersPanel {
     label.append(input, text);
     const choices = document.createElement('div');
     choices.className = 'switch-choices';
-    this.#rows.set(viewSwitch, { input, choices, offered: [] });
+    this.#rows.set(viewSwitch, { row: label, input, choices, offered: [], shown: true });
     return [label, choices];
   }
 

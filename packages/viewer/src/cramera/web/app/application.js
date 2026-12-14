@@ -1042,10 +1042,12 @@ export class Application {
   /**
    * Offer below the Robot camera switch the scene's robots, the selected one first, and
    * below each robot its cameras, the default one first and marked main. With one robot,
-   * its cameras stand right below the switch.
+   * its cameras stand right below the switch. Without a robot camera, the switch is left
+   * out.
    */
   #offerRobotCameras() {
     const cameras = this.#robotCameras;
+    this.#layers.showSwitch(this.#robotCameraSwitch, cameras.robots.length > 0);
     const offer = (parent, choices) => {
       const switches = choices.map(({ label, robot, lens }) =>
         robot
@@ -1082,6 +1084,7 @@ export class Application {
       (key) => this.bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, [key]),
     );
     this.#layers.setFolded(this.#elements.document.defaultView.matchMedia(NARROW_SCREEN).matches);
+    this.#offerRobotCameras();
   }
 
   /**

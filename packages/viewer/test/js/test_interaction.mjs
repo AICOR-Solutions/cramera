@@ -108,6 +108,25 @@ test('a switch offers its choices below it while it is on', () => {
   assert.deepEqual(choices.children, []);
 });
 
+test('a switch left out is hidden with its choices until it is shown again', () => {
+  const cameras = new ViewSwitch('Robot camera', () => true, () => {});
+  const occlusion = new ViewSwitch('Ambient occlusion', () => false, () => {});
+  const panel = new LayersPanel(new FakeDocument().createElement('div'), [cameras, occlusion], () => {});
+  const [, row, choices, other] = panel.element.children;
+  panel.showChoices(cameras, [new ViewSwitch('main', () => true, () => {}), new ViewSwitch('hand', () => false, () => {})]);
+  assert.equal(choices.hidden, false);
+  panel.showSwitch(cameras, false);
+  assert.equal(row.hidden, true);
+  assert.equal(choices.hidden, true);
+  assert.equal(other.hidden, false);
+  panel.refresh();
+  assert.equal(row.hidden, true);
+  assert.equal(choices.hidden, true);
+  panel.showSwitch(cameras, true);
+  assert.equal(row.hidden, false);
+  assert.equal(choices.hidden, false);
+});
+
 test('a choice offers choices of its own below it while it is on', () => {
   const chosen = new Set(['pr2']);
   const choiceOf = (name) => new ViewSwitch(name, () => chosen.has(name), (on) => (on ? chosen.add(name) : chosen.delete(name)));
