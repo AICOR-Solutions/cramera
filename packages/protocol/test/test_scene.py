@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from cramera_protocol.browser import BROWSER_ENUMERATIONS
 from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.scene import (
     AnnotationKey,
@@ -184,6 +185,47 @@ def test_a_robot_model_names_its_label_and_cameras(read_json):
     assert ModelDescription.from_json(data) == model
     older = SceneDescription.from_json(read_json("recorded_warehouse_scene.json"))
     assert all(not model.cameras and model.label is None for model in older.models)
+
+
+def test_a_model_without_cameras_is_written_as_readers_before_them_read_it():
+    environment = ModelDescription(
+        name="environment", urdf="environment.urdf", prefix="", robot=False
+    )
+    assert ModelKey.CAMERAS not in environment.to_json()
+
+
+KINECT_JSON = {
+    RobotCameraKey.NAME: "pr2/PR2KinectV1",
+    RobotCameraKey.HORIZONTAL_FIELD_OF_VIEW: 0.99483,
+    RobotCameraKey.VERTICAL_FIELD_OF_VIEW: 0.75049,
+    RobotCameraKey.NEAR: 0.02,
+    RobotCameraKey.FAR: 10.0,
+}
+"""
+A robot camera as a scene names it, without the default flag.
+"""
+
+
+def test_a_camera_not_marked_default_is_not():
+    assert not RobotCamera.from_json(KINECT_JSON).default
+
+
+def test_a_camera_without_its_near_distance_is_refused():
+    data = {
+        key: value for key, value in KINECT_JSON.items() if key != RobotCameraKey.NEAR
+    }
+    with pytest.raises(MissingDocumentField):
+        RobotCamera.from_json(data)
+
+
+def test_a_camera_keeps_what_a_later_recorder_adds_to_it():
+    data = {**KINECT_JSON, "resolution": [640, 480]}
+    camera = RobotCamera.from_json(data)
+    assert camera.to_json()["resolution"] == [640, 480]
+
+
+def test_the_browser_knows_the_keys_of_a_robot_camera():
+    assert RobotCameraKey in BROWSER_ENUMERATIONS
 
 
 def test_each_plan_root_names_the_robot_that_performed_it(read_json):

@@ -157,9 +157,12 @@ class ModelDescription(JsonDocument):
     The robot's display name; None for the environment and in older scenes.
     """
 
-    cameras: List[RobotCamera] = document_field(ModelKey.CAMERAS, default_factory=list)
+    cameras: Optional[List[RobotCamera]] = document_field(
+        ModelKey.CAMERAS, default=None
+    )
     """
-    The robot's cameras; empty for the environment and in older scenes.
+    The robot's cameras; None for the environment, for a robot without cameras and in
+    older scenes, which readers from before cameras can then still read.
     """
 
 
@@ -346,8 +349,10 @@ class RobotCamera(JsonDocument):
 
     name: str = document_field(RobotCameraKey.NAME)
     """
-    The name of the camera's annotation, under which live states and trajectories place
-    it.
+    The camera's name, unique in the scene: its annotation's name after the robot's
+    prefix, such as ``pr2_a/PR2KinectV1``.
+
+    Live states and trajectories place the camera under it.
     """
 
     horizontal_field_of_view: float = document_field(
@@ -377,6 +382,11 @@ class RobotCamera(JsonDocument):
     default: bool = document_field(RobotCameraKey.DEFAULT, default=False)
     """
     Whether this is the robot's default camera.
+    """
+
+    extensions: Dict[str, Any] = extension_field()
+    """
+    Further keys a recorder wrote; readers of this version do not interpret them.
     """
 
 

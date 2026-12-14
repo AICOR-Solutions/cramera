@@ -51,6 +51,11 @@ def test_trajectory_poses_are_read_per_frame():
     assert trajectory.objects[0]["cup"].y == 1.0
 
 
+def test_a_trajectory_without_cameras_is_written_as_readers_before_them_read_it():
+    trajectory = Trajectory(frames=[{"joint": 0.5}], frame_times=[0.0])
+    assert TrajectoryKey.CAMERA_POSES not in trajectory.to_json()
+
+
 def test_a_trajectory_places_cameras_per_frame(read_json):
     trajectory = Trajectory.from_json(
         {
@@ -63,7 +68,7 @@ def test_a_trajectory_places_cameras_per_frame(read_json):
     ]
     assert Trajectory.from_json(trajectory.to_json()) == trajectory
     older = Trajectory.from_json(read_json("recorded_cell/trajectory.json"))
-    assert older.camera_poses == []
+    assert older.camera_poses is None
 
 
 # %% statecharts
