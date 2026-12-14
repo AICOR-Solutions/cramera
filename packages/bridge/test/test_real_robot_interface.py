@@ -25,10 +25,12 @@ from cramera_bridge.real_robot import (
 from cramera_bridge.real_robot_interface import RealRobotInterface
 from cramera_protocol.robot_profile import (
     ArmCommandTopicKey,
+    RealRobotSettings,
     RealRobotSettingsKey,
     RobotProfileKey,
     RobotProfileVariable,
 )
+from semantic_digital_twin.robots.franka_mobile_fr3_duo import FrankaMobileFR3Duo
 from semantic_digital_twin.robots.tracy import (
     TracyParallelGripperCommandTopic,
     TracyTopic,
@@ -105,6 +107,14 @@ def test_the_gripper_action_servers_are_those_the_robot_s_grippers_name(tracy):
     assert tracy.gripper_action_servers == tuple(
         topic.value for topic in TracyParallelGripperCommandTopic
     )
+
+
+def test_a_robot_whose_grippers_serve_no_actions_names_no_gripper_server():
+    interface = RealRobotInterface.of_robot(
+        FrankaMobileFR3Duo, RealRobotSettings(commanding_giskard=COMMANDING)
+    )
+
+    assert interface.gripper_action_servers == ()
 
 
 def test_each_arm_is_commanded_as_many_velocities_as_it_has_joints(tracy):

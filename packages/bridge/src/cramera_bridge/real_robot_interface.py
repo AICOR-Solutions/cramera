@@ -44,7 +44,11 @@ from cramera_protocol.robot_profile import (
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix3Dimensional,
 )
-from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
+from semantic_digital_twin.robots.robot_parts import (
+    AbstractRobot,
+    Arm,
+    HasGripperActionServers,
+)
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 
@@ -146,7 +150,8 @@ class RealRobotInterface:
             gripper_action_servers=tuple(
                 server
                 for arm in arms
-                if (server := arm.end_effector.action_topic_serving(state_type=None))
+                if isinstance(arm.end_effector, HasGripperActionServers)
+                and (server := arm.end_effector.action_topic_serving(state_type=None))
                 is not None
             ),
             camera_topics=tuple(settings.camera_topics),
