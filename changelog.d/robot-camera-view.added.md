@@ -11,9 +11,10 @@
   camera mounted on its side upright. Drag the inset to move it, drag a corner to resize
   it, double-click to put it back; the browser keeps each placement under
   `PageStorageKey.ROBOT_CAMERA` and the camera's name, which names the robot first (such
-  as `pr2_a/PR2KinectV1`), so two robots of one model keep their cameras apart. Each
-  robot model in `scene.json` names its label and cameras (`ModelDescription.label`,
-  `ModelDescription.cameras`, `RobotCamera`), every live state places them
-  (`LiveState.camera_poses`) and a recording keeps their poses per frame
-  (`Trajectory.camera_poses`); a model or recording without cameras leaves the key out,
-  so readers from before still read it, and older recordings show no inset (#164).
+  as `pr2_a/PR2KinectV1`), so two robots of one model keep their cameras apart; robots
+  that share a label, such as two PR2s, are labelled with it too, such as PR2 (pr2_a).
+  Each robot model in `scene.json` names its label and cameras
+  (`ModelDescription.label`, `ModelDescription.cameras`, `RobotCamera`), every live
+  state places them (`LiveState.camera_poses`) and a recording keeps their poses per
+  frame (`Trajectory.camera_poses`); a model or recording without cameras leaves the key
+  out, so readers from before still read it, and older recordings show no inset (#164).

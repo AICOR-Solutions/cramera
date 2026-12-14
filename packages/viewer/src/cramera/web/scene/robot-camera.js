@@ -151,15 +151,21 @@ export function defaultFirst(lenses) {
 /**
  * @param {Object} description A scene's `scene.json`.
  * @returns {Array<SceneRobot>} The scene's robots that have cameras, the selected one
- *   first.
+ *   first. Robots that share a label, such as two PR2s, are labelled with the prefix
+ *   their cameras' names start with too, such as "PR2 (pr2_a)".
  */
 export function sceneRobots(description) {
   const selected = description[SceneKey.ROBOT]?.[RobotKey.IDENTIFIER] ?? null;
   const isSelected = (model) => selected !== null && model[ModelKey.IDENTIFIER] === selected;
-  return (description[SceneKey.MODELS] ?? [])
+  const robots = (description[SceneKey.MODELS] ?? [])
     .filter((model) => model[ModelKey.ROBOT] && model[ModelKey.CAMERAS]?.length)
     .sort((first, second) => isSelected(second) - isSelected(first))
     .map((model) => ({ label: model[ModelKey.LABEL] ?? model[ModelKey.NAME], lenses: defaultFirst(model[ModelKey.CAMERAS]) }));
+  const shared = (robot) => robots.filter((other) => other.label === robot.label).length > 1;
+  return robots.map((robot) => {
+    const prefix = robot.lenses[0][RobotCameraKey.NAME].split('/').slice(0, -1).join('/');
+    return prefix && shared(robot) ? { ...robot, label: `${robot.label} (${prefix})` } : robot;
+  });
 }
 
 /**

@@ -846,6 +846,18 @@ test('one robot offers its cameras, several robots each robot with its cameras b
   ]);
 });
 
+test('robots that share a label are told apart by the prefix of their cameras', () => {
+  const model = (prefix, label, camera) => ({ ...robotModel(prefix, [lens({ [RobotCameraKey.NAME]: `${prefix}/${camera}` })]), [ModelKey.LABEL]: label });
+  const robots = sceneRobots({
+    [SceneKey.MODELS]: [model('pr2_a', 'PR2', 'PR2KinectV1'), model('pr2_b', 'PR2', 'PR2KinectV1'), model('stretch', 'Stretch', 'StretchCameraColor')],
+  });
+  assert.deepEqual(robots.map((robot) => robot.label), ['PR2 (pr2_a)', 'PR2 (pr2_b)', 'Stretch']);
+  const cameras = new RobotCameras(sizedView(), [], memoryStorage());
+  cameras.setRobots(robots);
+  cameras.chooseRobot(cameras.robots[1], true);
+  assert.equal(cameras.viewOf('pr2_b/PR2KinectV1').label, 'PR2 (pr2_b) · PR2KinectV1 (main)');
+});
+
 test('choosing a robot looks through its default camera, unchoosing it through none of its', () => {
   const cameras = new RobotCameras(sizedView(), [], memoryStorage());
   cameras.setRobots(sceneRobots(twoRobotScene()));
