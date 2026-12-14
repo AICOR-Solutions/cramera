@@ -39,6 +39,7 @@ from cramera_bridge.real_robot import (
     ArmStandstill,
     GiskardChoice,
     GiskardProcess,
+    JointStateMessages,
     PreflightCheck,
     RealRobotVariable,
     ReportedPosture,
@@ -461,6 +462,18 @@ def test_a_robot_whose_drivers_stay_silent_has_no_reported_posture(tracy_plan_wo
             tracy_plan_world
         )
     assert raised.value.topics == list(JOINT_STATE_TOPICS)
+
+
+def test_arms_sharing_one_joint_state_topic_are_heard_once_it_reports(node):
+    shared = TracyTopic.LEFT_ARM_JOINT_STATES.value
+    wait_seconds = 10.0
+    with JointStatePublisherStandIn(shared, {"joint": 0.0}).publishing(node):
+        started = time.monotonic()
+        received = JointStateMessages((shared, shared)).receive(node, wait_seconds)
+        waited = time.monotonic() - started
+
+    assert list(received) == [shared]
+    assert waited < wait_seconds / 2
 
 
 def test_the_mirror_reports_the_joint_positions_the_drivers_publish(standing_robot):
