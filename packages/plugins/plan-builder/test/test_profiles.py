@@ -297,6 +297,26 @@ def test_a_validation_starts_where_the_attached_real_robot_stands(
     )
 
 
+def test_on_the_real_robot_a_step_without_a_skill_is_offered_only_as_a_skill_s_action(
+    profile_with_a_real_run,
+):
+    # the test profile's skills are park (park_arms) and pick (pick_up)
+    parking = PlanStep(identifier="step-1", action="park_arms")
+    navigating = PlanStep(identifier="step-2", action="navigate")
+    attached = ConfiguredProfile.of_file(profile_with_a_real_run, RobotConnection.REAL)
+
+    assert attached.find_unoffered_steps(plan_of(parking, navigating)) == [navigating]
+
+
+def test_in_simulation_a_step_without_a_skill_is_offered_whatever_its_action(
+    profile_with_a_real_run,
+):
+    navigating = PlanStep(identifier="step-1", action="navigate")
+    simulated = ConfiguredProfile.of_file(profile_with_a_real_run)
+
+    assert simulated.find_unoffered_steps(plan_of(navigating)) == []
+
+
 @pytest.mark.parametrize("sync", list(RobotSync))
 def test_attached_to_the_real_robot_a_scan_syncs_as_the_profile_declares(
     tmp_path, profile_with_a_real_run, sync
