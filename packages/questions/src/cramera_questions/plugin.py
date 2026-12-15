@@ -97,6 +97,11 @@ class QuestionsDependency(StrEnum):
     The question engine.
     """
 
+    ENGINE_CONTRACT = "cramera_bridge.questions.contract"
+    """
+    The documents the engine answers with, which an older cramera-bridge lacks.
+    """
+
     @property
     def module(self) -> str:
         """
@@ -104,7 +109,9 @@ class QuestionsDependency(StrEnum):
         installed: krrood's query language, since krrood is a namespace its
         distributions share, else the dependency itself.
         """
-        return QUERY_LANGUAGE_MODULE if self is QuestionsDependency.KRROOD else self
+        return (
+            QUERY_LANGUAGE_MODULE if self is QuestionsDependency.KRROOD else self.value
+        )
 
 
 @dataclass(frozen=True)
