@@ -948,6 +948,11 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **The questions plugin asks a question engine of its own.** It hands every request to a
+  `QuestionEngine` that takes and gives JSON, reads each answer as the protocol's
+  document, and refuses an answer that breaks the protocol. cramera-bridge's question
+  engine is adapted in `cramera_questions.bridge_engine`, imported only where it and
+  krrood are installed, so the routes and their tests need no CRAM workspace.
 - **On the real robot, a profile's skills are all its plans may do.** A step naming no
   skill, as in a plan written by hand, passed the check for unoffered skills whatever
   its action. Attached to the real robot, such a step now fails the validation unless
