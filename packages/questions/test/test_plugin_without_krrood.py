@@ -134,3 +134,47 @@ def test_a_namespace_of_empty_directories_named_like_krrood_is_no_installation(
     namespace.submodule_search_locations = [str(tmp_path / "krrood")]
     installation = QueryLanguageInstallation(finder=lambda name: namespace)
     assert not installation.is_installed()
+
+
+def test_a_bridge_without_the_engine_contract_is_reported_as_missing():
+    installation = QueryLanguageInstallation(
+        finder=lambda name: (
+            None
+            if name == QuestionsDependency.ENGINE_CONTRACT
+            else ModuleSpec(name, loader=None, origin=f"{name}.py")
+        )
+    )
+    assert installation.missing() == [QuestionsDependency.ENGINE_CONTRACT.value]
+
+
+def test_a_bridge_without_the_engine_contract_answers_what_is_missing(
+    catalog, tmp_path
+):
+    plugin = QuestionsPlugin(
+        installation=QueryLanguageInstallation(
+            finder=lambda name: (
+                None
+                if name == QuestionsDependency.ENGINE_CONTRACT
+                else ModuleSpec(name, loader=None, origin=f"{name}.py")
+            )
+        )
+    )
+    application = ViewerApplication(
+        catalog=catalog,
+        locations=DataLocations(data=tmp_path / "data", shared_scenes=None),
+        plugins=[plugin],
+    )
+    response = RequestAnswerer(
+        router=application.router(), policy=OriginPolicy()
+    ).answer(
+        Request(
+            method=HttpMethod.GET,
+            path=f"{ViewerRoute.PLUGIN_API}{PluginName.QUESTIONS}/{QuestionsRoute.PRESETS}",
+            headers=LOCAL_HOST,
+        )
+    )
+    assert response.status is HTTPStatus.SERVICE_UNAVAILABLE
+    assert (
+        json.loads(response.body)[ErrorKey.ERROR]
+        == QueryLanguageMissing([QuestionsDependency.ENGINE_CONTRACT.value]).message()
+    )
