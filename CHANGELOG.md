@@ -586,6 +586,9 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A cramera-bridge without the question engine's contract no longer breaks the
+  questions plugin.** The plugin reports the missing module, as it does for a missing
+  krrood, instead of failing to load its routes.
 - **A step that takes hold of something is given a free arm.** A step whose action
   closes a gripper on something (a pick-up, a grasp, opening or closing by a handle)
   and leaves its arm to be chosen took the arm already holding the object it acts on,
