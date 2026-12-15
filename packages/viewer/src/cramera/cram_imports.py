@@ -23,8 +23,8 @@ class CramImports:
 
     lock: ClassVar[threading.RLock] = threading.RLock()
     """
-    Held by the thread importing CRAM; shared by every instance, since the import
-    system it guards is the process's one.
+    Held by the thread importing CRAM; shared by every instance, since the import system
+    it guards is the process's one.
     """
 
     def module(self, name: str) -> ModuleType:

@@ -1,9 +1,10 @@
 """
 Asking cramera-bridge in a child process of its own: a command module of the bridge is
 handed an order document in a file and writes its answer document into another, so the
-plan builder never imports CRAM and every request starts from a fresh world. The process
-of the next order is started ahead, so its imports are done when the order comes, and is
-told the order it may expect, so it can prepare for it meanwhile.
+plan builder never imports CRAM and every request starts from a fresh world.
+
+The process of the next order is started ahead, so its imports are done when the order
+comes, and is told the order it may expect, so it can prepare for it meanwhile.
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ SUGGESTION_PREFIX = "Suggestion: "
 """
 How CRAM's exceptions start the line of the suggestion that follows their error.
 """
-
 
 # %% files
 
@@ -521,9 +521,9 @@ class BridgeProcess(ABC):
         :param order: What the module is asked.
         :return: The JSON of the module's answer.
         :raises CramUnavailable: Without the CRAM workspace.
-        :raises PlanBuilderError: As :meth:`describe_failure` says, when the process ends
-            without an answer or gives none within :attr:`timeout`, when it is killed;
-            as :meth:`describe_cancellation` says, when the order was cancelled.
+        :raises PlanBuilderError: As :meth:`describe_failure` says, when the process
+            ends without an answer or gives none within :attr:`timeout`, when it is
+            killed; as :meth:`describe_cancellation` says, when the order was cancelled.
         """
         missing = self.modules.missing()
         if missing:

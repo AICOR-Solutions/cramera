@@ -2,10 +2,11 @@
 """
 Stands in for the interpreter running cramera-bridge's validator: called as
 ``<interpreter> -m <module> <order file> <report file> [<expected order file>]``, once
-its input closes, it
-writes a report in which every step of the plan's selected robot holds, unless the
-plan's task names the step that fails as unreachable; a passed report passes a grounding
-on. When the order names a motion file, it appends each step's motion to it first, as one
+its input closes, it writes a report in which every step of the plan's selected robot
+holds, unless the plan's task names the step that fails as unreachable; a passed report
+passes a grounding on.
+
+When the order names a motion file, it appends each step's motion to it first, as one
 line of JSON each.
 """
 

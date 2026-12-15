@@ -43,16 +43,16 @@ from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
 PLAN_FORMAT_VERSION = ProtocolVersion(major=1, minor=4)
 """
 The version plans are written with: steps name an action, its fields, enumeration
-members and surface types, and robots a model, by the protocol's identifiers; a step
-may name the robot profile's skill it was made from, and the plan the platform version
-it was saved with.
+members and surface types, and robots a model, by the protocol's identifiers; a step may
+name the robot profile's skill it was made from, and the plan the platform version it
+was saved with.
 
 Plans of an earlier version are migrated when they are read: those before
 :data:`CLASS_NAME_FORMAT_VERSION` name a step kind, which becomes an action; those of
 that version name the planner's classes, and those of
 :data:`ACTION_IDENTIFIER_FORMAT_VERSION` its member and annotation names, which
-:class:`SavedNames` translates; those of :data:`IDENTIFIER_FORMAT_VERSION` only take
-the current version.
+:class:`SavedNames` translates; those of :data:`IDENTIFIER_FORMAT_VERSION` only take the
+current version.
 """
 
 IDENTIFIER_FORMAT_VERSION = ProtocolVersion(major=1, minor=3)
@@ -172,8 +172,8 @@ class PlanBuilderRoute(StrEnum):
 
     VALIDATE_CANCEL = "validate/cancel"
     """
-    Ends the validations running now, each of which then answers that it was
-    cancelled; a post answers with the validation cancellation.
+    Ends the validations running now, each of which then answers that it was cancelled;
+    a post answers with the validation cancellation.
     """
 
     VALIDATE_PREVIEW = "validate/preview"
@@ -190,9 +190,8 @@ class PlanBuilderRoute(StrEnum):
 
     CHECK = "check"
     """
-    The grounding and check service's entry: validates a posted plan as
-    :attr:`VALIDATE` does, without admitting it to a run, and answers with the
-    plan's diagnostics.
+    The grounding and check service's entry: validates a posted plan as :attr:`VALIDATE`
+    does, without admitting it to a run, and answers with the plan's diagnostics.
     """
 
     SCENE = "scene"
@@ -244,8 +243,8 @@ class PlanBuilderRoute(StrEnum):
 
     POSTURE = "posture"
     """
-    The joint positions the real robot's drivers report last, mirrored while the
-    builder is attached to the real robot.
+    The joint positions the real robot's drivers report last, mirrored while the builder
+    is attached to the real robot.
     """
 
     LAYOUT_SAVE = "environment-layout/save"
@@ -264,8 +263,8 @@ class PlanBuilderRoute(StrEnum):
 
 class PlanBuilderTopic(StrEnum):
     """
-    The plan builder's topics of the viewer's update stream, each named
-    ``plan-builder/<topic>`` there; each follows the route of the same answer.
+    The plan builder's topics of the viewer's update stream, each named ``plan-
+    builder/<topic>`` there; each follows the route of the same answer.
     """
 
     RUN = "run"
@@ -338,7 +337,9 @@ class PlanBuilderVariable(StrEnum):
     """
     The words, in shell syntax, put before the command a written demo is reported to run
     with, so that it runs where the plan builder runs; e.g. the ``docker compose exec``
-    of its service when the plan builder runs in a container. Empty by default.
+    of its service when the plan builder runs in a container.
+
+    Empty by default.
     """
 
 
@@ -1435,9 +1436,10 @@ class PlannedRobot(JsonDocument):
         PlannedRobotKey.JOINT_POSITIONS, default_factory=dict
     )
     """
-    Start values of the robot's joints by their full names. A robot given none starts
-    a simulated run with its arms parked; one given a posture, as a plan continued from
-    where a run left the robot is, starts in it.
+    Start values of the robot's joints by their full names.
+
+    A robot given none starts a simulated run with its arms parked; one given a posture,
+    as a plan continued from where a run left the robot is, starts in it.
     """
 
     held_objects: Dict[str, str] = document_field(
@@ -1455,8 +1457,10 @@ class PlannedRobot(JsonDocument):
     """
     The mode of the simulated run the robot's start pose, posture and held objects were
     taken from, as a plan continued from where a run left the robot has them; None for a
-    robot the plan starts otherwise. A run of another mode may not hold the objects as
-    that run did, as with and without physics a gripper holds an object differently.
+    robot the plan starts otherwise.
+
+    A run of another mode may not hold the objects as that run did, as with and without
+    physics a gripper holds an object differently.
     """
 
     steps: List[PlanStep] = document_field(PlannedRobotKey.STEPS, default_factory=list)
@@ -1524,9 +1528,11 @@ class PlannedObject(JsonDocument):
 
     last_seen: Optional[str] = document_field(PlannedObjectKey.LAST_SEEN, default=None)
     """
-    When the attached robot's perception last saw the object where :attr:`pose` puts
-    it, as an ISO 8601 time, or None when no look of a robot that sees only what is in
-    view saw it. It informs the person only: an object of the twin counts as seen.
+    When the attached robot's perception last saw the object where :attr:`pose` puts it,
+    as an ISO 8601 time, or None when no look of a robot that sees only what is in view
+    saw it.
+
+    It informs the person only: an object of the twin counts as seen.
     """
 
 
@@ -2584,9 +2590,8 @@ class ObjectModel(JsonDocument):
 
     container: Optional[bool] = document_field(ObjectModelKey.CONTAINER, default=None)
     """
-    True for a model that holds things a step puts into it, as its library's
-    collection says (a frame for a container volume); None, and left out, for any
-    other.
+    True for a model that holds things a step puts into it, as its library's collection
+    says (a frame for a container volume); None, and left out, for any other.
     """
 
 
@@ -2867,8 +2872,8 @@ class RequiredTopicKey(StrEnum):
 @dataclass(kw_only=True)
 class RequiredTopic(JsonDocument):
     """
-    A topic a run on the real robot needs published because a step of its plan reads
-    it, such as a sensor's.
+    A topic a run on the real robot needs published because a step of its plan reads it,
+    such as a sensor's.
     """
 
     topic: str = document_field(RequiredTopicKey.TOPIC)
@@ -3186,10 +3191,10 @@ another executor.
 
 class ArmHaltLine(StrEnum):
     """
-    The lines the plan builder's halt of the real robot's arms prints: that it is
-    ready, and, once the plan builder closed its input after the stopped run and its
-    Giskard ended, whether it commanded every arm zero velocities and every arm then
-    reported standing still.
+    The lines the plan builder's halt of the real robot's arms prints: that it is ready,
+    and, once the plan builder closed its input after the stopped run and its Giskard
+    ended, whether it commanded every arm zero velocities and every arm then reported
+    standing still.
     """
 
     READY = "arm halt ready"
@@ -3249,8 +3254,8 @@ class RunState(StrEnum):
 
     STOPPED = "stopped"
     """
-    The demo was stopped; a run on the real robot only once its Giskard ended, both
-    arms were commanded zero velocities and reported standing still.
+    The demo was stopped; a run on the real robot only once its Giskard ended, both arms
+    were commanded zero velocities and reported standing still.
     """
 
     HALT_UNCONFIRMED = "halt_unconfirmed"
@@ -3267,8 +3272,8 @@ class RunState(StrEnum):
 
     REFUSED = "refused"
     """
-    A run on the real robot ended before anything moved, as its check of the robot
-    found something missing; the plan keeps its validation.
+    A run on the real robot ended before anything moved, as its check of the robot found
+    something missing; the plan keeps its validation.
     """
 
 
@@ -3415,16 +3420,16 @@ class RunEventKind(StrEnum):
 
     REFUSED = "refused"
     """
-    The check of the real robot before the run found something missing, so the run
-    ends before it started Giskard or commanded anything; :attr:`RunEvent.reason` says
-    what is missing and what to do.
+    The check of the real robot before the run found something missing, so the run ends
+    before it started Giskard or commanded anything; :attr:`RunEvent.reason` says what
+    is missing and what to do.
     """
 
     PERCEPTION = "perception"
     """
     A perception query of a step was answered, or went unanswered;
-    :attr:`RunEvent.perception` says what was asked, what came back and which object
-    the step took.
+    :attr:`RunEvent.perception` says what was asked, what came back and which object the
+    step took.
     """
 
 
@@ -3551,8 +3556,8 @@ class ReportedObjectVerdict(StrEnum):
 
     TOO_FAR = "tooFar"
     """
-    The step took it, but it lies farther from where the step expected it than the
-    step allows, so the step stops before moving.
+    The step took it, but it lies farther from where the step expected it than the step
+    allows, so the step stops before moving.
     """
 
     NOT_CHOSEN = "notChosen"
@@ -3588,8 +3593,8 @@ class DetectionPurpose(StrEnum):
 
     IN_PLACE_CHECK = "inPlaceCheck"
     """
-    Before the step moved, it checked that the object still lies where the plan
-    expects it.
+    Before the step moved, it checked that the object still lies where the plan expects
+    it.
     """
 
     BEFORE_GRASP = "beforeGrasp"
@@ -3600,8 +3605,8 @@ class DetectionPurpose(StrEnum):
 
     TABLE_SEARCH = "tableSearch"
     """
-    The object was not where the step expected it, and the step searched the table
-    for it again.
+    The object was not where the step expected it, and the step searched the table for
+    it again.
     """
 
 
@@ -3728,8 +3733,8 @@ class ReportedObject(JsonDocument):
         ReportedObjectKey.INSIDE_SURFACE, default=None
     )
     """
-    How far it lay inside the surface it stands on, had it been the plan's object
-    looked for; None when it lay inside none, or the query looks for none of the plan's
+    How far it lay inside the surface it stands on, had it been the plan's object looked
+    for; None when it lay inside none, or the query looks for none of the plan's
     objects.
     """
 
@@ -3778,8 +3783,8 @@ class PerceptionReportKey(StrEnum):
 
     GROUNDED = "grounded"
     """
-    Where the step expected the object before the query, which distances are
-    measured from.
+    Where the step expected the object before the query, which distances are measured
+    from.
     """
 
     VALIDATED = "validated"
@@ -3902,7 +3907,7 @@ class PerceptionReport(JsonDocument):
     summary: str = document_field(PerceptionReportKey.SUMMARY, default="")
     """
     The outcome as a person reads it, such as "In-place check: red cube 19 cm off,
-    outside the 7.5 cm search."
+    outside the 7.5 cm search.".
     """
 
     purpose: Optional[DetectionPurpose] = document_field(
@@ -4227,9 +4232,9 @@ class RunStatus(JsonDocument):
         RunStatusKey.VALIDATION_HELD, default=None
     )
     """
-    Whether the plan builder holds a passed validation a run needing one may start
-    with, which it keeps in memory only, so a restart loses it; None where the status
-    does not say, as the demo process's own does not.
+    Whether the plan builder holds a passed validation a run needing one may start with,
+    which it keeps in memory only, so a restart loses it; None where the status does not
+    say, as the demo process's own does not.
     """
 
     simulated_twin: Optional[bool] = document_field(
@@ -4264,8 +4269,8 @@ class SceneStagingKey(StrEnum):
 
     RUN = "run"
     """
-    The state of the demo publishing that world: the staged twin, or the run that
-    goes on.
+    The state of the demo publishing that world: the staged twin, or the run that goes
+    on.
     """
 
 

@@ -1,6 +1,6 @@
 """
-The tools as an agent calls them: what they send to the plan builder's routes, what
-they answer, and that nothing reaches the real robot.
+The tools as an agent calls them: what they send to the plan builder's routes, what they
+answer, and that nothing reaches the real robot.
 """
 
 from __future__ import annotations

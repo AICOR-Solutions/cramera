@@ -64,8 +64,8 @@ class PluginBrowserTests:
 
     plugin_name: str = ""
     """
-    The plugin's name, so viewer modules reaching ``plugins/<name>/``, as the plugin
-    SDK does, reach :attr:`plugin_web`; empty for none.
+    The plugin's name, so viewer modules reaching ``plugins/<name>/``, as the plugin SDK
+    does, reach :attr:`plugin_web`; empty for none.
     """
 
     def run(self) -> subprocess.CompletedProcess:

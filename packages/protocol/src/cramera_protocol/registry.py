@@ -342,9 +342,9 @@ class Registry:
             if declaration.group == RegistryGroup.ACTION_FIELDS:
                 action, _, field_identifier = declaration.name.rpartition(".")
                 namespace = registry.namespace_of(declaration.distribution, owned)
-                registry.field_attributes.setdefault(
-                    RegistryId(namespace, action), {}
-                )[field_identifier] = declaration.value
+                registry.field_attributes.setdefault(RegistryId(namespace, action), {})[
+                    field_identifier
+                ] = declaration.value
         for declaration in declarations:
             if declaration.group == RegistryGroup.ALIASES:
                 registry.add_alias(declaration.name, declaration.value)
@@ -503,9 +503,7 @@ class Registry:
         :param path: A class's dotted path, ``module.Class``.
         :return: The entry naming the class, or None.
         """
-        return next(
-            (entry for entry in self.entries(kind) if entry.path == path), None
-        )
+        return next((entry for entry in self.entries(kind) if entry.path == path), None)
 
     def public_name(self, entry: RegistryEntry) -> str:
         """

@@ -1,6 +1,6 @@
 """
-The agent's working plan and what it asks of the plan builder: every request goes to
-the plan builder's own route, with the body the plan builder page sends.
+The agent's working plan and what it asks of the plan builder: every request goes to the
+plan builder's own route, with the body the plan builder page sends.
 """
 
 from __future__ import annotations

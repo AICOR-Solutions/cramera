@@ -105,6 +105,7 @@ class TopicPrefix(StrEnum):
     LIVE = "live"
     """
     A read of the live publisher the viewer relays, named after its route:
+
     ``live/state`` follows ``/api/live/state``.
     """
 
@@ -154,24 +155,26 @@ class EnvironmentVariable(StrEnum):
 
     DEPLOYMENT = "CRAMERA_DEPLOYMENT"
     """
-    Which build of the deployment the viewer runs in, such as the AICOR platform's
-    build id, shown beside the viewer's version.
+    Which build of the deployment the viewer runs in, such as the AICOR platform's build
+    id, shown beside the viewer's version.
     """
 
     NAVIGATION = "CRAMERA_NAVIGATION"
     """
     The pages the top bar links, as identities separated by commas: ``scene``,
-    ``ontology`` and the names of plugins with a navigation entry. A product built on
-    cramera names the pages it offers; the others stay reachable by their address.
-    Unset, the top bar links every page.
+    ``ontology`` and the names of plugins with a navigation entry.
+
+    A product built on cramera names the pages it offers; the others stay reachable by
+    their address. Unset, the top bar links every page.
     """
 
     SCENE_PANELS = "CRAMERA_SCENE_PANELS"
     """
     The side panels the scene page offers as tabs, in their order, as identities
-    separated by commas, such as ``knowledge`` and ``details``. A product built on
-    cramera names the panels its people need; the others get no tab. Unset, the scene
-    page offers every panel.
+    separated by commas, such as ``knowledge`` and ``details``.
+
+    A product built on cramera names the panels its people need; the others get no tab.
+    Unset, the scene page offers every panel.
     """
 
 
@@ -352,15 +355,16 @@ class PluginInfo(JsonDocument):
 
     header: Optional[str] = document_field(PluginKey.HEADER, default=None)
     """
-    The URL of the plugin's header module, or None for a plugin that adds nothing to
-    the top bar. The module exports ``addHeaderItems(slots, context)``, see
-    :class:`HeaderSlot`.
+    The URL of the plugin's header module, or None for a plugin that adds nothing to the
+    top bar.
+
+    The module exports ``addHeaderItems(slots, context)``, see :class:`HeaderSlot`.
     """
 
     error: Optional[str] = document_field(PluginKey.ERROR, default=None)
     """
-    Why the plugin could not be loaded, or None for a loaded plugin; a plugin that
-    could not be loaded adds nothing to the viewer.
+    Why the plugin could not be loaded, or None for a loaded plugin; a plugin that could
+    not be loaded adds nothing to the viewer.
     """
 
 
@@ -534,6 +538,6 @@ class ViewerInfo(JsonDocument):
         ViewerInfoKey.SCENE_PANELS, default=None
     )
     """
-    The identities of the side panels the scene page offers as tabs, in their order,
-    as :attr:`EnvironmentVariable.SCENE_PANELS` names them, or None for every panel.
+    The identities of the side panels the scene page offers as tabs, in their order, as
+    :attr:`EnvironmentVariable.SCENE_PANELS` names them, or None for every panel.
     """

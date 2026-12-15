@@ -124,8 +124,10 @@ class ClippedCorner:
 class FloorRegion:
     """
     A rectangle of the bundle's floor plan, in metres: only the geometry over it is
-    drawn. A triangle wholly over it is kept, one crossing its edge is cut there, and
-    collision geometry is kept whole.
+    drawn.
+
+    A triangle wholly over it is kept, one crossing its edge is cut there, and collision
+    geometry is kept whole.
     """
 
     minimum_x: float

@@ -297,7 +297,9 @@ def test_a_plugin_written_for_another_major_api_version_is_refused_saying_why():
 
 
 def test_a_plugin_of_the_viewers_major_api_version_loads():
-    written_for = ProtocolVersion(PLUGIN_API_VERSION.major, PLUGIN_API_VERSION.minor + 1)
+    written_for = ProtocolVersion(
+        PLUGIN_API_VERSION.major, PLUGIN_API_VERSION.minor + 1
+    )
     [plugin] = PluginLoader(
         entry_points=[FactoryEntryPoint(FuturePlugin(written_for=written_for))]
     ).load()

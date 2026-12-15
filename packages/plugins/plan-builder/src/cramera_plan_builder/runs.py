@@ -314,6 +314,7 @@ class ArmHaltProcess(FollowedProcess):
     """
     The plan builder's own halt of the real robot's arms after it stopped a run there,
     independent of the run, which may have been killed before it could halt them:
+
     started with the run, it reaches the arms' controllers while the run goes on and,
     once its input is closed, commands them zero velocities and ends with status 0 only
     when both arms then report standing still. The operating system closes its input
@@ -466,8 +467,8 @@ class DemoProcess:
 
     stop_after_motions: Optional[StopAfterMotions] = None
     """
-    What a Stop did that came while the demo saved its run's record, which it leaves
-    the demo to finish; None when no such Stop came.
+    What a Stop did that came while the demo saved its run's record, which it leaves the
+    demo to finish; None when no such Stop came.
     """
 
     @classmethod
@@ -665,8 +666,9 @@ class DemoProcess:
         """
         Halt the real robot's arms once more and confirm that they stand still, as a
         stop does, but leave the demo, whose robot is released already, to save its
-        run's record; a demo on no real robot is left alone. Asked again, it answers
-        what the first halt confirmed.
+        run's record; a demo on no real robot is left alone.
+
+        Asked again, it answers what the first halt confirmed.
         """
         if self.arm_halt is None or self.stop_after_motions is not None:
             return
@@ -732,21 +734,21 @@ class DemoRunner:
 
     arm_halt: Optional[List[str]] = None
     """
-    The command of the plan builder's own halt of the real robot's arms; cramera-bridge's
-    when None.
+    The command of the plan builder's own halt of the real robot's arms; cramera-
+    bridge's when None.
     """
 
     prepared_program: Optional[List[str]] = None
     """
     The command of a demo's interpreter started ahead while no run goes on (see
-    :mod:`cramera_plan_builder.prepared_demo`); None starts each demo's interpreter
-    when the demo starts.
+    :mod:`cramera_plan_builder.prepared_demo`); None starts each demo's interpreter when
+    the demo starts.
     """
 
     warm_ups: WarmUps = field(default_factory=WarmUps.released_now)
     """
-    Holds back the interpreter prepared ahead until the twin is shown or a request
-    needs one; released at once by default.
+    Holds back the interpreter prepared ahead until the twin is shown or a request needs
+    one; released at once by default.
     """
 
     prepared: Optional[PreparedProcess] = field(default=None, init=False)

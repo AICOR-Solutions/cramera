@@ -32,7 +32,12 @@ from cramera.updates import (
     event_text,
 )
 from cramera_protocol.live import LiveRoute
-from cramera_protocol.viewer import TopicPrefix, UpdateEvent, UpdatesParameter, ViewerRoute
+from cramera_protocol.viewer import (
+    TopicPrefix,
+    UpdateEvent,
+    UpdatesParameter,
+    ViewerRoute,
+)
 
 WAIT = 5.0
 """
@@ -361,7 +366,9 @@ def test_a_plugins_topics_are_named_below_the_plugin(hub, catalog, locations):
 
 
 def test_a_stream_writes_one_event_per_change():
-    assert event_text("live/state", b'{"a":1}') == b'event: live/state\ndata: {"a":1}\n\n'
+    assert (
+        event_text("live/state", b'{"a":1}') == b'event: live/state\ndata: {"a":1}\n\n'
+    )
 
 
 def test_a_client_is_seen_to_leave_on_a_connection_numbered_beyond_select(tmp_path):
@@ -371,7 +378,9 @@ def test_a_client_is_seen_to_leave_on_a_connection_numbered_beyond_select(tmp_pa
     while held[-1] < 1100:
         held.append(os.dup(descriptor))
     server, client = socket.socketpair()
-    channel = SocketChannel(output=server.makefile("wb", buffering=0), connection=server)
+    channel = SocketChannel(
+        output=server.makefile("wb", buffering=0), connection=server
+    )
     assert server.fileno() >= 1024
     assert channel.closed() is False
     client.close()
@@ -397,7 +406,9 @@ def test_a_signal_has_its_topic_read_at_once(hub, value):
 
 def test_topics_sharing_a_signal_rest_together_and_wake_together():
     signal = UpdateSignal()
-    still = Topic(name="still", read=lambda: 1, interval=0.1, resting_interval=1.0, signal=signal)
+    still = Topic(
+        name="still", read=lambda: 1, interval=0.1, resting_interval=1.0, signal=signal
+    )
     now = time.monotonic()
     assert still.next_interval(now) == 1.0
     signal.changed(now)
@@ -422,7 +433,11 @@ def publisher():
     router = Router()
     for route in LiveRoute:
         router.add(
-            ExactRoute(HttpMethod.GET, route, lambda request: Response.of_json({"route": request.path}))
+            ExactRoute(
+                HttpMethod.GET,
+                route,
+                lambda request: Response.of_json({"route": request.path}),
+            )
         )
     with HttpServer(RequestAnswerer(router=router, policy=OriginPolicy())) as server:
         yield server
@@ -470,7 +485,10 @@ def test_a_publishers_answer_is_passed_on_as_it_is_so_a_malformed_one_stops_no_r
         state = live_topic(LiveRelay(port=server.bound_port()), LiveRoute.STATE)
         assert state.read() == JsonText(b'{"broken": \n')
     # each line of a value is a line of the event's data, which the browser joins
-    assert event_text("live/state", b'{"a":\n1}') == b'event: live/state\ndata: {"a":\ndata: 1}\n\n'
+    assert (
+        event_text("live/state", b'{"a":\n1}')
+        == b'event: live/state\ndata: {"a":\ndata: 1}\n\n'
+    )
 
 
 def test_the_query_steps_are_read_whole_only_when_their_revision_changed():

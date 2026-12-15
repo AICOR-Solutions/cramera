@@ -105,8 +105,10 @@ The file naming this repository's submodules, such as its object libraries.
 GIT_DIRECTORY = ".git"
 """
 The entry that makes this repository a git checkout: a directory, or a file pointing
-into a superproject's git directory when it is a submodule itself. A copy without it,
-such as the one a container image is built from, already holds its submodules' files.
+into a superproject's git directory when it is a submodule itself.
+
+A copy without it, such as the one a container image is built from, already holds its
+submodules' files.
 """
 
 PYPROJECT = "pyproject.toml"

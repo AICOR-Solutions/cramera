@@ -1,9 +1,11 @@
 """
 The processes the plan builder starts ahead for later requests, such as the validator of
 the first validation and the interpreter of the next demo, each import CRAM and build
-worlds for half a minute or more. Started together with the deployment's twin, they took
-the processors the twin needs to be shown. They wait until the warm-ups are released:
-once the twin is shown, once a request needs one, or at a deadline at the latest.
+worlds for half a minute or more.
+
+Started together with the deployment's twin, they took the processors the twin needs to
+be shown. They wait until the warm-ups are released: once the twin is shown, once a
+request needs one, or at a deadline at the latest.
 """
 
 from __future__ import annotations
@@ -74,8 +76,7 @@ class WarmUps:
 
     def release(self) -> None:
         """
-        Let the warm-ups start, and start those held back; a later release does
-        nothing.
+        Let the warm-ups start, and start those held back; a later release does nothing.
         """
         with self.lock:
             self.released.set()

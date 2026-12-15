@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Stands in for the interpreter running a cramera-bridge command: called as
-``<interpreter> -m <module> <order file> <answer file> [<expected order file>]``, it says
-its process id, waits until its input closes and then does what the order's
+``<interpreter> -m <module> <order file> <answer file> [<expected order file>]``, it
+says its process id, waits until its input closes and then does what the order's
 ``behaviour`` says: ``answer`` writes its process id and the behaviour of the order it
 was told to expect, ``hang`` sleeps, ``crash`` answers and fails, ``raise`` prints
 warnings and fails with a traceback whose exception says why on two lines.

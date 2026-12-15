@@ -121,21 +121,21 @@ Seconds between two reads of the real robot's posture, while it moves and once i
 
 VALIDATION_PREVIEW_TOPIC_INTERVALS = (0.1, 0.5)
 """
-Seconds between two reads of the validation's motion while steps come and once none
-came for a while: a grounded step reaches the page within a tenth of a second, and a
-page left open costs two reads a second of a value kept in memory.
+Seconds between two reads of the validation's motion while steps come and once none came
+for a while: a grounded step reaches the page within a tenth of a second, and a page
+left open costs two reads a second of a value kept in memory.
 """
 
 LAYOUTS_TOPIC_INTERVAL = 5.0
 """
-Seconds between two reads of the kept layouts; a layout kept or reset by a route is
-read at once.
+Seconds between two reads of the kept layouts; a layout kept or reset by a route is read
+at once.
 """
 
 SHARED_PLAN_TOPIC_INTERVAL = 5.0
 """
-Seconds between two reads of the shared plan; a plan shared or a validation of it
-noted is read at once.
+Seconds between two reads of the shared plan; a plan shared or a validation of it noted
+is read at once.
 """
 
 TWIN_PROBE_TIMEOUT = 1.0
@@ -147,8 +147,8 @@ whether it is up.
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 """
 Opens addresses on this computer, such as the live publisher's, directly: a web proxy
-the environment names, as WSL names the Windows proxy to its distributions, cannot
-reach this computer's loopback and would answer each probe with an error.
+the environment names, as WSL names the Windows proxy to its distributions, cannot reach
+this computer's loopback and would answer each probe with an error.
 """
 
 # %% request bodies
@@ -967,9 +967,9 @@ class PlanBuilderRoutes:
         """
         Validate a plan the plan builder checked: a step naming a skill the robot
         profile does not offer fails it, else every step is tried in a copy of the twin.
-        The plan may run where a run needs a validated plan once it passed. A
-        validation the request shares, as an agent's, is noted on the shared plan for
-        the pages following it.
+        The plan may run where a run needs a validated plan once it passed. A validation
+        the request shares, as an agent's, is noted on the shared plan for the pages
+        following it.
 
         :param request: A request whose body is a :class:`ValidationRequest`.
         :return: The :class:`ValidationReport`, without the grounding it passes on,
@@ -977,8 +977,8 @@ class PlanBuilderRoutes:
         :raises SafetyStopNotAcknowledged: While nobody acknowledged the safety stop of
             the demo started last.
         :raises RunRecordSaving: While the demo started last saves its run's record.
-        :raises PlanRunning: While a demo performs a plan, or when one started while
-            the plan was validated; the gate stays as it was.
+        :raises PlanRunning: While a demo performs a plan, or when one started while the
+            plan was validated; the gate stays as it was.
         :raises ValidationCancelled: When the validation was cancelled before it ended;
             the gate stays as it was.
         """
@@ -1018,8 +1018,9 @@ class PlanBuilderRoutes:
 
     def answer_share_plan(self, request: Request) -> Response:
         """
-        Share a plan with every open page. It only shows the plan: nothing is
-        validated, staged or run, on the real robot neither.
+        Share a plan with every open page.
+
+        It only shows the plan: nothing is validated, staged or run, on the real robot neither.
 
         :param request: A request whose body is a :class:`SharedPlan`.
         :return: The shared plan under its new version.
@@ -1034,13 +1035,13 @@ class PlanBuilderRoutes:
         leaves the gate as it is, so only a validation admits a plan to a run.
 
         :param request: A request whose body is a :class:`ValidationRequest`.
-        :return: The :class:`PlanDiagnostics`; a plan the builder refuses before
-            trying a step is one diagnostic saying why.
+        :return: The :class:`PlanDiagnostics`; a plan the builder refuses before trying
+            a step is one diagnostic saying why.
         :raises SafetyStopNotAcknowledged: While nobody acknowledged the safety stop of
             the demo started last.
         :raises RunRecordSaving: While the demo started last saves its run's record.
-        :raises PlanRunning: While a demo performs a plan, or when one started while
-            the plan was checked.
+        :raises PlanRunning: While a demo performs a plan, or when one started while the
+            plan was checked.
         :raises ValidationCancelled: When the validation was cancelled before it ended.
         """
         plan = ValidationRequest.from_json(self.body(request)).plan

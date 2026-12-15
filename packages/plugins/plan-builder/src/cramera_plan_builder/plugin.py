@@ -230,10 +230,13 @@ class PlanBuilderPlugin(ViewerPlugin):
             mirror=self.mirror,
             warm_ups=self.warm_ups,
         )
-        return self.routes_built.declarations() + GoalEditorRoutes(
-            editors=self.goal_editors.load(),
-            services=PlanBuilderServices.of(context, self.environment),
-        ).declarations()
+        return (
+            self.routes_built.declarations()
+            + GoalEditorRoutes(
+                editors=self.goal_editors.load(),
+                services=PlanBuilderServices.of(context, self.environment),
+            ).declarations()
+        )
 
     def topics(self) -> List[Topic]:
         """

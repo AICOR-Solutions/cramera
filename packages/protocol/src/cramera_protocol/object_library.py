@@ -49,8 +49,8 @@ class CollectionFile(StrEnum):
 
 class LibraryPreviewFile(StrEnum):
     """
-    The pictures a library may ship in a model's folder, each relative to the folder,
-    in the order they are looked for.
+    The pictures a library may ship in a model's folder, each relative to the folder, in
+    the order they are looked for.
     """
 
     THUMBNAIL_PNG = "thumbnail.png"
@@ -467,8 +467,7 @@ class ObjectCollection:
 @dataclass(frozen=True)
 class ObjectCatalog:
     """
-    What the object libraries say about each model, by the folder name its path ends
-    in.
+    What the object libraries say about each model, by the folder name its path ends in.
     """
 
     descriptions: Dict[str, CollectionEntry] = field(default_factory=dict)

@@ -2,10 +2,9 @@
 Goal editors: packages that let a person describe the goal of a task in the plan
 builder's 3D view and turn it into the plan's steps.
 
-A package declares each editor in the entry-point group
-:attr:`GoalEditorGroup.EDITORS`: the entry point's name is the editor's
-identity, its value the editor class (``module:Class``), which the plan
-builder loads.
+A package declares each editor in the entry-point group :attr:`GoalEditorGroup.EDITORS`:
+the entry point's name is the editor's identity, its value the editor class
+(``module:Class``), which the plan builder loads.
 """
 
 from __future__ import annotations
@@ -44,9 +43,9 @@ class GoalEditorRoute(StrEnum):
 
     EDITOR = "goal-editors/"
     """
-    The prefix of one editor's routes: ``<identity>/files/<path>`` serves its
-    browser files, ``<identity>/generate`` its generator and ``<identity>/<route>``
-    the routes of its own.
+    The prefix of one editor's routes: ``<identity>/files/<path>`` serves its browser
+    files, ``<identity>/generate`` its generator and ``<identity>/<route>`` the routes
+    of its own.
     """
 
 
@@ -64,6 +63,7 @@ class GoalEditorPath(StrEnum):
     """
     Turns a :class:`GoalGeneration` into a :class:`GeneratedPlan`.
     """
+
 
 # %% declarations
 
@@ -108,6 +108,7 @@ class GoalEditorKey(StrEnum):
     Why the editor could not be loaded.
     """
 
+
 @dataclass(kw_only=True)
 class GoalEditorDeclaration(JsonDocument):
     """
@@ -141,8 +142,8 @@ class GoalEditorDeclaration(JsonDocument):
 
     module: Optional[str] = document_field(GoalEditorKey.MODULE, default=None)
     """
-    The address of the editor's browser module, relative to the plan builder's
-    plugin prefix; None for an editor that could not be loaded.
+    The address of the editor's browser module, relative to the plan builder's plugin
+    prefix; None for an editor that could not be loaded.
     """
 
     error: Optional[str] = document_field(GoalEditorKey.ERROR, default=None)
@@ -150,35 +151,44 @@ class GoalEditorDeclaration(JsonDocument):
     Why the editor could not be loaded, or None.
     """
 
+
 class GoalEditorListKey(StrEnum):
     """
     The keys of the goal editor list.
     """
+
     EDITORS = "editors"
     """
     The editors that suit the robot profile.
     """
+
     UNLOADABLE = "unloadable"
     """
     The installed editors that could not be loaded.
     """
+
+
 @dataclass(kw_only=True)
 class GoalEditorList(JsonDocument):
     """
     The goal editors the plan builder offers.
     """
+
     editors: List[GoalEditorDeclaration] = document_field(
         GoalEditorListKey.EDITORS, default_factory=list
     )
     """
     The editors that suit the configured robot profile, ordered by title.
     """
+
     unloadable: List[GoalEditorDeclaration] = document_field(
         GoalEditorListKey.UNLOADABLE, default_factory=list
     )
     """
     The installed editors that could not be loaded, each with its error.
     """
+
+
 # %% generation
 
 
@@ -196,6 +206,8 @@ class GoalGenerationKey(StrEnum):
     """
     The plan as it stood when the goal mode started.
     """
+
+
 @dataclass(kw_only=True)
 class GoalGeneration(JsonDocument):
     """
@@ -209,9 +221,10 @@ class GoalGeneration(JsonDocument):
 
     plan: PlanDocument = document_field(GoalGenerationKey.PLAN)
     """
-    The plan the goal starts from: its robots, objects and environment stand where
-    the task begins.
+    The plan the goal starts from: its robots, objects and environment stand where the
+    task begins.
     """
+
 
 class GeneratedPlanKey(StrEnum):
     """
@@ -227,11 +240,13 @@ class GeneratedPlanKey(StrEnum):
     """
     What the plan does, as people read it.
     """
+
+
 @dataclass(kw_only=True)
 class GeneratedPlan(JsonDocument):
     """
-    The plan a generator built from a goal, which the page previews before it
-    replaces the plan being edited.
+    The plan a generator built from a goal, which the page previews before it replaces
+    the plan being edited.
     """
 
     plan: PlanDocument = document_field(GeneratedPlanKey.PLAN)

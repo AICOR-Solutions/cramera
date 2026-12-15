@@ -247,14 +247,14 @@ class ValidationGate:
     grounding: Optional[ValidatedGrounding] = None
     """
     The grounding the validation that passed last passed on, which a simulated run of
-    its plan performs; None when it passed none on or a run on the robot closed the
-    gate since.
+    its plan performs; None when it passed none on or a run on the robot closed the gate
+    since.
     """
 
     kept: Optional[str] = None
     """
-    The JSON text of the plan whose passed validation the run that closed the gate
-    last took away, which it gives back once it was refused before anything moved.
+    The JSON text of the plan whose passed validation the run that closed the gate last
+    took away, which it gives back once it was refused before anything moved.
     """
 
     kept_if: Callable[[], bool] = lambda: False

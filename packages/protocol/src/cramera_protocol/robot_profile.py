@@ -45,7 +45,9 @@ class RobotProfileVariable(StrEnum):
 
     UNVALIDATED_REAL_RUNS = "CRAMERA_UNVALIDATED_REAL_RUNS"
     """
-    Set to ``1``, developer mode may run unvalidated plans on the real robot. Dangerous:
+    Set to ``1``, developer mode may run unvalidated plans on the real robot.
+
+    Dangerous:
     only workspace boxes, velocity limits and collision avoidance still hold.
     """
 
@@ -105,7 +107,9 @@ class ExecutorKind(StrEnum):
 class BaseInPhysics(StrEnum):
     """
     How a run in physics moves the base of a robot that walks on legs, as its profile
-    chooses. Holding the base is a simulation shortcut; the real robot keeps balancing.
+    chooses.
+
+    Holding the base is a simulation shortcut; the real robot keeps balancing.
     """
 
     FIXED = "fixed"
@@ -404,8 +408,8 @@ class SafetyLimits(JsonDocument):
     The safety limits every motion of a robot's runs is held to; breaking one stops the
     run, which nothing resumes.
 
-    The robot's own safety controller stays authoritative. The velocity no arm joint
-    may exceed is the robot's own, set by its description.
+    The robot's own safety controller stays authoritative. The velocity no arm joint may
+    exceed is the robot's own, set by its description.
     """
 
     workspaces: List[ArmWorkspace] = document_field(
@@ -450,8 +454,10 @@ class PerceptionSettingsKey(StrEnum):
 class RuntimeCheck(StrEnum):
     """
     How a run treats what it perceives of the objects a step expects in place, around
-    where the plan was grounded with them, before the step moves. Neither touches the
-    safety limits, the collision avoidance or the validation before a run.
+    where the plan was grounded with them, before the step moves.
+
+    Neither touches the safety limits, the collision avoidance or the validation before
+    a run.
     """
 
     STRICT = "strict"
@@ -468,8 +474,10 @@ class RuntimeCheck(StrEnum):
     grounded with it is acted on where it was found; one found elsewhere on the table
     grounds the step anew as :attr:`STRICT` does; one found nowhere, or a perception
     that does not answer, leaves the step acting where the plan was grounded with the
-    object, which the run log says. A robot whose camera sees the table without turning
-    does not detect the object once more before the final approach of a grasp.
+    object, which the run log says.
+
+    A robot whose camera sees the table without turning does not detect the object once
+    more before the final approach of a grasp.
     """
 
 
@@ -483,8 +491,8 @@ class PerceptionSettings(JsonDocument):
         PerceptionSettingsKey.ANSWER_TIMEOUT, default=30.0
     )
     """
-    How long, in seconds, a scan, a validation or a run waits for the pipeline to
-    answer a query before the query fails.
+    How long, in seconds, a scan, a validation or a run waits for the pipeline to answer
+    a query before the query fails.
     """
 
     runtime_check: RuntimeCheck = document_field(
@@ -563,6 +571,7 @@ class RealRobotSettingsKey(StrEnum):
 class RealRobotSettings(JsonDocument):
     """
     How a deployment reaches its real robot beyond what the robot's description says:
+
     the description names the topics the arms' and grippers' drivers publish and serve,
     and how many joints each arm has; these name the Giskard a run starts, the arms'
     velocity command topics a halt and the arm watchdog send zero velocities on, and
@@ -813,8 +822,8 @@ class RobotProfile(JsonDocument):
         RobotProfileKey.BASE_IN_PHYSICS, default=None
     )
     """
-    How a run in physics moves the base of a robot that walks on legs; None walks it
-    on its legs all the time.
+    How a run in physics moves the base of a robot that walks on legs; None walks it on
+    its legs all the time.
     """
 
     sync: Optional[RobotSync] = document_field(RobotProfileKey.SYNC, default=None)
@@ -829,7 +838,9 @@ class RobotProfile(JsonDocument):
     """
     The sentences of the constraint rule book the plan builder offers for the robot, by
     the rule's sentence, such as ``Look where it operates``; the person then writes no
-    sentences of their own. None offers every rule that suits the robot's camera mount.
+    sentences of their own.
+
+    None offers every rule that suits the robot's camera mount.
     """
 
     movable_bodies: List[str] = document_field(

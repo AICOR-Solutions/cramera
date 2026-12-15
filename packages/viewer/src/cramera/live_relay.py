@@ -95,8 +95,8 @@ The changes the pages make, relayed with their body, each with who may make it: 
 saving and discarding the recording, executing a resolution, choosing the marker topics
 read, moving an object of a staged world and attaching a constraint to the run's plan
 stay with this machine, which reached the publisher directly before; letting a held run
-carry on and choosing whether it is held at every query are also offered to devices
-that control runs.
+carry on and choosing whether it is held at every query are also offered to devices that
+control runs.
 """
 
 RELAY_TIMEOUT = 30.0
@@ -124,9 +124,10 @@ LIVE_TOPICS: Mapping[LiveRoute, Tuple[float, float]] = {
 The reads of the publisher a page may follow in the viewer's update stream, as the topic
 ``live/<route>``, each with the seconds between two reads while the live world moves and
 while it rests: the rates the scene page asked at itself before, but for the information
-of a resting world, which costs a publisher the most to answer. The live world rests
-once none of them changed for two seconds, and a change of one has all of them read at
-their full rate again.
+of a resting world, which costs a publisher the most to answer.
+
+The live world rests once none of them changed for two seconds, and a change of one has
+all of them read at their full rate again.
 """
 
 TOPIC_TIMEOUT = 5.0
@@ -147,8 +148,8 @@ Where the query steps name their revision.
 
 UNCHANGED_LIMIT = 256
 """
-The most bytes an answer that the query steps are unchanged takes: it names only
-their revision.
+The most bytes an answer that the query steps are unchanged takes: it names only their
+revision.
 """
 
 MEDIA_TYPES: Mapping[str, MediaType] = {
@@ -379,8 +380,9 @@ class LiveRelay:
 class QueryStepsReads:
     """
     Reads the publisher's query steps naming the revision read last, as the scene page
-    did, so steps that did not change are not sent whole four times a second. The
-    revision is found in the answer's text, not by reading it, so a malformed answer
+    did, so steps that did not change are not sent whole four times a second.
+
+    The revision is found in the answer's text, not by reading it, so a malformed answer
     is read whole each time and stops nothing.
     """
 

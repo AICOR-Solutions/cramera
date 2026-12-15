@@ -1,6 +1,6 @@
 """
-The diagnostics of the grounding and check service: a validation's report as
-machine-readable findings with stable codes, so whatever generated a plan can iterate.
+The diagnostics of the grounding and check service: a validation's report as machine-
+readable findings with stable codes, so whatever generated a plan can iterate.
 """
 
 from __future__ import annotations

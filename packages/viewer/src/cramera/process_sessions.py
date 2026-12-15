@@ -45,8 +45,8 @@ class ProcessSession:
 
     leader: int
     """
-    The process identity of the process that started the session, which is the
-    session's identity.
+    The process identity of the process that started the session, which is the session's
+    identity.
     """
 
     interrupt_timeout: float = 3.0

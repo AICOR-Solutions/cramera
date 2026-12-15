@@ -705,8 +705,8 @@ def test_the_catalog_stands_the_profiles_robot_at_the_height_of_its_scene(
     serve, output, workspace_loader, tmp_path
 ):
     """
-    A robot added by hand stands where the profile's scene stands it, such as a
-    humanoid whose pelvis is its root, rather than with its root on the floor.
+    A robot added by hand stands where the profile's scene stands it, such as a humanoid
+    whose pelvis is its root, rather than with its root on the floor.
     """
     scene = PlanDocument(
         name="standing",

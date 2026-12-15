@@ -1,6 +1,6 @@
 """
-The object models' pictures: the picture a library ships beside a model, the picture
-the builder page rendered and kept in the cache, and the routes serving and keeping them.
+The object models' pictures: the picture a library ships beside a model, the picture the
+builder page rendered and kept in the cache, and the routes serving and keeping them.
 """
 
 from __future__ import annotations

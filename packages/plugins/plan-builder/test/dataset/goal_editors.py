@@ -42,8 +42,8 @@ class UnreachableGoal(PlanBuilderError):
 @dataclass
 class PickingGoalEditor(GoalEditor):
     """
-    Generates one pick step per object the goal names, for a robot with Tracy's
-    picking skill.
+    Generates one pick step per object the goal names, for a robot with Tracy's picking
+    skill.
     """
 
     def title(self) -> str:

@@ -2,8 +2,8 @@
 """
 Stands in for the interpreter running cramera-bridge's posture mirror: called as
 ``<interpreter> -m <module>``, it reports the posture of a robot whose left shoulder
-stands turned, its left arm's driver having reported just now and its right arm's
-never, then waits until its standard input closes.
+stands turned, its left arm's driver having reported just now and its right arm's never,
+then waits until its standard input closes.
 """
 
 import json

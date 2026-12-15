@@ -1,7 +1,7 @@
 """
 The working plan as the open plan builder pages see it: each change an agent makes is
-shared with them, and the person's edits shared back become the working plan, which
-the agent is told.
+shared with them, and the person's edits shared back become the working plan, which the
+agent is told.
 """
 
 from __future__ import annotations

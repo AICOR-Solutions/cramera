@@ -88,12 +88,10 @@ Answers one of an editor's own routes.
 
 class GoalEditor(ABC):
     """
-    Describes the goal of a task in the plan builder's 3D view and turns it into a
-    plan.
+    Describes the goal of a task in the plan builder's 3D view and turns it into a plan.
 
     An installed package declares it in the entry-point group
-    :attr:`GoalEditorGroup.EDITORS`; the plan builder creates it without
-    arguments.
+    :attr:`GoalEditorGroup.EDITORS`; the plan builder creates it without arguments.
     """
 
     @abstractmethod
@@ -233,10 +231,9 @@ class GoalEditorLoader:
     @staticmethod
     def load_one(entry_point: EntryPoint) -> LoadedGoalEditor:
         """
-        Loading one editor is isolated from the others, as a viewer plugin's is:
-        an editor whose package fails to import or whose class raises is listed
-        with its error, and the plan builder and every other editor keep
-        working.
+        Loading one editor is isolated from the others, as a viewer plugin's is: an
+        editor whose package fails to import or whose class raises is listed with its
+        error, and the plan builder and every other editor keep working.
 
         :param entry_point: An editor's entry point.
         :return: The editor, or why it could not be loaded.

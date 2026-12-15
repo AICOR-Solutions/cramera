@@ -1,14 +1,14 @@
 """
-Updates the viewer pushes to its pages as server-sent events, instead of the pages asking
-for them again and again.
+Updates the viewer pushes to its pages as server-sent events, instead of the pages
+asking for them again and again.
 
 A topic is a value the viewer reads, such as the state of a run or a part of the live
-world. While a page follows a topic, one thread reads it at the topic's interval, and more
-rarely while it rests; every update stream that follows the topic sends the value each
-time it changed. A stream that falls behind sends only the newest value, so no stream
-holds more than one value per topic. The viewer serves a bounded number of streams; each
-sends a heartbeat and ends as soon as its page closes the connection, so no thread is
-left behind by a page that went away.
+world. While a page follows a topic, one thread reads it at the topic's interval, and
+more rarely while it rests; every update stream that follows the topic sends the value
+each time it changed. A stream that falls behind sends only the newest value, so no
+stream holds more than one value per topic. The viewer serves a bounded number of
+streams; each sends a heartbeat and ends as soon as its page closes the connection, so
+no thread is left behind by a page that went away.
 """
 
 from __future__ import annotations
@@ -32,8 +32,9 @@ The logger of the update streams.
 
 MAX_UPDATE_STREAMS = 32
 """
-How many update streams the viewer serves at once; each holds a thread of the server. A
-page refused a stream reads by the routes instead.
+How many update streams the viewer serves at once; each holds a thread of the server.
+
+A page refused a stream reads by the routes instead.
 """
 
 HEARTBEAT_INTERVAL = 15.0
@@ -180,9 +181,8 @@ class Topic:
 
     resting_interval: Optional[float] = None
     """
-    Seconds between two reads once the value, or every value sharing its
-    :attr:`signal`, stayed unchanged for :data:`REST_AFTER`; None reads at
-    :attr:`interval` always.
+    Seconds between two reads once the value, or every value sharing its :attr:`signal`,
+    stayed unchanged for :data:`REST_AFTER`; None reads at :attr:`interval` always.
     """
 
     signal: UpdateSignal = field(default_factory=UpdateSignal, compare=False)
@@ -377,8 +377,8 @@ class UpdateHub:
     def read(self, feed: TopicFeed) -> None:
         """
         Read a topic until nobody follows it or the hub closes, and announce each
-        change. An error of the read ends the reader and is reported as a thread's
-        error is; the streams following the topic say so to their pages and end.
+        change. An error of the read ends the reader and is reported as a thread's error
+        is; the streams following the topic say so to their pages and end.
 
         :param feed: The topic.
         """
@@ -423,8 +423,8 @@ class UpdateHub:
 
         :param sent: The version of each followed topic its stream sent last.
         :param timeout: The longest wait, in seconds.
-        :return: Each changed topic with its newest version and value, or None once
-            the hub closed; and the topics whose reader failed.
+        :return: Each changed topic with its newest version and value, or None once the
+            hub closed; and the topics whose reader failed.
         """
 
         def changes() -> List[Tuple[TopicFeed, int, bytes]]:
@@ -499,8 +499,8 @@ class UpdateStream(StreamedBody):
 
     def serve(self, channel: EventChannel) -> None:
         """
-        Send each topic's value as soon as it is known and again whenever it changed,
-        a heartbeat while nothing changes, until the client leaves, a topic's reader
+        Send each topic's value as soon as it is known and again whenever it changed, a
+        heartbeat while nothing changes, until the client leaves, a topic's reader
         failed, or the hub closed.
 
         :param channel: The client's connection.

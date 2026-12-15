@@ -107,8 +107,8 @@ class ViewerApplication:
 
     updates: UpdateHub = field(default_factory=UpdateHub)
     """
-    The topics the pages follow in the update stream: the live publisher's reads and
-    the plugins' topics.
+    The topics the pages follow in the update stream: the live publisher's reads and the
+    plugins' topics.
     """
 
     def router(self) -> Router:

@@ -112,10 +112,11 @@ class EnvironmentReferenceKey(StrEnum):
 
     SCENES = "scenes"
     """
-    The scene directory holding the bundle, relative to the site file. ``${NAME}``
-    stands for the environment variable ``NAME``, so a site names data kept outside
-    every repository, such as a customer's scanned building, by where each machine
-    keeps it.
+    The scene directory holding the bundle, relative to the site file.
+
+    ``${NAME}`` stands for the environment variable ``NAME``, so a site names data kept
+    outside every repository, such as a customer's scanned building, by where each
+    machine keeps it.
     """
 
 

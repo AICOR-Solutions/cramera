@@ -1,8 +1,8 @@
 """
 A stand-in for the plan builder's halt of the real robot's arms: it says it is ready,
-waits for its input to close, then writes into the file its first argument names
-whether a stand-in Giskard was still running at that moment, and answers as its second
-argument says: ``acknowledged`` or anything else.
+waits for its input to close, then writes into the file its first argument names whether
+a stand-in Giskard was still running at that moment, and answers as its second argument
+says: ``acknowledged`` or anything else.
 """
 
 import subprocess

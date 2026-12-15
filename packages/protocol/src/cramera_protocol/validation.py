@@ -235,8 +235,8 @@ class ValidatedGroundingKey(StrEnum):
 @dataclass(kw_only=True)
 class ValidatedGrounding(JsonDocument):
     """
-    How a passed validation grounded the performing robot's steps in a copy of the
-    twin, which a simulated run of the same plan in the same twin performs instead of
+    How a passed validation grounded the performing robot's steps in a copy of the twin,
+    which a simulated run of the same plan in the same twin performs instead of
     grounding the plan again; a run on the real robot always grounds it afresh, since
     the real world may have moved since.
     """
@@ -320,8 +320,9 @@ class ValidationReport(JsonDocument):
     """
     The grounding of a passed validation that a simulated run of the same plan may
     perform instead of grounding it again; None when the validation failed, perceived
-    objects or started from the real robot's posture. The plan builder keeps it and
-    never sends it to the page.
+    objects or started from the real robot's posture.
+
+    The plan builder keeps it and never sends it to the page.
     """
 
     @property
@@ -457,7 +458,9 @@ class ValidationOrder(JsonDocument):
     """
     The file the validator appends each grounded step's :class:`StepMotion` to, as one
     line of JSON, as soon as the step is grounded, so a page can show the validation
-    while it runs; None records no motion. What it records changes no verdict.
+    while it runs; None records no motion.
+
+    What it records changes no verdict.
     """
 
 
@@ -554,8 +557,8 @@ class StepMotionKey(StrEnum):
 class StepMotion(JsonDocument):
     """
     How the robot moved in one step as a validation tried it in its copy of the twin,
-    sampled at a few moments, so a page can play the validation back; a failed step
-    ends where the robot stood when it failed.
+    sampled at a few moments, so a page can play the validation back; a failed step ends
+    where the robot stood when it failed.
     """
 
     step: str = document_field(StepMotionKey.STEP)
@@ -587,8 +590,8 @@ class StepMotion(JsonDocument):
         StepMotionKey.FRAMES, default_factory=list
     )
     """
-    The motion's moments in their order, the first and the last included; one frame
-    for a step that did not move.
+    The motion's moments in their order, the first and the last included; one frame for
+    a step that did not move.
     """
 
 
@@ -750,15 +753,16 @@ class SharedPlanKey(StrEnum):
 class SharedPlan(JsonDocument):
     """
     The plan an agent works on, shown by every open plan builder page: an agent shares
-    each change of its working plan, and a page that took it shares the person's
-    edits back, so the agent's next tool works on them.
+    each change of its working plan, and a page that took it shares the person's edits
+    back, so the agent's next tool works on them.
     """
 
     version: int = document_field(SharedPlanKey.VERSION, default=0)
     """
     Counts the plans shared since the plan builder started, so a reader tells a new one
-    from the one it knows; 0 before any. The plan builder sets it; a posted one is
-    ignored.
+    from the one it knows; 0 before any.
+
+    The plan builder sets it; a posted one is ignored.
     """
 
     plan: Optional[PlanDocument] = document_field(SharedPlanKey.PLAN, default=None)
@@ -782,6 +786,7 @@ class SharedPlan(JsonDocument):
         SharedPlanKey.VALIDATION, default=None
     )
     """
-    The latest validation of this very plan; None before one. The plan builder sets
-    it; a posted one is ignored.
+    The latest validation of this very plan; None before one.
+
+    The plan builder sets it; a posted one is ignored.
     """

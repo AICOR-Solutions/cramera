@@ -1,7 +1,7 @@
 """
-A demo's interpreter started ahead of its run: it runs what prepares every demo, such
-as importing the CRAM workspace, then waits for the one demo it is handed on its input
-and runs it as ``python <demo> <arguments>`` would; its input stays the demo's lifeline.
+A demo's interpreter started ahead of its run: it runs what prepares every demo, such as
+importing the CRAM workspace, then waits for the one demo it is handed on its input and
+runs it as ``python <demo> <arguments>`` would; its input stays the demo's lifeline.
 
 ``python -m cramera_plan_builder.prepared_demo [--prepare module:function]...``
 """
@@ -153,8 +153,10 @@ class PreparedInterpreter:
     def main(self) -> None:
         """
         Prepare, then run the demo ordered on the input; end without running anything
-        when the input ends first. A demo that ran to its end leaves the interpreter
-        without tearing its modules down, which takes seconds after a run.
+        when the input ends first.
+
+        A demo that ran to its end leaves the interpreter without tearing its modules
+        down, which takes seconds after a run.
         """
         for preparation in self.preparations:
             preparation()

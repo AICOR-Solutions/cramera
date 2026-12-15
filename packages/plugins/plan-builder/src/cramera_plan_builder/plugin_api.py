@@ -7,13 +7,12 @@ It holds the viewer's plugin interface (a plugin subclasses :class:`ViewerPlugin
 declares routes and raises subclasses of :class:`ViewerError`, which a route answers
 with the error's message and status), the plan builder's services
 (:class:`PlanBuilderServices`: its saved plans, the configured robot profile, the object
-catalogue, the page that opens a plan and, since plugin API 1.3, where a person moved the
-environments' furniture), the interface of goal editors (:class:`GoalEditor`, since
+catalogue, the page that opens a plan and, since plugin API 1.3, where a person moved
+the environments' furniture), the interface of goal editors (:class:`GoalEditor`, since
 plugin API 1.2), the topics a plugin offers its pages in the viewer's update stream
 (:class:`Topic` and :class:`UpdateSignal`, since plugin API 1.4) and the identifier
-registry. Names leave it only
-with a new major version; a new minor version only adds names. The browser side is the
-JavaScript SDK the viewer serves at ``/sdk/v1/index.js``.
+registry. Names leave it only with a new major version; a new minor version only adds
+names. The browser side is the JavaScript SDK the viewer serves at ``/sdk/v1/index.js``.
 """
 
 from __future__ import annotations

@@ -1,6 +1,8 @@
 """
 The MCP tools over the plan builder: what an agent may read, edit, validate, simulate
-and save. No tool starts, stops or configures a run on the real robot.
+and save.
+
+No tool starts, stops or configures a run on the real robot.
 """
 
 from __future__ import annotations

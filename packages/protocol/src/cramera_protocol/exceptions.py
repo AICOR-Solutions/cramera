@@ -396,8 +396,8 @@ class InvalidSiteRobotPose(SiteError):
 @dataclass
 class UnsetSiteVariable(SiteError):
     """
-    A site path naming an environment variable that is not set, such as the directory
-    of data kept outside every repository.
+    A site path naming an environment variable that is not set, such as the directory of
+    data kept outside every repository.
     """
 
     path: str

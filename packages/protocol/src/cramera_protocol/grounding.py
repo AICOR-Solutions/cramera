@@ -1,8 +1,8 @@
 """
-The answer of the grounding and check service: whatever generated a plan (the goal
-page, a goal planner, later other generators) gets machine-readable diagnostics back,
-each with a stable code, a severity, the step it concerns and a sentence for people,
-so it can change the plan and ask again.
+The answer of the grounding and check service: whatever generated a plan (the goal page,
+a goal planner, later other generators) gets machine-readable diagnostics back, each
+with a stable code, a severity, the step it concerns and a sentence for people, so it
+can change the plan and ask again.
 
 The diagnostics are read from the plan builder's validation report; the validation
 itself, and the gate it opens for a run, stay as they are.
@@ -50,14 +50,14 @@ class DiagnosticSeverity(StrEnum):
 
 class DiagnosticCode(StrEnum):
     """
-    The stable codes of diagnostics; a generator may act on a code, so a code keeps
-    its meaning once released, and new findings get new codes.
+    The stable codes of diagnostics; a generator may act on a code, so a code keeps its
+    meaning once released, and new findings get new codes.
     """
 
     PLAN_REFUSED = "plan.refused"
     """
-    The plan builder refused the plan before trying any step: it is incomplete, or
-    names a robot, object or action the catalog does not offer.
+    The plan builder refused the plan before trying any step: it is incomplete, or names
+    a robot, object or action the catalog does not offer.
     """
 
     STEP_SKILL_NOT_OFFERED = "step.skill_not_offered"

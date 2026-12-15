@@ -108,9 +108,8 @@ class CheckedBody(JsonDocument):
         CheckedBodyKey.OBSTACLES, default_factory=list
     )
     """
-    What the body runs into at its new pose and did not touch where it stood, each
-    once, a robot by its plan identity, an object by its identity, another body by its
-    name.
+    What the body runs into at its new pose and did not touch where it stood, each once,
+    a robot by its plan identity, an object by its identity, another body by its name.
     """
 
 

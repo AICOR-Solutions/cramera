@@ -2,10 +2,12 @@
 Mirroring where the real robot stands while the plan builder is attached to it, before
 and between runs: cramera-bridge's posture mirror runs as a child process for as long as
 the plan builder does, and its newest report is what the builder's 3D view shows the
-robot in while no run publishes a world. The mirror only reads the drivers' joint
-states; it commands nothing. An arm reads as live only while its driver reported within
-:data:`STALE_AFTER_SECONDS` and the mirror runs, so a posture the drivers or the mirror
-stopped updating is never shown as where the robot stands.
+robot in while no run publishes a world.
+
+The mirror only reads the drivers' joint states; it commands nothing. An arm reads as
+live only while its driver reported within :data:`STALE_AFTER_SECONDS` and the mirror
+runs, so a posture the drivers or the mirror stopped updating is never shown as where
+the robot stands.
 """
 
 from __future__ import annotations

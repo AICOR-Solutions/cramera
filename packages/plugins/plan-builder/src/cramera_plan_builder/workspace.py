@@ -384,8 +384,8 @@ class WorkspaceLoader:
 
     lock: threading.RLock = field(default_factory=lambda: CramImports.lock, init=False)
     """
-    The gate of the process's CRAM imports: one thread reads the workspace while
-    others wait for it, and no other thread imports CRAM meanwhile.
+    The gate of the process's CRAM imports: one thread reads the workspace while others
+    wait for it, and no other thread imports CRAM meanwhile.
     """
 
     def workspace(self) -> CramWorkspace:
