@@ -29,7 +29,7 @@ from cramera_protocol.goal_editors import (
     GoalGeneration,
 )
 from cramera_protocol.plan_builder import PlanBuilderVariable
-from cramera_protocol.registry import Registry
+from cramera_protocol.registry import DeclaredEntryPoint, Registry, RegistryGroup
 from cramera_protocol.robot_profile import RobotProfile, RobotProfileVariable
 
 from .conftest import DEMO_PORT, send
@@ -46,6 +46,38 @@ The test dataset's profile of Tracy, with the skills ``park`` and ``pick``.
 """
 
 # %% fixtures
+
+
+@pytest.fixture(autouse=True)
+def stand_in_registry(monkeypatch) -> Registry:
+    """
+    :return: A registry that declares CRAM's namespace and Tracy as a package would, so
+        the tests need no installed bridge; it is the installed registry meanwhile.
+    """
+    registry = Registry.from_declarations(
+        [
+            DeclaredEntryPoint(
+                distribution="stand-in-cram",
+                group=RegistryGroup.NAMESPACES.value,
+                name="cram",
+                value="coraplex",
+            ),
+            DeclaredEntryPoint(
+                distribution="stand-in-cram",
+                group=RegistryGroup.ROBOTS.value,
+                name="tracy",
+                value="semantic_digital_twin.robots.tracy:Tracy",
+            ),
+            DeclaredEntryPoint(
+                distribution="stand-in-cram",
+                group=RegistryGroup.ALIASES.value,
+                name="Tracy",
+                value="cram.tracy",
+            ),
+        ]
+    )
+    monkeypatch.setattr(Registry, "installed", classmethod(lambda cls: registry))
+    return registry
 
 
 def entry_point(name: str, editor: type) -> EntryPoint:
