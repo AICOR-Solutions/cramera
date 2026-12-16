@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 import { EventBus } from '../../src/cramera/web/core/event-bus.js';
@@ -132,4 +133,11 @@ test('a live step shows the images the publisher serves once it ended', () => {
   const [picture] = root.findAll((element) => element.tagName === 'IMG');
   assert.equal(picture.src, 'http://robot:8765/perception_image?key=b_0');
   assert.equal(panel.steps[0].images[0].title, 'ClusterColorAnnotator');
+});
+
+test('every image of a step takes a card of one size, whatever its shape', () => {
+  const css = readFileSync(new URL('../../src/cramera/web/styles/viewer.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.perception-images img \{([^}]*)\}/)[1];
+  assert.match(rule, /aspect-ratio:\s*4 \/ 3/);
+  assert.match(rule, /object-fit:\s*contain/);
 });
