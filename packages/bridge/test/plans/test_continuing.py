@@ -366,6 +366,58 @@ def test_a_gripper_may_touch_what_it_holds_by_friction_and_nothing_else(
     assert any(is_checked(body) for body in right.bodies_with_collision)
 
 
+def is_checked_against(world: World, *, body: Body, bodies: list) -> bool:
+    """
+    :return: Whether the world's collision matrix checks any of the bodies against the
+        body.
+    """
+    checked = {
+        check.bodies() for check in world.collision_manager.collision_matrix.collision_checks
+    }
+    return any(
+        (other, body) in checked or (body, other) in checked for other in bodies
+    )
+
+
+def test_a_gripper_may_touch_what_it_grasped_without_lifting_it_in_every_run(
+    kinematic_pick,
+):
+    """
+    A grasp that does not lift its object leaves it free between the closed fingers,
+    in a run without physics too; the gripper may touch it all the same, in the run's
+    world and in the copy each step is checked in first, while the other gripper is
+    still checked against it.
+    """
+    demo = demo_of(kinematic_pick.continued(place_of_the_red_cube()))
+    world = demo.build_world()
+    HeldObjects(world).let_friction_hold()
+    context = demo.build_context(world)
+    grounding = PlanGrounding(
+        context=context,
+        bodies=dict(demo.bodies),
+        actions=demo.discovered_actions,
+        perception=WorldPerception(),
+    )
+    copy = grounding.validation.copied_world
+    HeldObjects(copy).let_friction_hold()
+
+    for checked_world, robot, cube in [
+        (world, context.robot, demo.bodies["red_cube"]),
+        (copy, grounding.copied_context.robot, grounding.copied_bodies["red_cube"]),
+    ]:
+        checked_world.collision_manager.update_collision_matrix()
+        left = robot.get_left_arm_if_specified().end_effector
+        right = robot.get_right_arm_if_specified().end_effector
+        assert cube.parent_connection.parent is checked_world.root
+        assert left.bodies_with_collision
+        assert not is_checked_against(
+            checked_world, body=cube, bodies=left.bodies_with_collision
+        )
+        assert is_checked_against(
+            checked_world, body=cube, bodies=right.bodies_with_collision
+        )
+
+
 def test_a_grounding_amid_a_physics_run_hangs_the_object_held_by_friction(
     physics_pick,
 ):

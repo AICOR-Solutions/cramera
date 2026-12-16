@@ -380,6 +380,14 @@ ENUMS = (
         ),
     ),
     PinnedEnum(
+        "grasp_preference",
+        "cramera_bridge.plans.grasp_preference.GraspPreference",
+        (
+            "closest",
+            "from_the_arms_side",
+        ),
+    ),
+    PinnedEnum(
         "color",
         "semantic_digital_twin.world_description.color_names.ColorName",
         (

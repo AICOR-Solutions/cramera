@@ -32,7 +32,10 @@ from coraplex.plans.validation import (
     StepCheck,
     ValidationVerdict,
 )
-from cramera_bridge.holding import HeldObjects
+from cramera_bridge.holding import (
+    AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction,
+    HeldObjects,
+)
 from cramera_bridge.exceptions import (
     NoArmCarriesObject,
     PickOfHeldObject,
@@ -465,6 +468,8 @@ class PlanGrounding:
         # nothing is carried by contact, hangs it from the gripper, as a pick leaves it
         held = HeldObjects(copy)
         held.hold(held.by_friction(self.copied_context.robot))
+        # a copy keeps none of the rules put in force after its world was built
+        AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(copy)
         if self.preview is not None:
             self.recorder = StepMotionRecorder(
                 _world=copy,

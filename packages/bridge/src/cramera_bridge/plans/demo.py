@@ -28,7 +28,10 @@ from coraplex.robot_plans.plan_transformations import (
 )
 from cramera_bridge.exceptions import StepNotGrounded, TaskFailed
 from cramera_bridge.execution import StartingPosture
-from cramera_bridge.holding import HeldObjects
+from cramera_bridge.holding import (
+    AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction,
+    HeldObjects,
+)
 from cramera_bridge.geometry import NumericPose
 from cramera_bridge.performing import PlanPerformance, TaskContext
 from cramera_bridge.real_robot_interface import RealRobotInterface
@@ -495,8 +498,11 @@ class PlannedTaskDemo(RobotTaskDemo):
         selected robot, which in the world a real robot reports is the one robot of its
         model, and in letting a gripper touch only the object its step acts on, while
         every motion and every step tried before the run avoids collisions where the
-        demo has :attr:`collision_avoidance`.
+        demo has :attr:`collision_avoidance`, and in letting a gripper touch what it
+        holds by friction, such as an object it grasped without lifting it, see
+        :class:`AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction`.
         """
+        AllowCollisionBetweenGrippersAndWhatTheyHoldByFriction.put_in_force(world)
         placement = self.robot_scene.selected_placement()
         robot = (
             placement.resolve(world)

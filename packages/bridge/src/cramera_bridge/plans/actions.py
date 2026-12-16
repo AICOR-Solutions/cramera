@@ -44,6 +44,10 @@ import coraplex.robot_plans.actions
 from coraplex.robot_plans.actions.base import Action
 from cramera.cram_imports import CramImports
 from cramera_bridge.plans.arms import ArmField, Arms
+from cramera_bridge.plans.grasp_preference import (
+    GRASP_PREFERENCE_FIELD,
+    GraspPreference,
+)
 from cramera_bridge.plans.object_annotations import ContributedAnnotations
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.exceptions import UnknownAction
@@ -767,6 +771,12 @@ class DiscoveredAction:
     argument taking the configuration.
     """
 
+    offers_grasp_preference: bool = False
+    """
+    Whether the schema offers :data:`GRASP_PREFERENCE_FIELD` beside the action's grasp
+    field, which chooses the grasp the action is given and is no field of its own.
+    """
+
     def configuration_parts(self) -> Set[str]:
         """
         :return: The identifiers of the fields gripper configurations are offered as.
@@ -776,6 +786,17 @@ class DiscoveredAction:
             for parts in self.configurations.values()
             for identifier in parts.values()
         }
+
+    def offered_beside_the_action(self) -> Set[str]:
+        """
+        :return: The identifiers of the fields the schema offers that are no keyword
+            argument of the action: those gripper configurations are offered as, and
+            the grasp preference.
+        """
+        beside = self.configuration_parts()
+        if self.offers_grasp_preference:
+            beside.add(GRASP_PREFERENCE_FIELD)
+        return beside
 
     def field_name(self, identifier: str) -> str:
         """
@@ -873,6 +894,7 @@ class ActionSchemaBuilder:
         """
         for declaration in ActionParameters(self.action_class).declarations():
             self.read(DeclaredField(self.action_class, declaration))
+        offers_grasp_preference = self.offer_grasp_preference()
         self.mark_surface_fields()
         schema = ActionSchema(
             name=self.identifier,
@@ -892,6 +914,7 @@ class ActionSchemaBuilder:
             field_types=self.field_types,
             field_names=self.field_names,
             configurations=self.configurations,
+            offers_grasp_preference=offers_grasp_preference,
         )
 
     def read(self, declared: DeclaredField) -> None:
@@ -1010,6 +1033,28 @@ class ActionSchemaBuilder:
             self.fields.append(offered)
             parts[part.part] = identifier
         self.configurations[declared.name] = parts
+
+    def offer_grasp_preference(self) -> bool:
+        """
+        Offer the :class:`GraspPreference` of an action taking a grasp as
+        :data:`GRASP_PREFERENCE_FIELD`, preferring the closest grasp unless a step says
+        otherwise.
+
+        :return: Whether the action takes a grasp, and so offers the field.
+        """
+        if GraspCandidate not in self.field_types.values():
+            return False
+        offered = ActionField(
+            name=GRASP_PREFERENCE_FIELD,
+            label=GRASP_PREFERENCE_FIELD.replace(NAME_SEPARATOR, " "),
+            kind=ActionFieldKind.ENUM,
+            required=False,
+            documentation="Which of the object's grasps are taken, and in which order.",
+        )
+        self.enumerate(offered, GraspPreference, GraspPreference.CLOSEST)
+        self.field_types[GRASP_PREFERENCE_FIELD] = GraspPreference
+        self.fields.append(offered)
+        return True
 
     def mark_surface_fields(self) -> None:
         """

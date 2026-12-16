@@ -2,7 +2,9 @@
 The grasp a pick takes of a cube taken from above: Tracy's grippers close along the
 cube's own x-axis, as they always have; a robot profile may have the hand close along
 the cube's y-axis instead, as the Walker S2's hands need. Of a cube offering grasps from
-its sides, a pick with one of Tracy's arms takes the grasp on that arm's side.
+its sides, a pick with one of Tracy's arms takes the grasp on that arm's side, or, where
+the step prefers it, the grasp approached from that arm's side, along the direction from
+it to the other arm.
 """
 
 from __future__ import annotations
@@ -13,16 +15,25 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from typing_extensions import Optional
+from typing_extensions import Any, Dict, Optional
 
 from coraplex.perception import WorldPerception
 from cramera_bridge.holding import HeldObjects
+from cramera_bridge.names import ENUM_NAMES
+from cramera_bridge.plans.actions import ActionDiscovery
 from cramera_bridge.plans.demo import PlannedTaskDemo
+from cramera_bridge.plans.grasp_preference import (
+    GRASP_PREFERENCE_FIELD,
+    GraspPreference,
+)
 from cramera_bridge.plans.grounding import PlanGrounding
 from cramera_bridge.plans.objects import LIBRARY_VARIABLE
 from cramera_bridge.plans.site import RobotSite
-from cramera_protocol.plan_builder import DemoDocument, PlanDocument
+from cramera_bridge.plans.steps import StepActions
+from cramera_protocol.plan_builder import ActionFieldKind, DemoDocument, PlanDocument
 from cramera_protocol.robot_profile import GraspClosingAxis
+from krrood.entity_query_language.factories import an, entity
+from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.tracy import Tracy
 
 from ..dataset.bundles import DATASET
@@ -176,3 +187,101 @@ def test_a_pick_leaving_tracy_one_free_arm_takes_the_grasp_on_its_side(
     right = cube_T_grasp(tower_picking_with(tower, "right"))
 
     assert automatic == pytest.approx(right)
+
+
+# %% the grasp a step prefers
+
+
+def test_a_pick_offers_to_prefer_the_grasp_approached_from_the_arms_side():
+    discovered = ActionDiscovery().discover().named("pick_up")
+
+    [preference] = [
+        offered
+        for offered in discovered.schema.fields
+        if offered.name == GRASP_PREFERENCE_FIELD
+    ]
+
+    assert preference.kind is ActionFieldKind.ENUM
+    assert preference.members == [
+        ENUM_NAMES.member_identifier(GraspPreference, member)
+        for member in GraspPreference
+    ]
+    assert preference.default == ENUM_NAMES.member_identifier(
+        GraspPreference, GraspPreference.CLOSEST
+    )
+    assert not preference.required
+
+
+def picking_from_the_arms_side(tower: PlanDocument, arm: str) -> DemoDocument:
+    """
+    :param tower: Tracy's tower plan.
+    :param arm: The arm its pick of the red cube names.
+    :return: The plan, its pick of the red cube made with that arm and preferring the
+        grasp approached from that arm's side.
+    """
+    document = tower_picking_with(tower, arm)
+    [robot] = document.plan.robots
+    preferred = ENUM_NAMES.member_identifier(
+        GraspPreference, GraspPreference.FROM_THE_ARMS_SIDE
+    )
+    steps = [
+        (
+            replace(step, values={**step.values, GRASP_PREFERENCE_FIELD: preferred})
+            if step.identifier == PICK_STEP
+            else step
+        )
+        for step in robot.steps
+    ]
+    return replace(
+        document, plan=replace(document.plan, robots=[replace(robot, steps=steps)])
+    )
+
+
+def pick_arguments(document: DemoDocument) -> Dict[str, Any]:
+    """
+    :param document: A plan whose step :data:`PICK_STEP` picks a cube.
+    :return: The keyword arguments of that pick's action.
+    """
+    demo = PlannedTaskDemo.of_document(document, port=0)
+    context = demo.build_context(demo.build_world())
+    [pick] = [
+        step
+        for step in document.plan.performing_robot().steps
+        if step.identifier == PICK_STEP
+    ]
+    return (
+        StepActions(context, dict(demo.bodies), demo.discovered_actions)
+        .arguments_of(pick)
+        .arguments()
+    )
+
+
+@pytest.mark.parametrize(
+    "arm, from_the_arms_side",
+    [("left", [0.0, -1.0, 0.0]), ("right", [0.0, 1.0, 0.0])],
+)
+def test_a_pick_preferring_the_arms_side_tries_first_the_grasp_approached_from_it(
+    tower, cubes_with_side_grasps, arm, from_the_arms_side
+):
+    """
+    Of the cube's grasps from every side, the pick tries first the one approached most
+    nearly from the arm towards the other arm: no more than half the spacing of the
+    cube's grasps away from that direction.
+    """
+    arguments = pick_arguments(picking_from_the_arms_side(tower, arm))
+
+    first, *_ = an(entity(arguments["grasp_candidate"])).tolist()
+
+    world = first.graspable.root._world
+    # a grasp pose's x-axis is its approach
+    approach = world.transform(
+        spatial_object=first.grasp_pose, target_frame=world.root
+    ).to_np()[:3, 0]
+    half_the_spacing = np.pi / first.graspable.grasp_candidate_count
+    assert float(approach @ np.array(from_the_arms_side)) >= np.cos(half_the_spacing)
+
+
+def test_a_pick_preferring_the_closest_grasp_is_given_that_one(tower):
+    arguments = pick_arguments(tower_picking_with(tower, "left"))
+
+    assert isinstance(arguments["grasp_candidate"], GraspCandidate)

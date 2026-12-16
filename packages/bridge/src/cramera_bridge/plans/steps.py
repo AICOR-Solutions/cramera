@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing_extensions import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from coraplex.querying.grasp_closeness import GraspsByCloseness
+from coraplex.querying.grasp_side import GraspsFromTheArmsSide
 from coraplex.querying.predicates import GripperHolds
 from coraplex.robot_plans.actions.base import Action
 from coraplex.robot_plans.mixins import HasGraspCandidateParameter
@@ -29,6 +30,10 @@ from cramera_bridge.plans.actions import (
     GripperConfigurationPart,
 )
 from cramera_bridge.plans.arms import ArmField, Arms, RobotArms
+from cramera_bridge.plans.grasp_preference import (
+    GRASP_PREFERENCE_FIELD,
+    GraspPreference,
+)
 from cramera_bridge.plans.object_types import ObjectType
 from cramera_bridge.plans.placing import PlacingTargets
 from cramera_bridge.plans.regions import RegionBoxes
@@ -52,7 +57,7 @@ from cramera_protocol.plan_builder import (
     PlacementMode,
     PlanStep,
 )
-from krrood.entity_query_language.factories import a
+from krrood.entity_query_language.factories import a, variable, variable_from
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.mixins import HasRootBody, IsGraspable
 from semantic_digital_twin.robots.robot_parts import Arm
@@ -109,8 +114,10 @@ class StepArguments:
     def arguments(self) -> Dict[str, Any]:
         """
         :return: A value for every field the step gives, a gripper configuration for
-            the gripper and state it names, and True for every switch its constraints
-            turn on; fields the step leaves out keep the action's defaults.
+            the gripper and state it names, True for every switch its constraints turn
+            on, and, for a step preferring them, the grasps of its object from the side
+            of its arm in place of the closest one, see :meth:`ranks_grasps`; fields the
+            step leaves out keep the action's defaults.
         """
         converters: Dict[ActionFieldKind, Callable[[ActionField, Any], Any]] = {
             ActionFieldKind.BODY: self.body,
@@ -125,7 +132,7 @@ class StepArguments:
             ActionFieldKind.REGION: self.region,
         }
         schema = self.action.schema
-        parts = self.action.configuration_parts()
+        beside = self.action.offered_beside_the_action()
         values = self.values()
         converted = {
             offered.name: converters[offered.kind](offered, values[offered.name])
@@ -135,7 +142,7 @@ class StepArguments:
         arguments = {
             self.action.field_name(identifier): value
             for identifier, value in converted.items()
-            if identifier not in parts
+            if identifier not in beside
         }
         for name, configured in self.action.configurations.items():
             if all(identifier in converted for identifier in configured.values()):
@@ -147,7 +154,74 @@ class StepArguments:
         for constraint in self.step.constraints:
             if constraint.switch is not None and self.is_switch(constraint.switch):
                 arguments[self.action.field_name(constraint.switch)] = True
+        if self.ranks_grasps():
+            self.rank_grasps_from_the_arms_side(arguments)
         return arguments
+
+    def grasp_preference(self) -> GraspPreference:
+        """
+        :return: The grasps the step prefers, as its :data:`GRASP_PREFERENCE_FIELD`
+            names them; the closest one where it names none.
+        """
+        given = self.step.values.get(GRASP_PREFERENCE_FIELD)
+        if not self.action.offers_grasp_preference or given is None:
+            return GraspPreference.CLOSEST
+        return ENUM_NAMES.member(GraspPreference, given)
+
+    def ranks_grasps(self) -> bool:
+        """
+        :return: Whether the step's action is given the grasps of its object ranked
+            from the side of its arm, to be tried in that order: where the step prefers
+            them and names the arm, or leaves it to be chosen.
+        """
+        return (
+            self.grasp_preference() is GraspPreference.FROM_THE_ARMS_SIDE
+            and self.ranking_arm_field() is not None
+        )
+
+    def ranking_arm_field(self) -> Optional[ActionField]:
+        """
+        :return: The first field taking one arm, not its end effector, that the step
+            gives a value; None when it gives none.
+        """
+        values = self.values()
+        return next(
+            (
+                offered
+                for offered in self.single_arm_fields()
+                if offered.name in values
+                and ArmField(self.action.field_types[offered.name]).part() is Arm
+            ),
+            None,
+        )
+
+    def rank_grasps_from_the_arms_side(self, arguments: Dict[str, Any]) -> None:
+        """
+        Give every grasp in `arguments` as the grasps of its object from the side of
+        the arm in `arguments`, see
+        :class:`~coraplex.querying.grasp_side.GraspsFromTheArmsSide`; an arm left to be
+        chosen ranks them for each arm it may be.
+
+        :param arguments: The step's arguments, each grasp the closest one.
+        """
+        arm = arguments[self.action.field_name(self.ranking_arm_field().name)]
+        for offered in self.action.schema.fields:
+            name = self.action.field_name(offered.name)
+            if (
+                self.action.field_types.get(offered.name) is not GraspCandidate
+                or name not in arguments
+            ):
+                continue
+            graspable = arguments[name].graspable
+            if isinstance(arm, Arm):
+                arguments[name] = variable(
+                    GraspCandidate,
+                    domain=GraspsFromTheArmsSide(graspable=graspable, arm=arm)(),
+                )
+            else:
+                arguments[name] = variable_from(
+                    GraspsFromTheArmsSide(graspable=graspable, arm=arm)
+                )
 
     def find_open_arm_field(self) -> Optional[str]:
         """
@@ -687,7 +761,9 @@ class StepActions:
         """
         :param step: A step the plan builder checked against its action's schema.
         :return: The native action the step stands for; for a step leaving its arm to
-            be chosen, the statement of its action with an arm of the robot open.
+            be chosen, the statement of its action with an arm of the robot open, and
+            for one ranking its grasps, see :meth:`StepArguments.ranks_grasps`, with its
+            grasp open.
         :raises UnknownAction: When the workspace has no action of the step's name.
         """
         discovered = self.actions.named(step.action)
@@ -700,6 +776,9 @@ class StepActions:
             carrying_arm=self.carrying_arm(step),
         )
         arguments = step_arguments.arguments()
-        if step_arguments.find_open_arm_field() is not None:
+        if (
+            step_arguments.find_open_arm_field() is not None
+            or step_arguments.ranks_grasps()
+        ):
             return StatementNode(statement=a(discovered.action_class)(**arguments))
         return discovered.action_class(**arguments)
