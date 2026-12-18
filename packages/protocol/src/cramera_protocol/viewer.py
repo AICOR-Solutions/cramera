@@ -9,9 +9,9 @@ from enum import StrEnum
 
 from typing_extensions import List, Optional
 
-from cramera_protocol.document import JsonDocument, document_field
-from cramera_protocol.live import Capability
-from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
+from cramtract.document import JsonDocument, document_field
+from cramtract.live import Capability
+from cramtract.version import CURRENT_VERSION, ProtocolVersion
 
 # %% routes
 

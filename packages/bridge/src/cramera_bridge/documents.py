@@ -57,15 +57,20 @@ class DocumentFile:
             json.dump(document.to_json(), stream, indent=indent)
         os.replace(temporary, self.path)
 
-    def read(self, document_class: Type[DocumentType]) -> DocumentType:
+    def read(
+        self, document_class: Type[DocumentType], strict: bool = False
+    ) -> DocumentType:
         """
         :param document_class: The class of the stored document.
+        :param strict: Whether a key the document does not declare is refused rather
+            than dropped; a document that is written back is read strictly, so the keys
+            of a later version are not lost.
         :return: The document.
         :raises FileNotFoundError: When the file does not exist.
         :raises ProtocolError: When the file does not hold such a document.
         """
         return document_class.from_json(
-            json.loads(self.path.read_text(encoding="utf-8"))
+            json.loads(self.path.read_text(encoding="utf-8")), strict=strict
         )
 
     def read_if_present(

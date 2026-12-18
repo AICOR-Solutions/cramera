@@ -28,7 +28,7 @@ the branch [`archive/pre-v1`](https://github.com/AICOR-Solutions/cramera/tree/ar
 
 | Package | What it does | State |
 | --- | --- | --- |
-| [`cramera-protocol`](packages/protocol) | The formats and messages: scene bundles, the scenes index, live messages, routes, versions. Python and the browser read the same definitions. | done |
+| [`cramera-protocol`](packages/protocol) | The viewer's routes, pages and events, over the contract with CRAM in [cramtract](https://github.com/AICOR-Solutions/cramtract): scene bundles, the scenes index, live messages, versions. Python and the browser read the same definitions. | done |
 | [`cramera`](packages/viewer) | The viewer: HTTP server, scene catalog, plugins, the browser application, screenshots, the static site export. Runs without CRAM. | done |
 | [`cramera-usd`](packages/usd) | Converting an Isaac Sim or USD stage into a scene bundle, with the export gate and the robot separation audit. | done |
 | [`cramera-bridge`](packages/bridge) | Live publishing from a running plan, recording, onboarding demos, task demos. | done |
@@ -84,6 +84,7 @@ locally executing transfer live, then opens its recording. The page also explain
 how to add MuJoCo for the separate manual contact simulation.
 
 ```bash
+pip install 'cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0'   # the contract with CRAM
 pip install ./packages/protocol ./packages/viewer
 cramera                      # serves http://127.0.0.1:8711 and opens it
 ```
@@ -423,6 +424,7 @@ the robots that act in it are added by CRAM, not by the import. It needs
 `cramera-usd` (usd-core, numpy, scipy, Pillow):
 
 ```bash
+pip install 'cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0'   # the contract with CRAM
 pip install ./packages/protocol ./packages/usd
 cramera-import path/to/lab.usda --name my_lab \
   --environment-name "My lab" --task "Cell 01, static" \
@@ -567,6 +569,7 @@ exits 1 when a check fails:
 
 ```bash
 python3 -m venv ~/.virtualenvs/cramera-dev
+~/.virtualenvs/cramera-dev/bin/pip install 'cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0'
 ~/.virtualenvs/cramera-dev/bin/pip install -e ./packages/protocol -e ./packages/viewer -e './packages/usd[test]' -r requirements-development.txt
 cd packages/viewer && ~/.virtualenvs/cramera-dev/bin/python -m pytest -q --cov=cramera test
 ```

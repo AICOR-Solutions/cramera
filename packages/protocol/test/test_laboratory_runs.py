@@ -8,7 +8,6 @@ from cramera_protocol.browser import BROWSER_ENUMERATIONS
 from cramera_protocol.laboratory.runs import (
     DemoRoute,
     LaboratoryDemo,
-    TaskRecording,
     TaskRun,
     TaskRunKey,
     TaskRunState,
@@ -50,12 +49,6 @@ def test_a_running_demo_carries_its_local_live_address_and_run_availability():
 
 
 # %% demos
-
-
-def test_every_demo_saves_a_recording_of_its_own():
-    recordings = [demo.recording for demo in LaboratoryDemo]
-    assert set(recordings) == set(TaskRecording)
-    assert len(recordings) == len(set(recordings))
 
 
 def test_every_demo_answers_on_routes_below_its_own_name():

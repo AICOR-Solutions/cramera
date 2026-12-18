@@ -141,10 +141,11 @@ class BundleUpgrade:
         """
         :param file: A document of the copied bundle.
         :param document_class: The document's class.
-        :return: The document.
+        :return: The document, read strictly: the document is written back, so a key
+            of a later version is refused rather than dropped.
         """
         text = (self.destination / file).read_text(encoding="utf-8")
-        return document_class.from_json(json.loads(text))
+        return document_class.from_json(json.loads(text), strict=True)
 
     def write(self, file: str, document: JsonDocument, indent: Optional[int]) -> None:
         """

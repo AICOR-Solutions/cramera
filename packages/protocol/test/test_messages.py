@@ -12,8 +12,6 @@ import subprocess
 import pytest
 
 from cramera_protocol.browser import BROWSER_ENUMERATIONS, BrowserModule
-from cramera_protocol.exceptions import UnsupportedProtocolVersion
-from cramera_protocol.live import Capability, LiveInfo, LiveInfoKey
 from cramera_protocol.page import PageLayout, PageParameter, PageStorageKey, Theme
 from cramera_protocol.version import CURRENT_VERSION
 from cramera_protocol.viewer import (
@@ -30,21 +28,6 @@ from cramera_protocol.viewer import (
 )
 
 # %% information documents
-
-
-def test_live_information_round_trips():
-    info = LiveInfo(publisher="cramera-bridge 1.0.0", capabilities=[Capability.PLAN])
-    written = info.to_json()
-    assert written[LiveInfoKey.PROTOCOL_VERSION] == CURRENT_VERSION.to_json()
-    assert written[LiveInfoKey.CAPABILITIES] == [Capability.PLAN.value]
-    assert LiveInfo.from_json(written) == info
-
-
-def test_live_information_of_another_major_version_is_refused():
-    with pytest.raises(UnsupportedProtocolVersion):
-        LiveInfo.from_json(
-            {LiveInfoKey.PROTOCOL_VERSION: "9.0", LiveInfoKey.PUBLISHER: "x"}
-        )
 
 
 def test_viewer_information_lists_plugins():

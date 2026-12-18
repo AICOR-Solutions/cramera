@@ -16,6 +16,7 @@ from cramera_bridge.exceptions import NonLocalAddress
 from cramera_bridge.live.server import LIVE_HOST, LIVE_PORT, LiveServer
 from cramera_protocol.live import Capability, LiveInfo, LiveRoute
 from cramera_protocol.live_messages import MarkerTopics
+from cramtract.testing import golden_documents
 
 from .conftest import dataset_body, live_request
 
@@ -108,6 +109,15 @@ def test_a_body_that_is_no_json_is_refused(answerer):
     answer = answerer.answer(
         live_request(HttpMethod.POST, LiveRoute.MOVE, dataset_body("not_json.txt"))
     )
+    assert answer.status is HTTPStatus.BAD_REQUEST
+
+
+def test_a_command_with_a_key_it_does_not_declare_is_refused(answerer):
+    move = next(
+        data for name, _, data in golden_documents() if name == "live/move_request"
+    )
+    body = json.dumps({**move, "force": [0.0, 0.0, 5.0]}).encode("utf-8")
+    answer = answerer.answer(live_request(HttpMethod.POST, LiveRoute.MOVE, body))
     assert answer.status is HTTPStatus.BAD_REQUEST
 
 

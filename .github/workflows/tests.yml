@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CRAMTRACT: cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0
+
 jobs:
   package:
     name: ${{ matrix.package }}
@@ -103,8 +106,11 @@ jobs:
         with:
           node-version: 20
 
+      # cramera-protocol depends on cramtract, the contract with CRAM, which is on no
+      # index: it is installed from its release tag, which exists once cramtract's
+      # first release is merged.
       - name: Install the packages and the test tools
-        run: pip install -e ./packages/protocol -e ./packages/viewer ${{ matrix.install }} -r requirements-development.txt
+        run: pip install "$CRAMTRACT" -e ./packages/protocol -e ./packages/viewer ${{ matrix.install }} -r requirements-development.txt
 
       - name: Run the tests with coverage
         working-directory: packages/${{ matrix.package }}

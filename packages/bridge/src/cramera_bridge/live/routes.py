@@ -64,7 +64,8 @@ class LiveRequest:
     def document(self, document_class: Type[DocumentType]) -> DocumentType:
         """
         :param document_class: The class of the body.
-        :return: The body.
+        :return: The body, read strictly: a command holding a key its document does not
+            declare is refused rather than carried out without it.
         :raises MalformedBody: When the body is not JSON.
         :raises ProtocolError: When the JSON does not describe such a document.
         """
@@ -75,7 +76,7 @@ class LiveRequest:
             raise MalformedBody(str(error)) from error
         if issubclass(document_class, ContractDocument):
             return document_class.from_json(data=data)
-        return document_class.from_json(data)
+        return document_class.from_json(data, strict=True)
 
     def parameter(self, name: str) -> Optional[str]:
         """

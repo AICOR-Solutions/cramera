@@ -13,7 +13,9 @@ engine lives in a package of its own and reaches the viewer through the protocol
 through a plugin.
 
 ```
-                    cramera-protocol            (formats, routes, versions; stdlib only)
+                    cramtract                   (the contract with CRAM; stdlib only)
+                        |
+                    cramera-protocol            (viewer routes, pages, events; cramtract only)
                    /        |         \
             cramera     cramera-usd    cramera-bridge ──── CRAM workspace
            (viewer)    (USD import)   (live publisher, recording, questions, demos)
@@ -23,7 +25,8 @@ through a plugin.
 
 | Package | Import name | Depends on | Responsibility |
 | --- | --- | --- | --- |
-| `cramera-protocol` | `cramera_protocol` | standard library, `typing_extensions` | Scene bundle files, scene index, live messages, HTTP routes, capabilities, protocol version. The single definition both Python and the browser read. |
+| `cramtract` | `cramtract` | standard library, `typing_extensions` | The contract between CRAM and cramera, in a repository of its own ([AICOR-Solutions/cramtract](https://github.com/AICOR-Solutions/cramtract)): scene bundle files, scene index, live messages, plans, questions, robot profiles, capabilities, protocol version, with a schema lock and a conformance kit. |
+| `cramera-protocol` | `cramera_protocol` | `cramtract`, `typing_extensions` | The viewer's own names: HTTP routes, pages, events, plugin documents. Re-exports cramtract's modules under their earlier names. The single definition both Python and the browser read. |
 | `cramera` | `cramera` | `cramera-protocol` | The viewer: HTTP server, scene catalog, plugin loading, the browser application, screenshots. Installs and runs without CRAM. |
 | `cramera-usd` | `cramera_usd` | `cramera-protocol`, `usd-core`, `numpy` | Converting a USD stage into a scene bundle, the export gate, the robot separation audit. |
 | `cramera-bridge` | `cramera_bridge` | `cramera`, CRAM packages | The only package that imports the CRAM workspace: live publishing from a running plan, recording into bundles (with the class of each entity and the world's semantic annotations, which `cramera-record-classes` adds to bundles recorded before, and the events segmind detected, `cramera_bridge.detections`), demo onboarding, task demos, replaying runs a project stored in a database of its own into bundles (`cramera_bridge.stored_runs`: the project registers a source under the entry-point group `cramera.stored_runs` that builds the world and hands over its degrees of freedom's positions over time, `cramera-replay-run`), the question engine (`cramera_bridge.questions`: queries in the entity query language about a live world or a recorded scene, presets, plain-language matching, graph views, `cramera-record-answers`), and the plan builder's CRAM side (`cramera_bridge.plans`: the catalog of robots, objects, surfaces and native actions, and the demo a generated plan runs). |
@@ -76,7 +79,19 @@ holds the run's thread with `HeldQueries`.
 
 ## Protocol
 
-- Every fixed name that crosses a boundary is a `StrEnum` member in
+- The contract with CRAM is the package `cramtract`, a repository of its own that CRAM
+  and cramera both depend on (`cramtract>=1.0,<2`), like ROS message packages: every
+  document, enumeration and file format that crosses between CRAM-side code and
+  cramera. `cramera_protocol` keeps only what the viewer and its plugins use alone
+  (`browser`, `viewer`, `page`, `events`, `plugins`, `offline`, `scene_runs`,
+  `goal_editors`, `scene_builder`, `object_library`, `laboratory.physics`,
+  `laboratory.knowledge`, and the routes, parameters and lists of `plan_builder`,
+  `questions`, `robot_profile`, `stored_runs` and `laboratory.runs`). A module that
+  moved whole stays importable under its old name and is the same module:
+  `cramera_protocol.bundle.scene is cramtract.bundle.scene`; the mixed modules
+  re-export cramtract's names. New code imports contract names from `cramtract`; a
+  change to them is made in cramtract, whose CI checks its schema lock and versioning.
+- Every fixed name that crosses a boundary is a `StrEnum` member in `cramtract` or
   `cramera_protocol`: file names, JSON keys, routes, capabilities, environment
   variables.
 - Every document is a dataclass that reads itself with `from_json` and writes itself
@@ -85,7 +100,7 @@ holds the run's thread with `HeldQueries`.
   `protocolVersion` into the live `/info` answer. A document without a version is
   version 0 and still readable. An unknown major version is refused with
   `UnsupportedProtocolVersion`.
-- A site (`cramera_protocol.site`, `site.json`) names the environment bundle its
+- A site (`cramtract.site`, `site.json`) names the environment bundle its
   robots stand in, each robot by its registry identifier with its profile file, its
   pose and its commissioning facts (safety limits and further facts kept as data), and
   the site's zones. Version 1.1 adds an optional `description` (one or two plain

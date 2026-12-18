@@ -219,7 +219,9 @@ class LaboratoryRoutes:
     def body(request: Request, document_class: Type[DocumentType]) -> DocumentType:
         """
         The HTTP boundary is where an unreadable body becomes an error answer, so this
-        is where JSON decoding errors are caught.
+        is where JSON decoding errors are caught. The body is read strictly: a command
+        holding a key its document does not declare, such as a force, is refused rather
+        than run without it.
 
         :param request: A request with a JSON body, or none for an empty object.
         :param document_class: The document the body holds.
@@ -231,7 +233,7 @@ class LaboratoryRoutes:
             data = json.loads(text)
         except ValueError as error:
             raise InvalidRequestBody(str(error)) from error
-        return document_class.from_json(data)
+        return document_class.from_json(data, strict=True)
 
     # %% catalog
 

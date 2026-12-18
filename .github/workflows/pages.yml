@@ -24,6 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  CRAMTRACT: cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0
   SCENES: packages/plugins/laboratory/src/cramera_laboratory/resources
   DEFAULT_SCENE: aicor_medical_lab
 
@@ -37,8 +38,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      # cramera-protocol depends on cramtract, the contract with CRAM, which is on no
+      # index: it is installed from its release tag, which exists once cramtract's
+      # first release is merged.
       - name: Install the viewer, the questions plugin and the Shared Sim tab
-        run: pip install ./packages/protocol ./packages/viewer ./packages/questions ./packages/plugins/shared-sim
+        run: pip install "$CRAMTRACT" ./packages/protocol ./packages/viewer ./packages/questions ./packages/plugins/shared-sim
 
       - name: Export the site with the medical laboratory
         run: >
