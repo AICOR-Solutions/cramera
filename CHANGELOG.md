@@ -951,6 +951,12 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **cramera-bridge is a package of this repository again.** It was moved into the CRAM
+  workspace, and two copies would drift apart, so it now lives only here: `packages/bridge`
+  holds the workspace's latest state, including the question engine's contract, the Franka
+  Mobile FR3 Duo among the pinned robots and `cramera_bridge.laboratory`, which the move
+  had left behind. `scripts/install_stack.py` installs it from this repository again, and
+  `packages/bridge/test/test_cram_boundary.py` allows the CRAM imports only there.
 - **The questions plugin asks a question engine of its own.** It hands every request to a
   `QuestionEngine` that takes and gives JSON, reads each answer as the protocol's
   document, and refuses an answer that breaks the protocol. cramera-bridge's question
