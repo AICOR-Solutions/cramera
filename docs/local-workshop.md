@@ -38,6 +38,7 @@ git clone --branch main https://github.com/AICOR-Solutions/cramera.git "$LOCAL_R
 git -C "$LOCAL_ROOT/source" rev-parse HEAD > "$LOCAL_ROOT/viewer-revision.txt"
 python3 -m venv "$LOCAL_ROOT/venv"
 "$LOCAL_ROOT/venv/bin/python" -m pip install \
+  'cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0' \
   "$LOCAL_ROOT/source/packages/protocol" \
   "$LOCAL_ROOT/source/packages/viewer" \
   "$LOCAL_ROOT/source/packages/plugins/offline"

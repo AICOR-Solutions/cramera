@@ -13,10 +13,10 @@ from enum import StrEnum
 
 from typing_extensions import Dict, List, Optional
 
-from cramera_protocol.document import JsonDocument, document_field
-from cramera_protocol.geometry import Pose, Vector3
+from cramtract.document import JsonDocument, document_field
+from cramtract.geometry import Pose, Vector3
 from cramera_protocol.laboratory.knowledge import ManualEdition, OperatingKnowledge
-from cramera_protocol.laboratory.layout import CornerBox, LinearColor, Quaternion
+from cramtract.laboratory.layout import CornerBox, LinearColor, Quaternion
 
 # %% plugin
 

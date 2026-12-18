@@ -189,8 +189,9 @@ class BundleDirectory:
         """
         :return: The signature of the model the written version shows, or None
             without one: also when its ``scene.json`` cannot be read, such as one
-            written by another version of cramera, so that it is written again rather
-            than stopping every write.
+            written by another major version of cramera, so that it is written again
+            rather than stopping every write. Keys of a later minor version are
+            dropped on reading, as everywhere.
         """
         try:
             existing = DocumentFile(self.path / BundleFile.SCENE).read_if_present(

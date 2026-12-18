@@ -413,7 +413,7 @@ class RobotTaskDemo(ABC):
         """
         bundle = run.database.bundle
         scene_file = DocumentFile(bundle / BundleFile.SCENE)
-        scene = scene_file.read(SceneDescription)
+        scene = scene_file.read(SceneDescription, strict=True)
         if self.presentation is not None:
             self.presentation.apply(scene, bundle)
         if self.camera is not None:

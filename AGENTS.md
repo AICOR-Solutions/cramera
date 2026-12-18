@@ -14,7 +14,7 @@ the `probabilistic_model` and `random_events` of older checkouts. When CRAM chan
 `cramera-bridge` is the only package that has to change with it.
 
 Every other package, the plugins included, reaches CRAM through `cramera-bridge`'s API or
-through the protocol (`cramera_protocol`):
+through the protocol (`cramtract` and `cramera_protocol`):
 
 - Do not add an `import` or `from ... import` of a CRAM package outside `packages/bridge`,
   in source or in tests, and not behind `TYPE_CHECKING` either.
@@ -26,7 +26,7 @@ through the protocol (`cramera_protocol`):
   as the protocol's own name, translated inside `cramera-bridge` (as `PlanNodeStatus`
   translates coraplex's life cycle values), so a CRAM rename stays inside the package.
 - Robots and actions are named by the identifier registry
-  (`cramera_protocol.registry`, see `docs/plugins.md`); CRAM's are declared as the
+  (`cramtract.registry`, see `docs/plugins.md`); CRAM's are declared as the
   `cram` namespace in the entry points of `cramera_bridge/pyproject.toml` in the CRAM repository (class path
   and old names as aliases), so pin a new CRAM robot or action there and reinstall the
   bridge. The other names a saved file or a check relies on are pinned in
@@ -47,6 +47,26 @@ grep -rnE --exclude-dir=build "^\s*(from|import) (coraplex|cramph|semantic_digit
 
 which lists nothing. `packages/bridge/test/test_cram_boundary.py` runs the same check in
 the test suite and fails on any such import.
+
+## The contract with CRAM lives in cramtract
+
+Every document, enumeration and file format that crosses between CRAM-side code and
+cramera is defined in [cramtract](https://github.com/AICOR-Solutions/cramtract), a
+repository of its own that CRAM and cramera both depend on (`cramtract>=1.0,<2`).
+`cramera_protocol` keeps only the viewer's own names (routes, pages, events, plugin
+documents); its modules that moved to cramtract, such as `cramera_protocol.bundle.scene`,
+are the cramtract modules themselves, and the mixed ones (`plan_builder`, `questions`,
+`robot_profile`, `stored_runs`, `laboratory.runs`) re-export cramtract's names.
+
+- Import contract names from `cramtract` in new code; the old `cramera_protocol` paths
+  only keep existing imports working.
+- Do not add or change a contract document, key or enumeration member here: change it
+  in cramtract (its schema lock and compatibility check decide the version), release
+  it, and raise the requirement. A name only the viewer or a plugin uses stays in
+  `cramera_protocol`; cramtract never imports `cramera_protocol`.
+- CI and `scripts/install_stack.py` install cramtract from its release tag; for a local
+  checkout, install it editable (`pip install -e ../cramtract`, or
+  `install_stack.py --cramtract ../cramtract`).
 
 ## Changelog entries go into `changelog.d/`, never into `CHANGELOG.md`
 

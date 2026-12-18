@@ -482,7 +482,8 @@ class Request:
     def document(self, document_class: Type[DocumentType]) -> DocumentType:
         """
         :param document_class: The protocol document the body holds.
-        :return: The body read as that document.
+        :return: The body read strictly as that document: a key the document does not
+            declare is refused rather than dropped.
         :raises MalformedRequestBody: When the body is not UTF-8 JSON.
         :raises ProtocolError: When the JSON does not describe such a document.
         """
@@ -491,7 +492,7 @@ class Request:
             data = self.json()
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise MalformedRequestBody(str(error)) from error
-        return document_class.from_json(data)
+        return document_class.from_json(data, strict=True)
 
 
 # %% response

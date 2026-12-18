@@ -11,7 +11,7 @@ from enum import StrEnum
 
 from typing_extensions import Any, List, Optional
 
-from cramera_protocol.document import JsonDocument, document_field
+from cramtract.document import JsonDocument, document_field
 
 # %% editions
 

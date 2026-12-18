@@ -87,7 +87,9 @@ def test_a_target_request_reads_its_position_and_orientation(read_json):
 )
 def test_a_malformed_target_request_is_refused(read_json, file_name, error):
     with pytest.raises(error):
-        TargetRequest.from_json(read_json(f"laboratory/invalid/{file_name}"))
+        TargetRequest.from_json(
+            read_json(f"laboratory/invalid/{file_name}"), strict=True
+        )
 
 
 def test_a_centrifuge_request_names_its_action(read_json):
@@ -114,7 +116,7 @@ def test_an_empty_request_takes_no_keys(read_json):
     assert EmptyRequest.from_json({}) == EmptyRequest()
     with pytest.raises(UnexpectedDocumentField):
         EmptyRequest.from_json(
-            read_json("laboratory/invalid/empty_request_with_key.json")
+            read_json("laboratory/invalid/empty_request_with_key.json"), strict=True
         )
 
 

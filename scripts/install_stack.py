@@ -8,10 +8,12 @@ when it is not there yet, creates the environment with uv and installs everythin
 resolution. ``--viewer-only`` installs the viewer and its plugins without CRAM. The
 script needs only the standard library and uv.
 
-A package of the CRAM workspace whose distribution this repository also provides, such
-as CRAM's own earlier ``cramera``, is left out, so this repository's package is the one
-installed. cramera-bridge is installed from this repository while it lives here, and
-from the CRAM workspace once it moved there.
+The contract between CRAM and cramera, cramtract, is installed once, from its git tag
+(``--cramtract`` names a checkout to install editable instead). A package of the CRAM
+workspace whose distribution this repository also provides, such as CRAM's own earlier
+``cramera``, is left out, so this repository's package is the one installed. cramera-
+bridge is installed from this repository while it lives here, and from the CRAM
+workspace once it moved there.
 """
 
 from __future__ import annotations
@@ -34,6 +36,17 @@ This repository.
 CRAM_URL = "https://github.com/cram2/cognitive_robot_abstract_machine.git"
 """
 Where the CRAM workspace is cloned from.
+"""
+
+CRAMTRACT_REQUIREMENT = (
+    "cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0"
+)
+"""
+The contract between CRAM and cramera, which cramera-protocol depends on, from its
+release tag.
+
+The tag ``v1.0.0`` exists once cramtract's first release is merged; until then, install
+a checkout with ``--cramtract``.
 """
 
 CRAM_DIRECTORY_NAME = "cognitive_robot_abstract_machine"
@@ -270,6 +283,11 @@ class StackInstallation:
     The CRAM workspace, or None for the viewer alone.
     """
 
+    cramtract: Optional[Path] = None
+    """
+    A checkout of cramtract to install editable, or None for its release tag.
+    """
+
     with_usd: bool = False
     """
     Whether the USD converter is installed as well.
@@ -326,7 +344,7 @@ class StackInstallation:
             editable += [
                 str(member) for member in self.cram.installable_members(provided)
             ]
-        arguments: List[str] = []
+        arguments: List[str] = self.cramtract_requirement()
         for requirement in editable:
             arguments += ["-e", requirement]
         if self.with_usd:
@@ -334,6 +352,15 @@ class StackInstallation:
         if self.with_development_tools:
             arguments += self.development_tools()
         return arguments
+
+    def cramtract_requirement(self) -> List[str]:
+        """
+        :return: The arguments installing cramtract: its checkout editable, or its
+            release tag.
+        """
+        if self.cramtract is not None:
+            return ["-e", str(self.cramtract)]
+        return [CRAMTRACT_REQUIREMENT]
 
     def development_tools(self) -> List[str]:
         """
@@ -406,7 +433,12 @@ class StackInstallation:
         """
         :return: Python code importing a module of every part of the stack.
         """
-        modules = ["cramera", "cramera_protocol", "cramera_questions.plugin"]
+        modules = [
+            "cramtract",
+            "cramera",
+            "cramera_protocol",
+            "cramera_questions.plugin",
+        ]
         if self.cram is not None:
             modules += ["coraplex", "krrood", "cramera_bridge.questions.scenes"]
         return "; ".join(f"import {module}" for module in modules) + "; print('ok')"
@@ -463,6 +495,12 @@ def main(arguments: Sequence[str]) -> int:
         f"(default {DEFAULT_CRAM_DIRECTORY})",
     )
     parser.add_argument(
+        "--cramtract",
+        type=Path,
+        default=None,
+        help="a cramtract checkout to install editable instead of its release tag",
+    )
+    parser.add_argument(
         "--viewer-only",
         action="store_true",
         help="install the viewer and its plugins without CRAM",
@@ -485,6 +523,11 @@ def main(arguments: Sequence[str]) -> int:
             None
             if options.viewer_only
             else CramWorkspace(options.cram.expanduser().absolute())
+        ),
+        cramtract=(
+            None
+            if options.cramtract is None
+            else options.cramtract.expanduser().absolute()
         ),
         with_usd=options.with_usd,
         with_development_tools=options.dev,

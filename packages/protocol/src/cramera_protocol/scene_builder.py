@@ -13,10 +13,10 @@ from enum import StrEnum
 
 from typing_extensions import Dict, List, Optional
 
-from cramera_protocol.bundle.index import SceneIndexEntry
-from cramera_protocol.document import JsonDocument, document_field
-from cramera_protocol.geometry import Vector3
-from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
+from cramtract.bundle.index import SceneIndexEntry
+from cramtract.document import JsonDocument, document_field
+from cramtract.geometry import Vector3
+from cramtract.version import CURRENT_VERSION, ProtocolVersion
 
 # %% plugin
 

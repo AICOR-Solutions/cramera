@@ -181,6 +181,15 @@ def test_a_malformed_body_is_a_bad_request(answerer, post, body):
     assert response.status == HTTPStatus.BAD_REQUEST
 
 
+def test_a_command_with_a_key_it_does_not_declare_is_a_bad_request(post, factory):
+    post(LaboratoryRoute.START, CHOICE)
+    response = post(LaboratoryRoute.TARGET, {**TARGET, "force": [0.0, 0.0, 5.0]})
+    commands = list(factory.created[0].commands)
+    post(LaboratoryRoute.STOP, {})
+    assert response.status == HTTPStatus.BAD_REQUEST
+    assert not commands
+
+
 def test_without_mujoco_the_start_is_unavailable(locations):
     application = ViewerApplication(
         catalog=SceneCatalog(

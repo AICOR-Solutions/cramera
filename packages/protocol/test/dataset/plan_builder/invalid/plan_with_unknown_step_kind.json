@@ -1,1 +1,0 @@
-{"name": "x", "robots": [{"id": "robot_1", "model": "pr2", "label": "PR2", "pose": [0, 0, 0, 0, 0, 0, 1], "steps": [{"id": "step_1", "kind": "dance"}]}]}

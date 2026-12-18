@@ -123,6 +123,7 @@ A separate Python 3.11-or-newer environment can install just these packages:
 ```bash
 python3 -m venv .venv-workbench
 source .venv-workbench/bin/activate
+python -m pip install 'cramtract @ git+https://github.com/AICOR-Solutions/cramtract.git@v1.0.0'
 python -m pip install -e ./packages/protocol -e ./packages/viewer \
   -e './packages/plugins/laboratory[physics]'
 cramera --no-browser --keep-running

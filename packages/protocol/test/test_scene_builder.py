@@ -82,10 +82,11 @@ def test_a_draft_of_another_major_version_is_refused(read_json):
         )
 
 
-def test_an_instance_with_an_unknown_key_is_refused(read_json):
+def test_an_instance_with_an_unknown_key_is_refused_when_read_strictly(read_json):
     with pytest.raises(UnexpectedDocumentField):
         SceneDraft.from_json(
-            read_json("scene_builder/invalid/draft_with_unknown_instance_key.json")
+            read_json("scene_builder/invalid/draft_with_unknown_instance_key.json"),
+            strict=True,
         )
 
 

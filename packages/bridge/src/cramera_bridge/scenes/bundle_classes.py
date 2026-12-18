@@ -140,7 +140,7 @@ class BundleClasses:
         :return: The file written.
         """
         scene_file = self.scene_file()
-        scene = scene_file.read(SceneDescription)
+        scene = scene_file.read(SceneDescription, strict=True)
         scene.classes = self.classes(scene)
         scene.annotations = self.annotations()
         scene_file.write(scene)

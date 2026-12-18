@@ -1,18 +1,12 @@
 """
-How the protocol's documents write a moment.
+Moved to cramtract: ``cramera_protocol.timestamps`` is :mod:`cramtract.timestamps`,
+every name of it included, so existing imports keep working.
+
+Import it from cramtract in new code.
 """
 
-from __future__ import annotations
+import sys
 
-from datetime import datetime
+import cramtract.timestamps
 
-# %% timestamps
-
-
-def utc_stamp(moment: datetime) -> str:
-    """
-    :param moment: A moment in UTC.
-    :return: The moment as an ISO 8601 date and time to the second, with ``Z`` for UTC,
-        such as ``2026-12-02T13:00:00Z``.
-    """
-    return moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+sys.modules[__name__] = cramtract.timestamps

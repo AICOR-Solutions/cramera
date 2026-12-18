@@ -1,7 +1,10 @@
 """
-Robot task demos the laboratory runs on request, such as the PR2 vessel transfer:
+Robot task demos the laboratory runs on request, such as the PR2 vessel transfer: the
+laboratory plugin's routes, and whether a demo runs and how it ended.
 
-which demos there are, whether one runs, how it ended, and the recording it saved.
+Which demos there are, how the transfer command is called and the recording each saves
+are part of the contract with CRAM and live in :mod:`cramtract.laboratory.runs`; they
+are re-exported here so existing imports keep working.
 """
 
 from __future__ import annotations
@@ -11,7 +14,12 @@ from enum import StrEnum
 
 from typing_extensions import Optional
 
-from cramera_protocol.document import JsonDocument, document_field
+from cramtract.document import JsonDocument, document_field
+from cramtract.laboratory.runs import (
+    TransferOption,
+    TaskRecording,
+    LaboratoryDemo,
+)
 
 # %% runs
 
@@ -24,60 +32,6 @@ class LaboratoryTask(StrEnum):
     COMMAND = "cramera_bridge.laboratory.command"
     """
     Runs one of the laboratory's robot demos, given the laboratory bundle's path.
-    """
-
-
-class TransferOption(StrEnum):
-    """
-    The transfer command's laboratory input.
-    """
-
-    BUNDLE = "--bundle"
-    """
-    The directory of the laboratory scene bundle.
-    """
-
-    PREVIEW = "--preview"
-    """
-    Prepare the initial robot laboratory in this local scenes directory.
-    """
-
-    RECORDING = "--recording"
-    """
-    The name under which this run saves its recording.
-    """
-
-    LIVE_URL_FILE = "--live-url-file"
-    """
-    The local file receiving the started live publisher's URL.
-    """
-
-    PORT = "--port"
-    """
-    The live publisher's port; zero selects an available local port.
-    """
-
-    DEMO = "--demo"
-    """
-    Which robot demo runs, a :class:`LaboratoryDemo` value; the vessel transfer by
-    default.
-    """
-
-
-class TaskRecording(StrEnum):
-    """
-    The recorded results of the laboratory's native tasks.
-    """
-
-    TRANSFER = "aicor_medical_lab_pr2_transfer"
-    """
-    A PR2 carries the vessel from A1 to A3.
-    """
-
-    WORKFLOW = "aicor_medical_lab_pr2_workflow"
-    """
-    A PR2 re-sorts the rack, stores a vessel in the refrigerator and loads a balanced
-    pair into the centrifuge.
     """
 
 
@@ -105,37 +59,6 @@ class DemoRoute(StrEnum):
     """
     The viewer's local proxy for the running demo's live read routes.
     """
-
-
-class LaboratoryDemo(StrEnum):
-    """
-    The robot demos the laboratory page offers; each value names the demo's routes.
-    """
-
-    TRANSFER = "transfer"
-    """
-    A PR2 carries a vessel from one rack slot to another.
-    """
-
-    WORKFLOW = "workflow"
-    """
-    A PR2 re-sorts the rack, stores a vessel in the refrigerator and loads a balanced
-    pair into the centrifuge, driving between them.
-    """
-
-    @property
-    def recording(self) -> TaskRecording:
-        """
-        The recording the demo saves.
-        """
-        return TaskRecording[self.name]
-
-    def route(self, route: DemoRoute) -> str:
-        """
-        :param route: One of the routes every demo answers.
-        :return: The demo's own route, below the laboratory's prefix.
-        """
-        return f"{self.value}/{route.value}"
 
 
 class TaskRunState(StrEnum):

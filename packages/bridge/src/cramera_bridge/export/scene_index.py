@@ -92,7 +92,7 @@ class SceneIndexFile:
         if not self.path.is_file():
             return None
         try:
-            return DocumentFile(self.path).read(SceneIndex)
+            return DocumentFile(self.path).read(SceneIndex, strict=True)
         except (ValueError, ProtocolError):
             self.path.rename(self.backup_path())
             return None

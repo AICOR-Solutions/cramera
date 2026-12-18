@@ -69,14 +69,17 @@ def test_the_live_bundle_is_written_once_per_model(publisher, kitchen, locations
 def another_versions_scene(scene: dict) -> str:
     """
     :param scene: A written ``scene.json``.
-    :return: The same scene as another version of cramera writes it, with a key this
-        version does not know in a part that keeps no unknown keys.
+    :return: The same scene as another version of cramera writes it, with a value of a
+        type this version does not read: an object identified by a number. A key this
+        version does not know is dropped on reading, so it would not do.
     """
-    objects = [{**entry, "keyOfAnotherVersion": 1} for entry in scene["objects"]]
+    objects = [{**entry, "id": 1} for entry in scene["objects"]]
     return json.dumps({**scene, "objects": objects})
 
 
-@pytest.mark.parametrize("valid_json", [True, False], ids=["unknown key", "no JSON"])
+@pytest.mark.parametrize(
+    "valid_json", [True, False], ids=["value of another type", "no JSON"]
+)
 def test_a_live_bundle_that_cannot_be_read_is_written_again(
     publisher, locations, valid_json, caplog, monkeypatch
 ):

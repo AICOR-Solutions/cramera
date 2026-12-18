@@ -31,19 +31,6 @@ def tracy_like() -> RobotReach:
     )
 
 
-def test_a_point_within_an_arms_sphere_may_be_reached_and_one_beyond_every_arm_not():
-    reach = tracy_like()
-    assert reach.reaches(Vector3(0.6, 0.2, 0.9))
-    assert reach.reaches(Vector3(0.6, -0.6, 0.9))
-    assert not reach.reaches(Vector3(1.5, 0.1, 0.0))
-
-
-def test_a_marker_rests_on_the_table_above_it_and_on_the_floor_beside_it():
-    reach = tracy_like()
-    assert reach.surface_height(0.6, 0.3) == 0.88
-    assert reach.surface_height(1.5, 0.1) == 0.0
-
-
 def test_the_reach_survives_its_json_and_the_browser_reads_its_keys():
     reach = tracy_like()
     assert RobotReach.from_json(reach.to_json()) == reach

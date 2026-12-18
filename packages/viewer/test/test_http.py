@@ -44,7 +44,7 @@ from cramera.http.server import (
     ViewerHttpServer,
 )
 from cramera_protocol.bundle.index import SceneIndex
-from cramera_protocol.exceptions import MissingDocumentField
+from cramera_protocol.exceptions import MissingDocumentField, UnexpectedDocumentField
 from cramera_protocol.viewer import ErrorKey, ViewerRoute
 
 LOCAL_HOST = {Header.HOST: "127.0.0.1:8711"}
@@ -154,6 +154,14 @@ def test_a_request_reads_its_body_as_a_protocol_document():
     index = posted("scene_index.json").document(SceneIndex)
     expected = json.loads((REQUESTS / "scene_index.json").read_text(encoding="utf-8"))
     assert index == SceneIndex.from_json(expected)
+
+
+def test_a_request_body_with_a_key_its_document_does_not_declare_is_refused():
+    index = json.loads((REQUESTS / "scene_index.json").read_text(encoding="utf-8"))
+    body = json.dumps({**index, "keyOfALaterVersion": 1}).encode("utf-8")
+    request = Request(method=HttpMethod.POST, path="/", body=body)
+    with pytest.raises(UnexpectedDocumentField):
+        request.document(SceneIndex)
 
 
 @pytest.mark.parametrize("file_name", ["truncated.json", "not_utf8.json"])

@@ -19,8 +19,8 @@ from pathlib import Path
 
 from typing_extensions import Any, Dict, List, Mapping, Optional, Self
 
-from cramera_protocol.document import JsonDocument, document_field, extension_field
-from cramera_protocol.version import UNVERSIONED, ProtocolVersion
+from cramtract.document import JsonDocument, document_field, extension_field
+from cramtract.version import UNVERSIONED, ProtocolVersion
 
 # %% names
 

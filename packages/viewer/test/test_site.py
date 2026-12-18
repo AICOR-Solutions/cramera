@@ -30,7 +30,8 @@ from cramera_protocol.bundle.files import BundleFile
 from cramera_protocol.bundle.index import InvalidSceneName, SceneIndex
 from cramera_protocol.bundle.scene import SceneDescription, SceneKey
 from cramera_protocol.bundle.trajectory import Trajectory, TrajectoryKey
-from cramera_protocol.version import CURRENT_VERSION
+from cramera_protocol.exceptions import UnexpectedDocumentField
+from cramera_protocol.version import CURRENT_VERSION, ProtocolVersion
 from cramera_protocol.viewer import BuildStamp, Serving, ViewerInfo, ViewerRoute
 
 from .conftest import DATASET
@@ -73,6 +74,22 @@ def test_an_upgraded_bundle_declares_the_current_version_and_current_keys(
         json.loads((early_recording / BundleFile.TRAJECTORY).read_text())
     )
     assert Trajectory.from_json(trajectory) == original
+
+
+def test_a_bundle_of_a_later_minor_version_with_keys_it_does_not_know_is_refused(
+    early_recording, tmp_path
+):
+    scene_file = early_recording / BundleFile.SCENE
+    scene = json.loads(scene_file.read_text(encoding="utf-8"))
+    later = ProtocolVersion(
+        major=CURRENT_VERSION.major, minor=CURRENT_VERSION.minor + 7
+    )
+    scene[SceneKey.FORMAT_VERSION] = later.to_json()
+    scene[SceneKey.ROBOT] = {**scene[SceneKey.ROBOT], "massKg": 1.0}
+    scene_file.write_text(json.dumps(scene), encoding="utf-8")
+    destination = tmp_path / "upgraded"
+    with pytest.raises(UnexpectedDocumentField):
+        BundleUpgrade(early_recording, destination).run()
 
 
 def test_labels_are_written_and_absent_labels_kept(early_recording, tmp_path):
