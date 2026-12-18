@@ -191,7 +191,8 @@ function isEnded(status) {
 function isOfRun(status, run) {
   return (
     status[StoredRunReplayStatusKey.DATABASE] === run[StoredRunChoiceKey.DATABASE] &&
-    status[StoredRunReplayStatusKey.RUN] === run[StoredRunChoiceKey.IDENTIFIER]
+    status[StoredRunReplayStatusKey.RUN] === run[StoredRunChoiceKey.IDENTIFIER] &&
+    status[StoredRunReplayStatusKey.SCENE] === run[StoredRunChoiceKey.SCENE]
   );
 }
 

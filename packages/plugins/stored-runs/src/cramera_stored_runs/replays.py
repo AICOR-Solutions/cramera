@@ -76,9 +76,10 @@ def in_a_thread(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name=REPLAY_THREAD, daemon=True).start()
 
 
-ReplayKey = Tuple[str, str]
+ReplayKey = Tuple[str, str, str]
 """
-A replay's run: its database, as a listing shows it, and its identifier.
+A replay's run: its database, as a listing shows it, its identifier and the bundle it is
+replayed into, which tells a replay of the whole run from the replays of its time spans.
 """
 
 
@@ -87,7 +88,7 @@ def key_of(status: StoredRunReplayStatus) -> ReplayKey:
     :param status: The state of a replay.
     :return: Its run.
     """
-    return status.database, status.run
+    return status.database, status.run, status.scene
 
 
 @dataclass

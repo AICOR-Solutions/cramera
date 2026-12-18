@@ -102,6 +102,18 @@ class TimeSpan:
         if self.start is not None and self.end is not None and self.end < self.start:
             raise InvalidTimeSpan(self.start, self.end)
 
+    def label(self) -> str:
+        """
+        :return: The span as words a bundle name may hold, such as ``from-10.5-to-20``;
+            empty for a span that cuts nothing.
+        """
+        parts = [
+            f"{word}-{value:g}"
+            for word, value in (("from", self.start), ("to", self.end))
+            if value is not None
+        ]
+        return "-".join(parts)
+
     def stretch(self, moments: Sequence[StoredMoment]) -> Tuple[float, float]:
         """
         :param moments: The moments of a run, in the order of their simulated time.
