@@ -4,6 +4,7 @@ Registering bundles in a scenes directory's index.
 
 from __future__ import annotations
 
+import json
 import shutil
 
 from cramera_bridge.documents import DocumentFile
@@ -39,3 +40,12 @@ def test_a_broken_index_is_kept_as_a_backup(tmp_path):
     [backup] = tmp_path.glob(f"{ScenesDirectoryFile.INDEX}{BACKUP_SUFFIX}-*")
     assert backup.read_bytes() == BROKEN_INDEX.read_bytes()
     assert [entry.name for entry in index.scenes] == ["run"]
+
+
+def test_an_index_with_keys_of_a_later_version_is_kept_as_a_backup(tmp_path):
+    path = tmp_path / ScenesDirectoryFile.INDEX
+    later = json.dumps({"scenes": [{"name": "kept", "keyOfALaterVersion": 1}]})
+    path.write_text(later, encoding="utf-8")
+    SceneIndexFile(tmp_path).register(SceneIndexEntry(name="run"))
+    [backup] = tmp_path.glob(f"{ScenesDirectoryFile.INDEX}{BACKUP_SUFFIX}-*")
+    assert backup.read_text(encoding="utf-8") == later

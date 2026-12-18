@@ -227,7 +227,7 @@ class SavedBundle:
         )
         trajectory_file.write(trajectory)
         statecharts_file = DocumentFile(self.directory / BundleFile.STATECHARTS)
-        statecharts = statecharts_file.read_if_present(Statecharts)
+        statecharts = statecharts_file.read_if_present(Statecharts, strict=True)
         if statecharts is not None:
             statecharts.frames = statecharts.frames[kept]
             statecharts_file.write(statecharts)
@@ -243,7 +243,7 @@ class SavedBundle:
                 indent=None,
             )
         scene_file = DocumentFile(self.directory / BundleFile.SCENE)
-        scene = scene_file.read(SceneDescription)
+        scene = scene_file.read(SceneDescription, strict=True)
         first_poses = trajectory.objects[0] if trajectory.objects else {}
         scene = replace(
             scene,
