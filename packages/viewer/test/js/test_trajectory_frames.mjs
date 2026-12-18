@@ -61,6 +61,15 @@ test('poses of the robot, its instances and its objects are read per frame', () 
   assert.equal(frames.objectPoses(1).size, 0);
 });
 
+test('the cameras are placed per frame, nowhere in a recording without them', () => {
+  const pose = [1, 0, 1.5, 0, 0, 0, 1];
+  const trajectory = { [TrajectoryKey.FRAMES]: [{}, {}], [TrajectoryKey.FRAMES_PER_SECOND]: 10, [TrajectoryKey.CAMERA_POSES]: [{ kinect: pose }] };
+  const frames = new TrajectoryFrames({}, trajectory);
+  assert.deepEqual(frames.cameraPoses(0), { kinect: pose });
+  assert.deepEqual(frames.cameraPoses(1), {});
+  assert.deepEqual(new TrajectoryFrames(CELL_SCENE, CELL_TRAJECTORY).cameraPoses(0), {});
+});
+
 test('the step of a frame is found from the scene segments', () => {
   const scene = { [SceneKey.FRAMES_PER_SECOND]: 1, [SceneKey.SEGMENTS]: [{ step: 'park', start: 0, end: 4 }, { step: 'pick', start: 5, end: 9 }] };
   const frames = new TrajectoryFrames(scene, { [TrajectoryKey.FRAMES]: [] });

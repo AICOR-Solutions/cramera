@@ -111,6 +111,12 @@ class PageStorageKey(StrEnum):
     Whether a person folded the query slot to its heading.
     """
 
+    ROBOT_CAMERA = "cramera.robot-camera"
+    """
+    The prefix of the keys that keep where a person placed a robot camera's inset and
+    how wide they made it, followed by a dot and the camera's name.
+    """
+
     VIEW = "cramera.view"
     """
     The scene a tab's scene page showed last, with its camera and selection, so the
