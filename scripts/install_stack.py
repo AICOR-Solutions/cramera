@@ -396,11 +396,27 @@ class StackInstallation:
             [self.uv, "pip", "uninstall", "--python", str(self.python())]
             + list(RENAMED_DISTRIBUTIONS)
         )
-        self.run(
-            [self.uv, "pip", "install", "--python", str(self.python())]
-            + self.requirements()
-        )
+        self.run(self.install_command())
         self.run([str(self.python()), "-c", self.import_check()])
+
+    def install_command(self) -> List[str]:
+        """
+        :return: The one ``uv pip install`` call installing everything editable.
+            It ignores the ``[tool.uv.sources]`` of the packages it installs: the CRAM
+            workspace names there the commit of this repository cramera-bridge was
+            built on, as a git source of ``cramera`` and ``cramera-protocol``, which
+            uv refuses next to the editable checkout of this repository it installs
+            instead. Every other source there is a workspace member, which this call
+            installs editable as well.
+        """
+        return [
+            self.uv,
+            "pip",
+            "install",
+            "--python",
+            str(self.python()),
+            "--no-sources",
+        ] + self.requirements()
 
     def import_check(self) -> str:
         """
