@@ -1586,7 +1586,7 @@ class PipelineNodeKey(StrEnum):
 
     TICKS = "ticks"
     """
-    How many ticks reached the node.
+    How many ticks reached the node, but for those it only went on running in.
     """
 
     MESSAGE = "message"
@@ -1640,8 +1640,9 @@ class PipelineNode(JsonDocument):
 
     ticks: int = document_field(PipelineNodeKey.TICKS, default=0)
     """
-    How many ticks reached the node since the pipeline is followed, so a page that reads
-    less often than RoboKudo ticks sees that it ran in between.
+    How many ticks reached the node since the pipeline is followed, but for those it
+    only went on running in, so a page that reads less often than RoboKudo ticks sees
+    that it ran in between.
     """
 
     message: str = document_field(PipelineNodeKey.MESSAGE, default="")

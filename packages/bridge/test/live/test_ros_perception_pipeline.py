@@ -212,6 +212,14 @@ def test_a_node_counts_the_ticks_that_reached_it(pipeline):
     assert node.ticks == 2
 
 
+def test_a_node_that_goes_on_running_leaves_the_pipeline_as_it_was(pipeline):
+    # An idle RoboKudo publishes its waiting tree again every two seconds.
+    pipeline.observe(tree(Behaviour.RUNNING))
+    before = pipeline.nodes
+    pipeline.observe(tree(Behaviour.RUNNING))
+    assert pipeline.nodes == before
+
+
 # %% published
 
 

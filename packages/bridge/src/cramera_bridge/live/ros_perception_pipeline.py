@@ -121,6 +121,8 @@ class RoboKudoPipeline:
         )
         if before is None:
             return node
+        if node.status == before.status == PlanNodeStatus.RUNNING:
+            node.ticks = 0
         node.ticks += before.ticks
         if node.status == PlanNodeStatus.CREATED and before.status in FINISHED:
             node.status, node.message = before.status, before.message
