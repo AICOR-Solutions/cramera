@@ -586,6 +586,9 @@ which this repository was mirrored until 22 Oct 2026.
   robot in the builder keeps its height.
 
 ### Fixed
+- **A cramera-bridge without the question engine's contract no longer breaks the
+  questions plugin.** The plugin reports the missing module, as it does for a missing
+  krrood, instead of failing to load its routes.
 - **A step that takes hold of something is given a free arm.** A step whose action
   closes a gripper on something (a pick-up, a grasp, opening or closing by a handle)
   and leaves its arm to be chosen took the arm already holding the object it acts on,
@@ -948,6 +951,17 @@ which this repository was mirrored until 22 Oct 2026.
   meshes are now found beside the URDF.
 
 ### Changed
+- **cramera-bridge is a package of this repository again.** It was moved into the CRAM
+  workspace, and two copies would drift apart, so it now lives only here: `packages/bridge`
+  holds the workspace's latest state, including the question engine's contract, the Franka
+  Mobile FR3 Duo among the pinned robots and `cramera_bridge.laboratory`, which the move
+  had left behind. `scripts/install_stack.py` installs it from this repository again, and
+  `packages/bridge/test/test_cram_boundary.py` allows the CRAM imports only there.
+- **The questions plugin asks a question engine of its own.** It hands every request to a
+  `QuestionEngine` that takes and gives JSON, reads each answer as the protocol's
+  document, and refuses an answer that breaks the protocol. cramera-bridge's question
+  engine is adapted in `cramera_questions.bridge_engine`, imported only where it and
+  krrood are installed, so the routes and their tests need no CRAM workspace.
 - **On the real robot, a profile's skills are all its plans may do.** A step naming no
   skill, as in a plan written by hand, passed the check for unoffered skills whatever
   its action. Attached to the real robot, such a step now fails the validation unless
