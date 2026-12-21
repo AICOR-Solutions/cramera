@@ -154,6 +154,11 @@ class LiveStateKey(StrEnum):
     The version of the collision checks.
     """
 
+    CAMERA_POSES = "cameraPoses"
+    """
+    The poses of the robot cameras.
+    """
+
 
 @dataclass(kw_only=True)
 class LiveState(JsonDocument):
@@ -209,6 +214,13 @@ class LiveState(JsonDocument):
     )
     """
     The version of the collision checks; a reader fetches them when it changes.
+    """
+
+    camera_poses: Dict[str, Pose] = document_field(
+        LiveStateKey.CAMERA_POSES, default_factory=dict
+    )
+    """
+    The world pose of each robot camera's optical frame, by camera name.
     """
 
 

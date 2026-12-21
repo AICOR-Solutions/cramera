@@ -29,8 +29,11 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
 from semantic_digital_twin.world_description.connections import ScrewAxisConnection
 from semantic_digital_twin.world_description.geometry import Box, Color, Scale
 
+from cramera_protocol.bundle.scene import ModelKey
+
 from ..dataset.worlds import (
     BRICKS_TEXTURE,
+    CollidingBoxes,
     CUP_MESH,
     PACKAGED_CUP,
     UV_MAPPED_MESH,
@@ -56,6 +59,12 @@ def test_free_objects_are_left_out_of_the_environment(kitchen, tmp_path):
     assert bundle.robot is None
 
 
+def test_the_environment_names_no_cameras(kitchen, tmp_path):
+    bundle = WorldModels(kitchen.world, tmp_path, MESH_DIRECTORY).write([], None)
+    [environment] = bundle.models
+    assert environment.cameras is None
+
+
 @pytest.fixture(scope="module")
 def robot_bundle(robot_world, tmp_path_factory):
     directory = tmp_path_factory.mktemp("robot_bundle")
@@ -78,6 +87,21 @@ def test_the_selected_robot_carries_its_parts(robot_world, robot_bundle):
     assert robot_bundle.robot.part_annotations == parts
     assert robot_bundle.robot.base_body == str(robot_world.robot.root.name)
     assert robot_bundle.robot.parts == {part.name: part.links for part in parts}
+
+
+def test_each_robot_model_carries_its_label_and_cameras(robot_world, robot_bundle):
+    cameras = RobotParts(robot_world.world, robot_world.robot).camera_descriptions()
+    [robot_model] = [model for model in robot_bundle.models if model.robot]
+    assert robot_model.cameras == cameras
+    assert robot_model.label == RobotRoster.label(robot_world.robot)
+
+
+def test_a_robot_without_cameras_names_none(tmp_path):
+    # readers from before robot cameras read the model as they always did
+    boxes = CollidingBoxes.build()
+    bundle = WorldModels(boxes.world, tmp_path, MESH_DIRECTORY).write([], boxes.robot)
+    [robot_model] = [model for model in bundle.models if model.robot]
+    assert ModelKey.CAMERAS not in robot_model.to_json()
 
 
 def test_the_bundle_names_the_class_of_each_entity(robot_world, robot_bundle):
