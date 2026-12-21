@@ -197,15 +197,20 @@ export class SceneView {
       this.#previousTime = time;
       if (onTick(seconds)) this.#needsRender = true;
       if (this.controls.update()) this.#needsRender = true;
-      if (this.#needsRender) {
-        this.#needsRender = false;
-        if (this.#composer) this.#composer.render();
-        else this.renderer.render(this.scene, this.camera);
-        for (const listener of this.#renderListeners) listener();
-      }
+      if (this.#needsRender) this.#render();
       this.#animationFrame = requestAnimationFrame(loop);
     };
     this.#animationFrame = requestAnimationFrame(loop);
+  }
+
+  /**
+   * Draw the scene now and tell the listeners.
+   */
+  #render() {
+    this.#needsRender = false;
+    if (this.#composer) this.#composer.render();
+    else this.renderer.render(this.scene, this.camera);
+    for (const listener of this.#renderListeners) listener();
   }
 
   /**
@@ -348,7 +353,8 @@ export class SceneView {
   }
 
   /**
-   * Fit the renderer and camera to the container.
+   * Fit the renderer and camera to the container, and draw at once: a new size empties
+   * the canvas, and the browser would show it empty until the next animation frame.
    */
   #resize() {
     const width = Math.max(this.#container.clientWidth, 1);
@@ -357,7 +363,7 @@ export class SceneView {
     this.#composer?.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.requestRender();
+    this.#render();
   }
 
   /**
