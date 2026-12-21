@@ -1584,6 +1584,11 @@ class PipelineNodeKey(StrEnum):
     Whether the last tick reached the node.
     """
 
+    TICKS = "ticks"
+    """
+    How many ticks reached the node.
+    """
+
     MESSAGE = "message"
     """
     What the node says about its status.
@@ -1593,7 +1598,8 @@ class PipelineNodeKey(StrEnum):
 @dataclass(kw_only=True)
 class PipelineNode(JsonDocument):
     """
-    One node of a perception pipeline, such as an annotator, as the last tick left it.
+    One node of a perception pipeline, such as an annotator, as the last tick that
+    reached it left it.
     """
 
     identifier: str = document_field(PipelineNodeKey.IDENTIFIER)
@@ -1630,6 +1636,12 @@ class PipelineNode(JsonDocument):
     ticked: bool = document_field(PipelineNodeKey.TICKED, default=False)
     """
     Whether the last tick reached the node.
+    """
+
+    ticks: int = document_field(PipelineNodeKey.TICKS, default=0)
+    """
+    How many ticks reached the node since the pipeline is followed, so a page that reads
+    less often than RoboKudo ticks sees that it ran in between.
     """
 
     message: str = document_field(PipelineNodeKey.MESSAGE, default="")

@@ -5,6 +5,7 @@
       "name": "Pipeline",
       "status": "RUNNING",
       "ticked": true,
+      "ticks": 4,
       "message": "",
       "kind": "parallel",
       "policy": "OnAll"
@@ -15,6 +16,7 @@
       "name": "ImagePreprocessor",
       "status": "SUCCEEDED",
       "ticked": false,
+      "ticks": 1,
       "message": "Processing took 0.0021s",
       "kind": "behaviour"
     },
@@ -24,6 +26,7 @@
       "name": "PlaneAnnotator",
       "status": "RUNNING",
       "ticked": true,
+      "ticks": 3,
       "message": "",
       "kind": "behaviour"
     }

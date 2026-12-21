@@ -24,6 +24,8 @@ import {
   PageState,
   PageStateAttribute,
   PerceptionPipelineKey,
+  PipelineNodeKey,
+  PipelineNodeKind,
   RecordingSaveRequestKey,
   RecordingState,
   RecordingStatusKey,
@@ -463,6 +465,27 @@ test('the perception pipeline is read when the publisher follows one, over the u
   assert.deepEqual(calls.filter(([kind]) => kind === 'pipeline'), [['pipeline', pipeline]]);
 });
 
+test('the perception pipeline is not read when the publisher follows none, nor shown once disconnected', async () => {
+  const bare = fakeClient({ [LiveRoute.INFO]: INFO });
+  const quiet = new LiveSession(bare.client, new ManualTimers(), new EventBus(), recordingListener().listener);
+  await quiet.pollInfo();
+  await quiet.pollPerceptionPipeline();
+  assert.deepEqual(bare.reads, [LiveRoute.INFO]);
+  let answer;
+  const { client } = fakeClient({
+    [LiveRoute.INFO]: { ...INFO, [LiveInfoKey.CAPABILITIES]: [Capability.PERCEPTION_PIPELINE] },
+    [LiveRoute.PERCEPTION_PIPELINE]: () => new Promise((resolve) => { answer = resolve; }),
+  });
+  const { calls, listener } = recordingListener();
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), listener);
+  await session.pollInfo();
+  const reading = session.pollPerceptionPipeline();
+  session.stop();
+  answer({ [PerceptionPipelineKey.NODES]: [] });
+  await reading;
+  assert.deepEqual(calls.filter(([kind]) => kind === 'pipeline'), []);
+});
+
 test('the live client reads and posts relative to the publisher address', async () => {
   const requests = [];
   const fetch = async (url, init) => { requests.push({ url, init }); return { ok: true, headers: new Map(), json: async () => ({}) }; };
@@ -769,10 +792,11 @@ test('a publisher that names no bundle yet is asked to bundle its world', async 
 
 /**
  * The scene page's application on a fake document, with the elements it looks up by id,
- * a viewer that never answers and a publisher that never answers.
- * @returns {{application: Application, document: FakeDocument, line: Object}}
+ * a viewer that never answers and a publisher that never answers unless told how.
+ * @param {function(string): Promise<Object>} [fetch] How the publisher answers.
+ * @returns {{application: Application, document: FakeDocument, line: Object, timers: ManualTimers}}
  */
-function scenePage() {
+function scenePage(fetch = () => new Promise(() => {})) {
   const document = new FakeDocument();
   const byId = new Map();
   document.getElementById = (id) => {
@@ -784,9 +808,10 @@ function scenePage() {
   const location = { href: 'http://localhost:8711/' };
   const history = { replaceState: (_state, _title, address) => { location.href = String(address); } };
   const silent = () => new Promise(() => {});
+  const timers = new ManualTimers();
   const api = { url: (route) => new URL(route.replace(/^\//, ''), location.href).href, sceneJson: silent };
-  const application = new Application(elements, api, location, history, silent, new ManualTimers(), new FakeStorage());
-  return { application, document, line: elements.statusLine };
+  const application = new Application(elements, api, location, history, fetch, timers, new FakeStorage());
+  return { application, document, line: elements.statusLine, timers };
 }
 
 test('disconnecting while the page waits for the publisher ends the waiting', () => {
@@ -797,6 +822,25 @@ test('disconnecting while the page waits for the publisher ends the waiting', ()
   assert.equal(document.documentElement.dataset[PageStateAttribute.STATE], PageState.READY);
   assert.equal(line.classList.contains(BUSY_CLASS), false);
   assert.doesNotMatch(line.textContent, /Waiting/);
+});
+
+test('the scene page draws the perception pipeline the publisher follows', async () => {
+  const node = { [PipelineNodeKey.IDENTIFIER]: 'a', [PipelineNodeKey.NAME]: 'PlaneAnnotator', [PipelineNodeKey.KIND]: PipelineNodeKind.BEHAVIOUR, [PipelineNodeKey.STATUS]: 'RUNNING' };
+  const answers = {
+    [LiveRoute.INFO]: { ...INFO, [LiveInfoKey.CAPABILITIES]: [Capability.PERCEPTION_PIPELINE] },
+    [LiveRoute.PERCEPTION_PIPELINE]: { [PerceptionPipelineKey.NODES]: [node] },
+  };
+  const fetch = async (url) => ({ ok: true, headers: new Map(), json: async () => answers[Object.keys(answers).find((route) => url.endsWith(route))] ?? {} });
+  const { application, document, timers } = scenePage(fetch);
+  const drawn = [];
+  const create = document.createElementNS.bind(document);
+  document.createElementNS = (...names) => { drawn.push(create(...names)); return drawn.at(-1); };
+  application.connectLive('http://localhost:8765');
+  await settledLive();
+  for (const { callback } of [...timers.intervals.values()]) callback();
+  await settledLive();
+  assert.deepEqual(drawn.filter((element) => element.tagName === 'text').map((text) => text.textContent), ['PlaneAnnotator']);
+  application.disconnectLive();
 });
 
 test('disconnecting while a scene still loads leaves the line to the scene', () => {

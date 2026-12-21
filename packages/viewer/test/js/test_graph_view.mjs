@@ -192,6 +192,17 @@ test('the legend sits beside the drawing in the flow of the view, not over the g
   assert.ok(order.indexOf('legend') > order.indexOf('graph-controls'));
 });
 
+test('only the perception pipeline fades, and a chosen node keeps its outline while it is lit', () => {
+  const css = readFileSync(new URL('../../src/cramera/web/styles/viewer.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/^([^{}\n]*\.graph-(?:node|edge)[^{}\n]*)\{([^}]*)\}/gm)].map(([, selector, body]) => ({ selector, body }));
+  const fading = rules.filter(({ body }) => /transition: (?!none)/.test(body));
+  assert.ok(fading.length);
+  for (const { selector } of fading) assert.ok(selector.split(',').every((part) => part.trim().startsWith('.perception-view ')), selector);
+  for (const { body } of fading.filter(({ selector }) => selector.includes('.graph-edge'))) assert.doesNotMatch(body, /stroke-width/);
+  const outlines = rules.filter(({ body }) => /stroke:/.test(body)).map(({ selector }) => selector);
+  assert.ok(outlines.findLastIndex((selector) => selector.includes('.selected circle')) > outlines.findLastIndex((selector) => selector.includes('.active circle')));
+});
+
 // %% controls
 
 test('the buttons zoom around the middle, fit the graph again and fill the window', () => {

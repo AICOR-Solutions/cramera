@@ -63,9 +63,10 @@ offered, and the recording lists them in `scene.json`. The viewer's Segmind tab 
 timeline read nothing but these documents.
 
 RoboKudo runs beside a live run and is reached over ROS alone.
-`cramera_bridge.live.ros_perception_pipeline` keeps the newest snapshot of its behaviour
-tree as a `PerceptionPipeline`, served on `LiveRoute.PERCEPTION_PIPELINE` while
-`Capability.PERCEPTION_PIPELINE` is offered.
+`cramera_bridge.live.ros_perception_pipeline` follows its behaviour tree as a
+`PerceptionPipeline`, served on `LiveRoute.PERCEPTION_PIPELINE` while
+`Capability.PERCEPTION_PIPELINE` is offered. RoboKudo resets its tree right after a
+query, so each node keeps how it finished until it runs again.
 
 A process that resolves the open parts of its plans hands the live publisher
 `PlanResolutions` and `QuerySteps` documents (`cramera_protocol.resolutions`,

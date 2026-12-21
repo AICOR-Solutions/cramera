@@ -25,6 +25,8 @@ from cramera.http.messages import HttpMethod
 from cramera_bridge.live.plan import PlanNodeStatus
 from cramera_bridge.live.ros_perception_images import RoboKudoImageListener
 from cramera_bridge.live.ros_perception_pipeline import RoboKudoPipeline
+from cramera_bridge.questions.workspace_classes import WorkspaceClassIndex
+from cramera_bridge.visualization import LiveVisualization
 from cramera_protocol.live import Capability, LiveRoute
 from cramera_protocol.live_messages import PerceptionPipeline, PipelineNodeKind
 
@@ -138,24 +140,76 @@ def test_the_pipeline_shows_the_tree_as_the_last_tick_left_it(snapshots, pipelin
     wait_until(lambda: not pipeline.current().nodes)
 
 
-def test_a_tick_that_changes_only_messages_leaves_the_pipeline_unchanged(pipeline):
-    def tree(message: str, status: int) -> BehaviourTree:
-        return BehaviourTree(
-            behaviours=[
-                Behaviour(
-                    name="VisManager",
-                    own_id=identity(1),
-                    status=status,
-                    message=message,
-                )
-            ]
-        )
+def tree(status: int, message: str = "", is_active: bool = True) -> BehaviourTree:
+    """
+    :return: A tree of one annotator, as a tick left it.
+    """
+    return BehaviourTree(
+        behaviours=[
+            Behaviour(
+                name="PlaneAnnotator",
+                own_id=identity(1),
+                status=status,
+                message=message,
+                is_active=is_active,
+            )
+        ]
+    )
 
-    pipeline.observe(tree("took 0.0000s", Behaviour.RUNNING))
-    pipeline.observe(tree("took 0.0001s", Behaviour.RUNNING))
-    assert pipeline.latest.behaviours[0].message == "took 0.0000s"
-    pipeline.observe(tree("took 0.0002s", Behaviour.SUCCESS))
-    assert pipeline.latest.behaviours[0].message == "took 0.0002s"
+
+def test_a_message_that_changes_alone_is_shown(pipeline):
+    pipeline.observe(tree(Behaviour.RUNNING, "Waiting for incoming sensor data ..."))
+    pipeline.observe(tree(Behaviour.RUNNING, "Waiting for a valid acquisition ..."))
+    (node,) = pipeline.nodes
+    assert node.message == "Waiting for a valid acquisition ..."
+
+
+@pytest.mark.parametrize(
+    "finished, shown",
+    [
+        (Behaviour.FAILURE, PlanNodeStatus.FAILED),
+        (Behaviour.SUCCESS, PlanNodeStatus.SUCCEEDED),
+    ],
+)
+def test_a_node_keeps_how_it_finished_until_it_runs_again(pipeline, finished, shown):
+    pipeline.observe(tree(finished, "No plane found"))
+    pipeline.observe(tree(Behaviour.INVALID, is_active=False))
+    (node,) = pipeline.nodes
+    assert (node.status, node.message, node.ticked) == (shown, "No plane found", False)
+    pipeline.observe(tree(Behaviour.RUNNING))
+    (node,) = pipeline.nodes
+    assert (node.status, node.message) == (PlanNodeStatus.RUNNING, "")
+    pipeline.observe(tree(Behaviour.INVALID, is_active=False))
+    (node,) = pipeline.nodes
+    assert node.status == PlanNodeStatus.CREATED
+
+
+def test_a_failure_reset_while_the_node_is_busy_is_not_missed(snapshots, pipeline):
+    busy, released = threading.Event(), threading.Event()
+
+    def keep_busy() -> None:
+        timer.cancel()
+        busy.set()
+        released.wait(DELIVERY_TIMEOUT_SECONDS)
+
+    snapshots.publish(tree(Behaviour.RUNNING))
+    wait_until(lambda: pipeline.nodes)
+    timer = pipeline.node.create_timer(POLL_SECONDS, keep_busy)
+    assert busy.wait(DELIVERY_TIMEOUT_SECONDS)
+    snapshots.publish(tree(Behaviour.FAILURE, "No plane found"))
+    snapshots.publish(tree(Behaviour.INVALID, is_active=False))
+    threading.Event().wait(POLL_SECONDS)
+    released.set()
+    wait_until(lambda: not pipeline.nodes[0].ticked)
+    assert pipeline.nodes[0].status == PlanNodeStatus.FAILED
+
+
+def test_a_node_counts_the_ticks_that_reached_it(pipeline):
+    pipeline.observe(tree(Behaviour.SUCCESS))
+    pipeline.observe(tree(Behaviour.INVALID, is_active=False))
+    pipeline.observe(tree(Behaviour.SUCCESS))
+    (node,) = pipeline.nodes
+    assert node.ticks == 2
 
 
 # %% published
@@ -176,3 +230,27 @@ def test_a_publisher_offers_the_pipeline_it_follows_on_its_route(
     )
     (node,) = json.loads(answer.body)["nodes"]
     assert node["name"] == "VisManager"
+
+
+def test_a_started_visualization_follows_robokudo(kitchen, locations, monkeypatch):
+    monkeypatch.setenv("ROS_DOMAIN_ID", str(100 + os.getpid() % 100))
+    started = LiveVisualization(
+        world=kitchen.world,
+        port=0,
+        locations=locations,
+        read_ros_markers=False,
+        class_index=WorkspaceClassIndex(),
+    ).start()
+    context = Context()
+    rclpy.init(context=context)
+    robokudo = rclpy.create_node("cramera_test_robokudo", context=context)
+    robokudo.create_publisher(
+        BehaviourTree,
+        "/robokudo/snapshots",
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+    ).publish(tree(Behaviour.RUNNING))
+    assert Capability.PERCEPTION_PIPELINE in started.publisher.capabilities()
+    wait_until(lambda: started.publisher.current_perception_pipeline().nodes)
+    robokudo.destroy_node()
+    context.try_shutdown()
+    started.stop()

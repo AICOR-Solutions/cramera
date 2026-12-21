@@ -55,11 +55,6 @@ export const SIGNS_NOTE = '→ sequence · ? fallback · ⇉ parallel · ◇ dec
 const STATUS_TITLES = Object.freeze({ RUNNING: 'running', CREATED: 'waiting', SUCCEEDED: 'succeeded', FAILED: 'failed' });
 
 /**
- * The status of a node that has not run since the pipeline began anew.
- */
-const WAITING = 'CREATED';
-
-/**
  * How many lines below its node a name may move to, as the many annotators of a sequence
  * stand close together.
  */
@@ -69,15 +64,15 @@ const NAME_LINES = 4;
  * @param {Object} pipeline The live pipeline.
  * @param {Object} [before={}] The pipeline as it was read before.
  * @returns {Object} The graph view of its tree: each node in the colour of its status
- *   below the node that runs it, lit up when the last tick reached it or when it ran
- *   since the pipeline was read before, as a tick may be shorter than that.
+ *   below the node that runs it, lit up when the last tick reached it or one since the
+ *   pipeline was read before, as a tick may be shorter than that.
  */
 export function pipelineView(pipeline, before = {}) {
-  const statuses = new Map(nodesOf(before).map((node) => [node[PipelineNodeKey.IDENTIFIER], node[PipelineNodeKey.STATUS]]));
+  const ticks = new Map(nodesOf(before).map((node) => [node[PipelineNodeKey.IDENTIFIER], node[PipelineNodeKey.TICKS]]));
   const nodes = nodesOf(pipeline).map((node) => {
     const [identity, name, kind, status] = [PipelineNodeKey.IDENTIFIER, PipelineNodeKey.NAME, PipelineNodeKey.KIND, PipelineNodeKey.STATUS].map((key) => node[key]);
     const lines = [[kind, node[PipelineNodeKey.POLICY]], [STATUS_TITLES[status] ?? status, node[PipelineNodeKey.MESSAGE]]].map((line) => line.filter(Boolean).join(' · '));
-    const ran = statuses.has(identity) && statuses.get(identity) !== status && status !== WAITING;
+    const ran = node[PipelineNodeKey.TICKS] > ticks.get(identity);
     return { identity, name, kind, status, lines, parent: node[PipelineNodeKey.PARENT], active: Boolean(node[PipelineNodeKey.TICKED]) || ran };
   });
   return {
@@ -128,6 +123,10 @@ export class PipelineView {
     this.#graph = new GraphView(document, () => {}, NAME_LINES);
     this.#note = element(document, 'p', 'muted');
     this.element = element(document, 'div', VIEW_CLASS, null, [this.#graph.element, this.#note]);
+    // zooming by one keeps the framing and sizes the nodes for the width the drawing has
+    // now, as a tree drawn while its view was hidden did not know it
+    const { ResizeObserver } = document.defaultView ?? {};
+    if (ResizeObserver) new ResizeObserver(() => this.#graph.zoom(1)).observe(this.#graph.element);
     this.show({});
   }
 

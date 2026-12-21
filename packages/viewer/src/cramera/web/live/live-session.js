@@ -597,7 +597,8 @@ export class LiveSession {
   async pollPerceptionPipeline() {
     if (!this.info || !this.offers(Capability.PERCEPTION_PIPELINE)) return;
     const pipeline = await this.#once(LiveRoute.PERCEPTION_PIPELINE);
-    if (pipeline) this.#listener.showPerceptionPipeline(pipeline);
+    // an answer that comes after the page disconnected would draw the tree again
+    if (pipeline && this.info) this.#listener.showPerceptionPipeline(pipeline);
   }
 
   /**

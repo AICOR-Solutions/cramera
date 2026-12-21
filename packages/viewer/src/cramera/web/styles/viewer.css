@@ -628,7 +628,6 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 /* a label that would overlap another shows only while its node is hovered or chosen */
 .graph-node text.crowded { display: none; }
 .graph-node:hover text.crowded, .graph-node.selected text.crowded { display: inline; paint-order: stroke; stroke: var(--page); stroke-width: 3px; }
-.graph-node.selected circle, .graph-node.selected path { stroke: var(--text); }
 /* the legend is a row below the drawing, so it never covers a node */
 .graph .legend { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 0; padding: 8px 14px; list-style: none; font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border); }
 .graph .legend:empty { display: none; }
@@ -646,10 +645,12 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .series-6 { --series-color: var(--series-6); } .series-7 { --series-color: var(--series-7); }
 .graph-node circle, .graph-node path { fill: var(--series-color); }
 .graph-node .sign { font: 700 13px var(--font); fill: var(--page); }
-/* what a live view lights up fades out slowly, so a short tick is still seen */
-.graph-node circle, .graph-node path, .graph-edge { transition: fill 0.3s, stroke 1.5s, stroke-width 1.5s; }
+/* what the perception pipeline lights up fades out slowly, so a short tick is still seen */
+.perception-view .graph-node circle, .perception-view .graph-node path { transition: fill 0.3s, stroke 1.5s, stroke-width 1.5s; }
+.perception-view .graph-edge { transition: stroke 1.5s; }
 .graph-node.active circle, .graph-node.active path { stroke: color-mix(in srgb, var(--series-color) 40%, transparent); stroke-width: 9; paint-order: stroke; transition: none; }
 .graph-edge.active { stroke: var(--accent); transition: none; }
+.graph-node.selected circle, .graph-node.selected path { stroke: var(--text); transition: none; }
 
 /* %% perception */
 

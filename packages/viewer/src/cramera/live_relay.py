@@ -129,7 +129,8 @@ while it rests: the rates the scene page asked at itself before, but for the inf
 of a resting world, which costs a publisher the most to answer.
 
 The live world rests once none of them changed for two seconds, and a change of one has
-all of them read at their full rate again.
+all of them read at their full rate again; the perception pipeline, which runs whether
+or not the world moves, rests on its own.
 """
 
 TOPIC_TIMEOUT = 5.0
@@ -343,9 +344,9 @@ class LiveRelay:
     def topics(self) -> List[Topic]:
         """
         :return: The reads of :data:`LIVE_TOPICS` as topics of the update stream, which
-            rest together.
+            rest together, but for the perception pipeline.
         """
-        signal = UpdateSignal()
+        world = UpdateSignal()
         steps = QueryStepsReads(relay=self)
         return [
             Topic(
@@ -357,7 +358,9 @@ class LiveRelay:
                 ),
                 interval=interval,
                 resting_interval=resting_interval,
-                signal=signal,
+                signal=(
+                    UpdateSignal() if route is LiveRoute.PERCEPTION_PIPELINE else world
+                ),
             )
             for route, (interval, resting_interval) in LIVE_TOPICS.items()
         ]
