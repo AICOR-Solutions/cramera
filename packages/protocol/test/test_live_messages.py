@@ -32,6 +32,7 @@ from cramera_protocol.live_messages import (
     MoveRequest,
     MoveRequestKey,
     ObjectCatalog,
+    PerceptionPipeline,
     Quaternion,
     RecordingSaveRequest,
     RecordingState,
@@ -66,6 +67,7 @@ from cramera_protocol.live_messages import (
         (LiveInfo, "live/info.json"),
         (DetectedEvents, "live/detected_events.json"),
         (CollisionChecks, "live/collision_checks.json"),
+        (PerceptionPipeline, "live/perception_pipeline.json"),
     ],
 )
 def test_live_documents_round_trip(read_json, document_class, relative_path):

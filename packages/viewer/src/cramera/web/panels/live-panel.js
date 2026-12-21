@@ -36,6 +36,7 @@ export const CAPABILITY_LABELS = Object.freeze({
   [Capability.ROBOT_SELECTION]: 'choosing the robot',
   [Capability.DETECTED_EVENTS]: 'segmind’s events',
   [Capability.COLLISION_CHECKS]: 'collision checks',
+  [Capability.PERCEPTION_PIPELINE]: 'RoboKudo’s pipeline',
 });
 
 /**

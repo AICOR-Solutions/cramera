@@ -23,6 +23,7 @@ import {
   MarkerTopicsKey,
   PageState,
   PageStateAttribute,
+  PerceptionPipelineKey,
   RecordingSaveRequestKey,
   RecordingState,
   RecordingStatusKey,
@@ -97,6 +98,7 @@ function recordingListener() {
     undefined,
     undefined,
     (checks) => calls.push(['collisions', checks[CollisionChecksKey.VERSION]]),
+    (pipeline) => calls.push(['pipeline', pipeline]),
   );
   return { calls, listener };
 }
@@ -443,6 +445,22 @@ test('the detected events are read only when the publisher\'s detectors watch th
   await quiet.pollInfo();
   await quiet.pollDetectedEvents();
   assert.deepEqual(bare.reads, [LiveRoute.INFO]);
+});
+
+test('the perception pipeline is read when the publisher follows one, over the update stream too', async () => {
+  const pipeline = { [PerceptionPipelineKey.NODES]: [] };
+  const { client } = fakeClient({ [LiveRoute.INFO]: { ...INFO, [LiveInfoKey.CAPABILITIES]: [Capability.PERCEPTION_PIPELINE] } });
+  const { updates, sources } = fakeStream();
+  const { calls, listener } = recordingListener();
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), listener, () => 0, updates, TopicPrefix.LIVE);
+  session.start();
+  sources[0].opened();
+  await session.pollInfo();
+  sources[0].send(LiveRoute.INFO, { ...INFO, [LiveInfoKey.CAPABILITIES]: [Capability.PERCEPTION_PIPELINE] });
+  await settledLive();
+  sources[0].send(LiveRoute.PERCEPTION_PIPELINE, pipeline);
+  await settledLive();
+  assert.deepEqual(calls.filter(([kind]) => kind === 'pipeline'), [['pipeline', pipeline]]);
 });
 
 test('the live client reads and posts relative to the publisher address', async () => {

@@ -6,7 +6,7 @@
 
 import { GraphViewKey, GraphViewName, MomentKey, StatechartsKey, ViewerEvent } from '../../protocol.js';
 import { showBusy } from '../../core/busy.js';
-import { GraphView } from './graph-view.js';
+import { GraphView } from '../../panels/graph-view.js';
 import { momentAt, NO_CHART_AT_FRAME, NO_MOMENT, statechartView } from './recorded-statechart.js';
 
 /**

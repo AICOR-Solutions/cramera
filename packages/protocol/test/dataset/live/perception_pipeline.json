@@ -1,0 +1,31 @@
+{
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Pipeline",
+      "status": "RUNNING",
+      "ticked": true,
+      "message": "",
+      "kind": "parallel",
+      "policy": "OnAll"
+    },
+    {
+      "id": "b2",
+      "parent": "a1",
+      "name": "ImagePreprocessor",
+      "status": "SUCCEEDED",
+      "ticked": false,
+      "message": "Processing took 0.0021s",
+      "kind": "behaviour"
+    },
+    {
+      "id": "c3",
+      "parent": "a1",
+      "name": "PlaneAnnotator",
+      "status": "RUNNING",
+      "ticked": true,
+      "message": "",
+      "kind": "behaviour"
+    }
+  ]
+}

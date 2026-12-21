@@ -47,6 +47,11 @@ ROS_IMAGE_MODULES = ("rclpy", "sensor_msgs")
 The modules reading RoboKudo's images from ROS needs.
 """
 
+PIPELINE_MODULE = "py_trees_ros_interfaces"
+"""
+The module following RoboKudo's pipeline needs besides :data:`ROS_IMAGE_MODULES`.
+"""
+
 
 class DetectionEnvironmentVariable(StrEnum):
     """
@@ -281,6 +286,10 @@ class LiveVisualization:
                 listener = self.robokudo_image_listener()
                 acquired.callback(listener.stop)
                 publisher.plan.images.cameras.append(listener)
+                if importlib.util.find_spec(PIPELINE_MODULE) is not None:
+                    publisher.perception_pipeline = self.robokudo_pipeline(
+                        listener
+                    ).current
             acquired.callback(publisher.collision_checks.stop)
             publisher.attach(self.world)
             acquired.callback(self.finish_recording, publisher)
@@ -325,6 +334,19 @@ class LiveVisualization:
         from cramera_bridge.live.ros_perception_images import RoboKudoImageListener
 
         return RoboKudoImageListener().start()
+
+    @staticmethod
+    def robokudo_pipeline(listener: Any) -> Any:
+        """
+        Start following RoboKudo's pipeline; imported here because ROS and its messages
+        are optional.
+
+        :param listener: The started listener of RoboKudo's images.
+        :return: The followed pipeline.
+        """
+        from cramera_bridge.live.ros_perception_pipeline import RoboKudoPipeline
+
+        return RoboKudoPipeline(listener.node)
 
     @staticmethod
     def finish_recording(publisher: LivePublisher) -> None:

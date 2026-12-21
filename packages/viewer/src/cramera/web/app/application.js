@@ -886,6 +886,7 @@ export class Application {
         (busy) => this.#showLiveBusy(busy),
         (info) => this.#showOtherRun(info, address, wanted),
         (checks) => this.#showCollisionChecks(checks),
+        (pipeline) => this.#perception.showPipeline(pipeline),
       ),
       undefined,
       updates,

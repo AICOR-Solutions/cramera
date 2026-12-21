@@ -201,6 +201,11 @@ class LiveRoute(StrEnum):
     The events the detectors saw so far.
     """
 
+    PERCEPTION_PIPELINE = "/perception_pipeline"
+    """
+    The behaviour tree of the RoboKudo pipeline that runs.
+    """
+
 
 # %% address
 
@@ -302,6 +307,11 @@ class Capability(StrEnum):
     COLLISION_CHECKS = "collision_checks"
     """
     The body pairs collision checking reports are published with their distances.
+    """
+
+    PERCEPTION_PIPELINE = "perception_pipeline"
+    """
+    RoboKudo's pipeline is followed.
     """
 
 

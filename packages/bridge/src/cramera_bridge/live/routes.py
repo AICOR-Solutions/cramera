@@ -146,6 +146,7 @@ class LiveRoutes:
             LiveRoute.RECORDING: publisher.recording_status,
             LiveRoute.RESOLUTIONS: publisher.resolutions.current,
             LiveRoute.DETECTED_EVENTS: publisher.detected_events,
+            LiveRoute.PERCEPTION_PIPELINE: publisher.current_perception_pipeline,
         }
         actions = {
             LiveRoute.RECORDING_STOP: publisher.finish_recording,

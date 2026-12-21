@@ -1510,6 +1510,161 @@ class DetectedEvents(JsonDocument):
     """
 
 
+# %% perception pipeline
+
+
+class PipelineNodeKind(StrEnum):
+    """
+    How a node of a perception pipeline runs its children.
+    """
+
+    BEHAVIOUR = "behaviour"
+    """
+    The node has none and works itself, such as an annotator.
+    """
+
+    SEQUENCE = "sequence"
+    """
+    One after the other, until one fails.
+    """
+
+    SELECTOR = "selector"
+    """
+    One after the other, until one does not fail.
+    """
+
+    PARALLEL = "parallel"
+    """
+    All at once.
+    """
+
+    DECORATOR = "decorator"
+    """
+    Its only child, whose status it changes.
+    """
+
+
+class PipelineNodeKey(StrEnum):
+    """
+    The keys of one node of a perception pipeline.
+    """
+
+    IDENTIFIER = "id"
+    """
+    The node's identity within the pipeline.
+    """
+
+    PARENT = "parent"
+    """
+    The identity of the node's parent.
+    """
+
+    NAME = "name"
+    """
+    The node's name.
+    """
+
+    KIND = "kind"
+    """
+    How the node runs its children.
+    """
+
+    POLICY = "policy"
+    """
+    What the node asks of its children.
+    """
+
+    STATUS = "status"
+    """
+    The node's status.
+    """
+
+    TICKED = "ticked"
+    """
+    Whether the last tick reached the node.
+    """
+
+    MESSAGE = "message"
+    """
+    What the node says about its status.
+    """
+
+
+@dataclass(kw_only=True)
+class PipelineNode(JsonDocument):
+    """
+    One node of a perception pipeline, such as an annotator, as the last tick left it.
+    """
+
+    identifier: str = document_field(PipelineNodeKey.IDENTIFIER)
+    """
+    The node's identity within the pipeline.
+    """
+
+    name: str = document_field(PipelineNodeKey.NAME)
+    """
+    The node's name.
+    """
+
+    kind: PipelineNodeKind = document_field(PipelineNodeKey.KIND)
+    """
+    How the node runs its children.
+    """
+
+    policy: str = document_field(PipelineNodeKey.POLICY, default="")
+    """
+    What the node asks of its children, such as ``OnAll`` for a parallel node whose
+    children all have to succeed.
+    """
+
+    status: str = document_field(PipelineNodeKey.STATUS)
+    """
+    The node's status, named as a plan node's.
+    """
+
+    parent: Optional[str] = document_field(PipelineNodeKey.PARENT, default=None)
+    """
+    The identity of the node's parent, or None for the root.
+    """
+
+    ticked: bool = document_field(PipelineNodeKey.TICKED, default=False)
+    """
+    Whether the last tick reached the node.
+    """
+
+    message: str = document_field(PipelineNodeKey.MESSAGE, default="")
+    """
+    What the node says about its status, such as how long it took.
+    """
+
+
+class PerceptionPipelineKey(StrEnum):
+    """
+    The keys of the answer to
+    :attr:`~cramera_protocol.live.LiveRoute.PERCEPTION_PIPELINE`.
+    """
+
+    NODES = "nodes"
+    """
+    The pipeline's nodes.
+    """
+
+
+@dataclass(kw_only=True)
+class PerceptionPipeline(JsonDocument):
+    """
+    The behaviour tree of the running RoboKudo pipeline.
+    """
+
+    nodes: List[PipelineNode] = document_field(
+        PerceptionPipelineKey.NODES, default_factory=list
+    )
+    """
+    The pipeline's nodes, siblings in the order they are ticked; none while no pipeline
+    runs.
+    """
+
+
 # %% robots
 
 

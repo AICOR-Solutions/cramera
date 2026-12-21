@@ -3,11 +3,14 @@
  * entry per perception step of the shown recording's plans, or of the live plan: the
  * action it belongs to with its parameters, how it ended, why it failed, and the
  * objects it reported, which light up in the 3D view, and the images of what it saw; a
- * step whose frames are recorded replays its moment.
+ * step whose frames are recorded replays its moment. A second view follows the live
+ * run's RoboKudo pipeline.
  */
 
 import { LivePlanKey, LivePlanNodeKey, PerceptionImageKey, PerceptionImageSource, PlanNodeKey, ViewerEvent } from '../protocol.js';
 import { SidePanel } from './panel-host.js';
+import { PipelineView, VIEW_CLASS } from './perception-pipeline.js';
+import { PanelViews } from './panel-views.js';
 
 /**
  * What the panel says before a perception step is known.
@@ -139,6 +142,12 @@ export class PerceptionPanel {
   #list;
 
   /**
+   * The tree of the RoboKudo pipeline.
+   * @type {PipelineView}
+   */
+  #pipeline;
+
+  /**
    * @param {Document} document The page.
    * @param {import('../core/event-bus.js').EventBus} bus The bus the panel lights
    *   objects up and requests frames on.
@@ -147,12 +156,19 @@ export class PerceptionPanel {
     this.#bus = bus;
     this.panel = new SidePanel('perception', 'Perception', document.createElement('section'));
     this.panel.element.classList.add('perception');
+    const steps = document.createElement('div');
+    steps.className = VIEW_CLASS;
     const sources = document.createElement('p');
     sources.className = 'muted';
     sources.textContent = PERCEPTION_SOURCES;
     this.#list = document.createElement('ol');
     this.#list.className = 'perception-steps';
-    this.panel.element.append(sources, this.#list);
+    steps.append(sources, this.#list);
+    this.#pipeline = new PipelineView(document);
+    const views = new PanelViews(this.panel.element, 'Perception views');
+    views.add('steps', 'Steps', steps);
+    views.add('pipeline', 'Pipeline', this.#pipeline.element);
+    bus.subscribe(ViewerEvent.LIVE_DISCONNECTED, () => this.showPipeline({}));
     this.showSteps([]);
   }
 
@@ -178,6 +194,14 @@ export class PerceptionPanel {
       [PlanNodeKey.IMAGES]: node[LivePlanNodeKey.IMAGES],
     }));
     this.showSteps(perceptionSteps(nodes, imageUrl));
+  }
+
+  /**
+   * @param {Object} pipeline The live run's RoboKudo pipeline, without nodes while none
+   *   runs.
+   */
+  showPipeline(pipeline) {
+    this.#pipeline.show(pipeline);
   }
 
   /**

@@ -1,10 +1,10 @@
 /**
  * A connection to a live publisher: polls its information, state, plan, statechart,
- * recording, the events its detectors saw, its debug markers and its collision checks,
- * keeps only the newest answers, and reports them to the application. Where the viewer's
- * update stream follows the publisher, the session takes each part from the stream as
- * it changes and asks for nothing while the stream is open. A session waiting for a
- * robot task follows only a run of it.
+ * recording, the events its detectors saw, its debug markers, its collision checks and
+ * the RoboKudo pipeline it follows, keeps only the newest answers, and reports them to
+ * the application. Where the viewer's update stream follows the publisher, the session
+ * takes each part from the stream as it changes and asks for nothing while the stream
+ * is open. A session waiting for a robot task follows only a run of it.
  */
 
 import { isRobotTask } from '../core/robot-task.js';
@@ -15,14 +15,14 @@ import { StreamState, liveTopic } from '../core/updates.js';
 /**
  * How often each part of the publisher is polled, in milliseconds.
  */
-export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000 });
+export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000, PERCEPTION_PIPELINE: 100 });
 
 /**
  * How often each part is polled while the world rests, in milliseconds: a world whose
  * state did not change for `REST_AFTER` is asked rarely, and at the full rate again as
  * soon as a poll of its state sees it change.
  */
-export const IdleInterval = Object.freeze({ INFO: 2000, STATE: 1000, PLAN: 2000, RECORDING: 2000, RESOLUTIONS: 2000, QUERY_STEPS: 2000, DETECTED_EVENTS: 2000, MARKER_TOPICS: 5000 });
+export const IdleInterval = Object.freeze({ INFO: 2000, STATE: 1000, PLAN: 2000, RECORDING: 2000, RESOLUTIONS: 2000, QUERY_STEPS: 2000, DETECTED_EVENTS: 2000, MARKER_TOPICS: 5000, PERCEPTION_PIPELINE: 250 });
 
 /**
  * How long, in milliseconds, the world's state must stay unchanged before it rests.
@@ -83,8 +83,9 @@ export class LiveListener {
    * @param {function(Object): void} showOtherRun Shows that the publisher runs another
    *   robot task than the one the session waits for, given the publisher's information.
    * @param {function(Object): void} showCollisionChecks Draws new collision checks.
+   * @param {function(Object): void} showPerceptionPipeline Shows the RoboKudo pipeline.
    */
-  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}, showOtherRun = () => {}, showCollisionChecks = () => {}) {
+  constructor(showScene, showState, showPlan, showStatechart, showRecording, showResolutions = () => {}, showQuerySteps = () => {}, shownRevision = () => null, showDetectedEvents = () => {}, showMarkers = () => {}, showMarkerTopics = () => {}, showBusy = () => {}, showOtherRun = () => {}, showCollisionChecks = () => {}, showPerceptionPipeline = () => {}) {
     /**
      * Shows the bundle of the publisher's world.
      * @type {function(string): void}
@@ -155,6 +156,11 @@ export class LiveListener {
      * @type {function(Object): void}
      */
     this.showCollisionChecks = showCollisionChecks;
+    /**
+     * Shows the RoboKudo pipeline.
+     * @type {function(Object): void}
+     */
+    this.showPerceptionPipeline = showPerceptionPipeline;
   }
 }
 
@@ -172,6 +178,7 @@ const STREAMED_PARTS = Object.freeze({
   [LiveRoute.QUERY_STEPS]: (session) => session.pollQuerySteps(),
   [LiveRoute.DETECTED_EVENTS]: (session) => session.pollDetectedEvents(),
   [LiveRoute.MARKER_TOPICS]: (session) => session.pollMarkerTopics(),
+  [LiveRoute.PERCEPTION_PIPELINE]: (session) => session.pollPerceptionPipeline(),
 });
 
 // %% session
@@ -362,6 +369,7 @@ export class LiveSession {
     this.#every('QUERY_STEPS', () => this.pollQuerySteps());
     this.#every('DETECTED_EVENTS', () => this.pollDetectedEvents());
     this.#every('MARKER_TOPICS', () => this.pollMarkerTopics());
+    this.#every('PERCEPTION_PIPELINE', () => this.pollPerceptionPipeline());
   }
 
   #stopTimers() {
@@ -580,6 +588,16 @@ export class LiveSession {
     if (!this.info || !this.offers(Capability.DETECTED_EVENTS)) return;
     const detected = await this.#once(LiveRoute.DETECTED_EVENTS);
     if (detected) this.#listener.showDetectedEvents(detected);
+  }
+
+  /**
+   * Read the RoboKudo pipeline when the publisher follows one.
+   * @returns {Promise<void>} Settles once read or failed.
+   */
+  async pollPerceptionPipeline() {
+    if (!this.info || !this.offers(Capability.PERCEPTION_PIPELINE)) return;
+    const pipeline = await this.#once(LiveRoute.PERCEPTION_PIPELINE);
+    if (pipeline) this.#listener.showPerceptionPipeline(pipeline);
   }
 
   /**

@@ -55,6 +55,7 @@ RELAYED_READS: Mapping[LiveRoute, FrozenSet[LiveParameter]] = {
     LiveRoute.ROBOTS: frozenset(),
     LiveRoute.SURFACES: frozenset(),
     LiveRoute.COLLISION_CHECKS: frozenset(),
+    LiveRoute.PERCEPTION_PIPELINE: frozenset(),
 }
 """
 The routes the pages read to follow a run, each with the query parameters it takes: the
@@ -115,6 +116,7 @@ LIVE_TOPICS: Mapping[LiveRoute, Tuple[float, float]] = {
     LiveRoute.QUERY_STEPS: (0.25, 2.0),
     LiveRoute.DETECTED_EVENTS: (0.5, 2.0),
     LiveRoute.MARKER_TOPICS: (2.0, 5.0),
+    LiveRoute.PERCEPTION_PIPELINE: (0.1, 0.25),
     LiveRoute.OBJECTS: (1.0, 2.0),
     LiveRoute.CAPTURED_OBJECTS: (0.1, 1.0),
     LiveRoute.ROBOTS: (0.1, 1.0),

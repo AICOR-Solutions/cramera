@@ -180,6 +180,7 @@ def test_the_relay_reads_what_the_page_reads_and_nothing_else():
         LiveRoute.ROBOTS,
         LiveRoute.SURFACES,
         LiveRoute.COLLISION_CHECKS,
+        LiveRoute.PERCEPTION_PIPELINE,
     }
 
 

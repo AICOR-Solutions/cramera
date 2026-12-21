@@ -3,7 +3,7 @@
  * layout for free ones. Both are deterministic, so a view looks the same every time.
  */
 
-import { GraphEdgeKey, GraphLayout, GraphNodeKey, GraphViewKey } from '../../protocol.js';
+import { GraphEdgeKey, GraphLayout, GraphNodeKey, GraphViewKey } from '../protocol.js';
 
 /**
  * The distances of the layouts, in drawing units.

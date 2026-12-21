@@ -8,6 +8,7 @@
  */
 
 import { SidePanel } from './panel-host.js';
+import { PanelViews } from './panel-views.js';
 import { OntologyPage } from '../app/ontology-page.js';
 
 /**
@@ -26,7 +27,6 @@ export const ClassesView = Object.freeze({ IDENTITY: 'classes', TITLE: 'Classes'
 const PanelClass = Object.freeze({
   PANEL: 'knowledge-panel',
   DOCK: 'knowledge-dock',
-  SWITCH: 'knowledge-switch',
   VIEW: 'knowledge-view',
   NOTE: 'knowledge-note',
 });
@@ -47,10 +47,10 @@ export class KnowledgePanel {
   panel;
 
   /**
-   * The views by identity, in the order added.
-   * @type {Map<string, {button: HTMLButtonElement, element: HTMLElement, firstShown: function(): void}>}
+   * The views behind their switch.
+   * @type {PanelViews}
    */
-  #views = new Map();
+  #views;
 
   /**
    * The document.
@@ -65,18 +65,6 @@ export class KnowledgePanel {
   #dock;
 
   /**
-   * The switch between the views.
-   * @type {HTMLElement}
-   */
-  #switch;
-
-  /**
-   * The identity of the shown view, or null.
-   * @type {string|null}
-   */
-  #shown = null;
-
-  /**
    * @param {Document} document The page.
    */
   constructor(document) {
@@ -86,11 +74,8 @@ export class KnowledgePanel {
     this.#dock = document.createElement('div');
     this.#dock.className = PanelClass.DOCK;
     this.#dock.hidden = true;
-    this.#switch = document.createElement('div');
-    this.#switch.className = PanelClass.SWITCH;
-    this.#switch.setAttribute('role', 'group');
-    this.#switch.setAttribute('aria-label', 'Knowledge views');
-    element.append(this.#dock, this.#switch);
+    element.append(this.#dock);
+    this.#views = new PanelViews(element, 'Knowledge views');
     this.panel = new SidePanel(KnowledgePanelName.IDENTITY, KnowledgePanelName.TITLE, element);
   }
 
@@ -102,17 +87,9 @@ export class KnowledgePanel {
    * @param {function(): void=} firstShown Called the first time it is shown, such as to
    *   load what it shows.
    */
-  addView(identity, title, element, firstShown = () => {}) {
-    const button = this.#document.createElement('button');
-    button.type = 'button';
-    button.textContent = title;
-    button.addEventListener('click', () => this.show(identity));
-    this.#switch.append(button);
+  addView(identity, title, element, firstShown) {
     element.classList.add(PanelClass.VIEW);
-    this.panel.element.append(element);
-    let pending = firstShown;
-    this.#views.set(identity, { button, element, firstShown: () => { pending(); pending = () => {}; } });
-    this.show(this.#shown ?? identity);
+    this.#views.add(identity, title, element, firstShown);
   }
 
   /**
@@ -133,20 +110,14 @@ export class KnowledgePanel {
    * @param {string} identity The identity of the view to show.
    */
   show(identity) {
-    if (!this.#views.has(identity)) return;
-    this.#shown = identity;
-    for (const [name, view] of this.#views) {
-      view.element.hidden = name !== identity;
-      view.button.setAttribute('aria-pressed', String(name === identity));
-    }
-    this.#views.get(identity).firstShown();
+    this.#views.show(identity);
   }
 
   /**
    * @returns {string|null} The identity of the shown view.
    */
   get shown() {
-    return this.#shown;
+    return this.#views.shown;
   }
 
   /**

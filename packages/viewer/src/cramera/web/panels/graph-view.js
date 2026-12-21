@@ -6,7 +6,7 @@
  * is hovered or it is chosen.
  */
 
-import { GraphDetailKey, GraphEdgeKey, GraphNodeKey, GraphViewKey, LegendEntryKey } from '../../protocol.js';
+import { GraphDetailKey, GraphEdgeKey, GraphNodeKey, GraphViewKey, LegendEntryKey } from '../protocol.js';
 import { LabelSize, labelWidth, placeNodes } from './graph-layout.js';
 
 /**
@@ -15,7 +15,7 @@ import { LabelSize, labelWidth, placeNodes } from './graph-layout.js';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
- * How many colours the categorical palette of `questions.css` has.
+ * How many colours the categorical palette of `viewer.css` has.
  */
 export const PALETTE_SIZE = 8;
 
@@ -38,7 +38,14 @@ const NAMESPACE_SEPARATOR = '/';
 /**
  * The classes a node's mark and label carry besides the mark's colour.
  */
-const NodeClass = Object.freeze({ NODE: 'graph-node', SELECTED: 'selected', CROWDED: 'crowded' });
+const NodeClass = Object.freeze({ NODE: 'graph-node', SELECTED: 'selected', ACTIVE: 'active', CROWDED: 'crowded' });
+
+/**
+ * What a view built in the browser may say besides its document: the `SYMBOL` drawn for
+ * a node in place of a circle, with its `PATH` around the node's middle and the `SIGN`
+ * inside, and whether a node or an edge is `ACTIVE`, which lights it up.
+ */
+export const LiveMarkKey = Object.freeze({ SYMBOL: 'symbol', ACTIVE: 'active', PATH: 'path', SIGN: 'sign' });
 
 /**
  * How much one wheel step zooms.
@@ -123,13 +130,13 @@ export class GraphView {
   /**
    * The drawn nodes with where they are, their label and their colour's class, so they
    * keep their size on screen at every zoom and their labels do not overlap.
-   * @type {Array<{mark: SVGGElement, label: SVGTextElement, place: {x: number, y: number}, series: string}>}
+   * @type {Array<{identity: string, mark: SVGGElement, label: SVGTextElement, title: SVGTitleElement, place: {x: number, y: number}, look: string}>}
    */
   #marks = [];
 
   /**
    * The chosen node's drawing, or null.
-   * @type {{mark: SVGGElement, series: string}|null}
+   * @type {{identity: string, mark: SVGGElement, look: string}|null}
    */
   #selected = null;
 
@@ -140,11 +147,39 @@ export class GraphView {
   #edges = null;
 
   /**
+   * The drawn lines, each with the position of its edge in the view.
+   * @type {Array<{line: SVGLineElement, position: number}>}
+   */
+  #lines = [];
+
+  /**
+   * The drawn view.
+   * @type {Object}
+   */
+  #view = {};
+
+  /**
+   * How many lines below its node a label may move to before it is left out.
+   * @type {number}
+   */
+  #labelLines;
+
+  /**
+   * How much farther apart the layers stand to make room for those lines.
+   * @type {number}
+   */
+  #spread;
+
+  /**
    * @param {Document} document The page.
    * @param {function(string): void} onSelect Called with a clicked node's identity.
+   * @param {number} [labelLines=1] How many lines below its node a label may move to
+   *     before it is left out; the drawing makes room for them.
    */
-  constructor(document, onSelect) {
+  constructor(document, onSelect, labelLines = 1) {
     this.#onSelect = onSelect;
+    this.#labelLines = labelLines;
+    this.#spread = (1 + labelLines) / 2;
     this.element = document.createElement('div');
     this.element.className = 'graph';
     this.#drawing = document.createElementNS(SVG, 'svg');
@@ -166,56 +201,102 @@ export class GraphView {
   show(view, keepFraming = false) {
     const document = this.element.ownerDocument;
     const nodes = view[GraphViewKey.NODES] ?? [];
-    const groups = (view[GraphViewKey.LEGEND] ?? []).map((entry) => entry[LegendEntryKey.GROUP]);
     const texts = shownLabels(nodes.map((node) => node[GraphNodeKey.LABEL] ?? ''));
     const labels = new Map(nodes.map((node, position) => [node[GraphNodeKey.IDENTIFIER], texts[position]]));
     const placements = placeNodes(view, labels);
+    for (const place of placements.values()) place.y *= this.#spread;
     const edges = document.createElementNS(SVG, 'g');
-    for (const edge of view[GraphViewKey.EDGES] ?? []) {
+    this.#lines = [];
+    for (const [position, edge] of (view[GraphViewKey.EDGES] ?? []).entries()) {
       const from = placements.get(edge[GraphEdgeKey.SOURCE]);
       const to = placements.get(edge[GraphEdgeKey.DESTINATION]);
       if (!from || !to) continue;
       const line = document.createElementNS(SVG, 'line');
-      line.setAttribute('class', `graph-edge ${edge[GraphEdgeKey.KIND] ?? ''}`.trim());
       line.setAttribute('x1', from.x);
       line.setAttribute('y1', from.y);
       line.setAttribute('x2', to.x);
       line.setAttribute('y2', to.y);
       edges.append(line);
+      this.#lines.push({ line, position });
     }
     const marks = document.createElementNS(SVG, 'g');
     this.#marks = [];
     this.#selected = null;
     this.#edges = edges;
     for (const node of nodes) {
-      const place = placements.get(node[GraphNodeKey.IDENTIFIER]);
-      const series = `series-${groups.indexOf(node[GraphNodeKey.GROUP]) % PALETTE_SIZE}`;
+      const identity = node[GraphNodeKey.IDENTIFIER];
+      const place = placements.get(identity);
       const mark = document.createElementNS(SVG, 'g');
-      mark.setAttribute('class', `${NodeClass.NODE} ${series}`);
       mark.setAttribute('transform', `translate(${place.x} ${place.y})`);
-      const circle = document.createElementNS(SVG, 'circle');
-      circle.setAttribute('r', Size.NODE);
       const label = document.createElementNS(SVG, 'text');
-      label.setAttribute('y', Size.NODE * 2.2);
-      label.textContent = labels.get(node[GraphNodeKey.IDENTIFIER]);
+      label.textContent = labels.get(identity);
       const title = document.createElementNS(SVG, 'title');
-      title.textContent = node[GraphNodeKey.TITLE] ?? node[GraphNodeKey.LABEL];
-      mark.append(circle, label, title);
-      const drawn = { mark, label, place, series };
+      mark.append(...this.#shape(document, node[LiveMarkKey.SYMBOL]), label, title);
+      const drawn = { identity, mark, label, title, place, look: '' };
       mark.addEventListener('click', () => {
         this.#select(drawn);
-        this.#showDetails(view, node[GraphNodeKey.IDENTIFIER]);
-        this.#onSelect(node[GraphNodeKey.IDENTIFIER]);
+        this.#showDetails(this.#view, identity);
+        this.#onSelect(identity);
       });
       marks.append(mark);
       this.#marks.push(drawn);
     }
+    this.#dress(view);
     this.#drawing.replaceChildren(edges, marks);
     this.#places = [...placements.values()];
     if (keepFraming) this.#applyBox();
     else this.#fit(this.#places);
     this.#showLegend(view[GraphViewKey.LEGEND] ?? []);
     this.#details.replaceChildren();
+  }
+
+  /**
+   * Show a view of the drawn nodes and edges in place, so what changed fades over and
+   * the framing and the chosen node stay.
+   * @param {Object} view A graph view with the nodes and edges of the drawn one.
+   */
+  update(view) {
+    this.#dress(view);
+    if (this.#selected) this.#showDetails(view, this.#selected.identity);
+  }
+
+  /**
+   * Give the drawn nodes and edges the colours and hints of a view.
+   * @param {Object} view The view.
+   */
+  #dress(view) {
+    this.#view = view;
+    const groups = (view[GraphViewKey.LEGEND] ?? []).map((entry) => entry[LegendEntryKey.GROUP]);
+    const nodes = new Map((view[GraphViewKey.NODES] ?? []).map((node) => [node[GraphNodeKey.IDENTIFIER], node]));
+    for (const drawn of this.#marks) {
+      const node = nodes.get(drawn.identity);
+      drawn.look = `series-${groups.indexOf(node[GraphNodeKey.GROUP]) % PALETTE_SIZE}${node[LiveMarkKey.ACTIVE] ? ` ${NodeClass.ACTIVE}` : ''}`;
+      drawn.title.textContent = node[GraphNodeKey.TITLE] ?? node[GraphNodeKey.LABEL];
+      this.#paint(drawn);
+    }
+    for (const { line, position } of this.#lines) {
+      const edge = view[GraphViewKey.EDGES][position];
+      line.setAttribute('class', ['graph-edge', edge[GraphEdgeKey.KIND], edge[LiveMarkKey.ACTIVE] && NodeClass.ACTIVE].filter(Boolean).join(' '));
+    }
+  }
+
+  /**
+   * @param {Document} document The page.
+   * @param {Object} [symbol] What is drawn in place of a circle, by `LiveMarkKey`.
+   * @returns {Array<SVGElement>} The elements of a node's mark.
+   */
+  #shape(document, symbol) {
+    const shape = document.createElementNS(SVG, symbol ? 'path' : 'circle');
+    if (!symbol) {
+      shape.setAttribute('r', Size.NODE);
+      return [shape];
+    }
+    shape.setAttribute('d', symbol[LiveMarkKey.PATH]);
+    const sign = document.createElementNS(SVG, 'text');
+    sign.setAttribute('class', 'sign');
+    sign.setAttribute('y', Size.NODE / 2);
+    sign.textContent = symbol[LiveMarkKey.SIGN];
+    return [shape, sign];
   }
 
   /**
@@ -272,9 +353,11 @@ export class GraphView {
   #fit(places) {
     const xs = places.map((place) => place.x);
     const ys = places.map((place) => place.y);
-    const left = Math.min(0, ...xs) - Size.MARGIN;
-    const top = Math.min(0, ...ys) - Size.MARGIN;
-    this.#box = [left, top, Math.max(0, ...xs) + Size.MARGIN - left, Math.max(0, ...ys) + Size.MARGIN * 1.5 - top];
+    const margin = Size.MARGIN * this.#spread;
+    const side = Size.MARGIN * this.#labelLines;
+    const left = Math.min(0, ...xs) - side;
+    const top = Math.min(0, ...ys) - margin;
+    this.#box = [left, top, Math.max(0, ...xs) + side - left, Math.max(0, ...ys) + margin * 1.5 - top];
     this.#applyBox();
   }
 
@@ -290,9 +373,9 @@ export class GraphView {
   }
 
   /**
-   * Leave out every label that would overlap one drawn before it, in the order of the
-   * nodes, so the labels shown stay readable; the left-out ones show on hovering their
-   * node or choosing it.
+   * Move every label that would overlap one drawn before it, in the order of the nodes,
+   * to the next of its lines, and leave it out when none is free, so the labels shown
+   * stay readable; the left-out ones show on hovering their node or choosing it.
    * @param {number} scale How much the marks are enlarged to keep their size on screen.
    */
   #leaveOutCrowdedLabels(scale) {
@@ -300,21 +383,33 @@ export class GraphView {
     for (const { label, place } of this.#marks) {
       const width = (labelWidth(label.textContent) + LabelSize.GAP) * scale;
       const height = LabelSize.LINE * scale;
-      const box = { left: place.x - width / 2, right: place.x + width / 2, top: place.y + Size.NODE * scale, bottom: place.y + Size.NODE * scale + height };
-      const crowded = shown.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom);
-      label.setAttribute('class', crowded ? NodeClass.CROWDED : '');
-      if (!crowded) shown.push(box);
+      const boxes = Array.from({ length: this.#labelLines }, (_, line) => {
+        const top = place.y + Size.NODE * scale + line * height;
+        return { left: place.x - width / 2, right: place.x + width / 2, top, bottom: top + height };
+      });
+      const line = boxes.findIndex((box) => !shown.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom));
+      label.setAttribute('class', line < 0 ? NodeClass.CROWDED : '');
+      label.setAttribute('y', Size.NODE * 2.2 + Math.max(line, 0) * LabelSize.LINE);
+      if (line >= 0) shown.push(boxes[line]);
     }
   }
 
   /**
    * Mark a node as chosen, so its label shows even where the graph is crowded.
-   * @param {{mark: SVGGElement, series: string}} drawn The chosen node's mark.
+   * @param {{mark: SVGGElement, look: string}} drawn The chosen node's mark.
    */
   #select(drawn) {
-    if (this.#selected) this.#selected.mark.setAttribute('class', `${NodeClass.NODE} ${this.#selected.series}`);
-    drawn.mark.setAttribute('class', `${NodeClass.NODE} ${drawn.series} ${NodeClass.SELECTED}`);
+    const before = this.#selected;
     this.#selected = drawn;
+    if (before) this.#paint(before);
+    this.#paint(drawn);
+  }
+
+  /**
+   * @param {{mark: SVGGElement, look: string}} drawn The mark whose classes are written.
+   */
+  #paint(drawn) {
+    drawn.mark.setAttribute('class', `${NodeClass.NODE} ${drawn.look}${drawn === this.#selected ? ` ${NodeClass.SELECTED}` : ''}`);
   }
 
   /**
