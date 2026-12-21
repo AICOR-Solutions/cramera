@@ -3,4 +3,4 @@
   and its result, the image published last after it. RoboKudo publishes them after it
   has answered, so `RoboKudoImageListener` gives each to the step that ran at its stamp,
   and a live plan and a recording take it in late. Images labelled `8UC1`, `8UC3` or
-  `8UC4` are read as well.
+  `8UC4` are read as well (#191).
