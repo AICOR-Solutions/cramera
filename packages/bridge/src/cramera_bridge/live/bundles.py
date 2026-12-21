@@ -503,6 +503,7 @@ class LiveBundleWriter:
         )
 
         def describe() -> None:
+            performed = [plan.with_present_images() for plan in plans]
             statecharts = RecordedStatecharts.of_frames(
                 [frame.statechart for frame in frames]
             )
@@ -523,7 +524,7 @@ class LiveBundleWriter:
                 robot=models.robot,
                 objects=objects,
                 segments=RecordedRun(frames).segments(),
-                plan_trees=self.plan_trees(plans, frames),
+                plan_trees=self.plan_trees(performed, frames),
                 detected_events=detected_events,
                 missing_assets=models.missing_assets,
                 bundle_signature=signature,
@@ -534,7 +535,7 @@ class LiveBundleWriter:
             DocumentFile(staging / BundleFile.TRAJECTORY).write(
                 self.trajectory(frames, frames_per_second)
             )
-            self.perception_images(plans, staging)
+            self.perception_images(performed, staging)
             if not statecharts.is_empty():
                 DocumentFile(staging / BundleFile.STATECHARTS).write(
                     statecharts.document()

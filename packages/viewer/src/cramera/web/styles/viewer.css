@@ -675,7 +675,7 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .perception-images figure { margin: 0; display: grid; gap: 4px; }
 .perception-images a { display: block; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .perception-images a:hover, .perception-images a:focus-visible { border-color: var(--accent); }
-.perception-images img { display: block; width: 100%; height: auto; image-rendering: auto; }
+.perception-images img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #000; image-rendering: auto; }
 .perception-images figcaption { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .perception-status { font: 11px var(--mono); color: var(--text-muted); }
 .perception-step h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-muted); }

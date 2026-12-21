@@ -121,7 +121,7 @@ class PublishedPlanProgress(TickingExecutorExtension):
 
     def after_compile(self, *, executor: Executor) -> None:
         """
-        Publish the plan the executor compiled, and the nodes its first tick started.
+        Publish the plan the executor compiled.
         """
         self.publisher.begin_plan(executor)
         self.report(executor)
@@ -131,6 +131,14 @@ class PublishedPlanProgress(TickingExecutorExtension):
         Publishes nothing again: the plan is read from the statechart, which keeps the
         nodes it held.
         """
+
+    def before_tick(self, *, executor: StatechartExecutor) -> None:
+        """
+        Publish the nodes that started while the executor compiled the plan, which it
+        does after telling its extensions, before they run.
+        """
+        if executor.statechart.state_history.latest_item is not self.reported:
+            self.report(executor)
 
     def after_tick(self, *, executor: StatechartExecutor) -> None:
         self.report(executor)

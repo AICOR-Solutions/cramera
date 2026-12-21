@@ -20,6 +20,7 @@ from cramera_bridge.live.perception_images import PerceptionImages
 from cramera_bridge.live.recording import RunningAction
 from cramera_bridge.live.world_model import ObjectKey
 from cramera_bridge.robots import RobotRoster
+from cramera_protocol.bundle.scene import PerceptionImage
 from cramera_protocol.live_messages import ConstraintObservation, LivePlan, LivePlanNode
 from coraplex.perception import PerceptionTask
 from coraplex.plans.context_extensions import RobotAccess
@@ -507,11 +508,47 @@ class PerformedPlan:
             ),
             reason=self.reason(node),
             images=(
-                [image.document(image.key) for image in self.images.of_step(identifier)]
+                self.image_documents(identifier=identifier)
                 if self.is_perception(node)
                 else None
             ),
         )
+
+    def image_documents(self, *, identifier: str) -> List[PerceptionImage]:
+        """
+        :param identifier: The identity of a perception step of the plan.
+        :return: The step's images as the plan describes them.
+        """
+        return [image.document(image.key) for image in self.images.of_step(identifier)]
+
+    def refresh_images(self) -> None:
+        """
+        Take the images every perception step has now into the newest snapshot, without
+        reading the plan; the caller holds the lock guarding the snapshot.
+        """
+        self.latest = replace(
+            self.latest,
+            nodes=[
+                (
+                    node
+                    if node.images is None
+                    else replace(
+                        node,
+                        images=self.image_documents(identifier=node.identifier),
+                    )
+                )
+                for node in self.latest.nodes
+            ],
+        )
+
+    def with_present_images(self) -> PerformedPlan:
+        """
+        :return: The plan with the images its steps have now, its newest snapshot naming
+            exactly those, whichever arrive later.
+        """
+        plan = replace(self, images=self.images.copy())
+        plan.refresh_images()
+        return plan
 
     @staticmethod
     def reason(node: StatechartNode) -> Optional[str]:
@@ -637,16 +674,26 @@ class PlanPublisher:
         """
         :param node: A plan node that started.
         """
-        if PerformedPlan.is_perception(node):
-            self.images.observe_started()
+        performed = self.performed_plan_of(node)
+        if performed is not None and performed.is_perception(node):
+            self.images.observe_started(identifier=performed.identifier(node))
 
     def observe_ended(self, node: StatechartNode, object_keys: Set[str]) -> None:
         """
         :param node: A plan node that ended.
         :param object_keys: The keys of the published objects.
         """
+        performed = self.performed_plan_of(node)
+        if performed is not None:
+            performed.observe_ended(node, object_keys)
+
+    def performed_plan_of(self, node: StatechartNode) -> Optional[PerformedPlan]:
+        """
+        :param node: A plan node.
+        :return: The plan performed that holds the node, or None when none does.
+        """
         with self.lock:
-            performed = next(
+            return next(
                 (
                     entry
                     for entry in self.performed
@@ -654,8 +701,6 @@ class PlanPublisher:
                 ),
                 None,
             )
-        if performed is not None:
-            performed.observe_ended(node, object_keys)
 
     def performed_plans(self) -> List[PerformedPlan]:
         """
@@ -663,6 +708,16 @@ class PlanPublisher:
         """
         with self.lock:
             return list(self.performed)
+
+    def refresh_images(self) -> None:
+        """
+        Take the images every perception step has now into the newest snapshot of every
+        plan performed, without reading the plans, which the thread performing them
+        changes.
+        """
+        with self.lock:
+            for performed in self.performed:
+                performed.refresh_images()
 
     def refresh(self, object_keys: Set[str], constraints: ConstraintLookup) -> LivePlan:
         """

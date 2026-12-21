@@ -1,18 +1,20 @@
 """
 Images of what a perception step saw: the robot's camera view rendered from the world
-model, and the images a RoboKudo pipeline published while it answered the step.
+model, and the images a RoboKudo pipeline published of the analysis that answered the
+step.
 """
 
 from __future__ import annotations
 
 import struct
+import threading
 import zlib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 import numpy as np
-from typing_extensions import Dict, List, Optional, Sequence, Set, Tuple
+from typing_extensions import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from cramera_protocol.bundle.scene import PerceptionImage, PerceptionImageSource
 from semantic_digital_twin.datastructures.camera_resolution import CameraResolution
@@ -133,7 +135,7 @@ class TakenImage:
 
     key: str
     """
-    The image's key: the step's identity and the image's place among its images.
+    The image's key: the step's identity and a number no other image's key has.
     """
 
     image: SeenImage
@@ -300,9 +302,23 @@ class PerceptionCamera(ABC):
     Takes images of what a perception step saw.
     """
 
-    def observe_started(self) -> None:
+    def observe_started(self, *, identifier: str) -> None:
         """
         Note that a perception step started, so only what it saw is taken when it ends.
+
+        :param identifier: The step's identity.
+        """
+
+    def observe_ended(
+        self, *, identifier: str, perception_images: PerceptionImages
+    ) -> None:
+        """
+        Note that a perception step ended, before its images are taken; a camera that
+        receives images of the step later hands them over with
+        :meth:`PerceptionImages.observe_arrived`.
+
+        :param identifier: The step's identity.
+        :param perception_images: Keeps the images of every step.
         """
 
     @abstractmethod
@@ -546,7 +562,8 @@ class WorldModelCamera(PerceptionCamera):
 @dataclass
 class PerceptionImages:
     """
-    The images of every perception step, taken by every camera when the step ends.
+    The images of every perception step, taken by every camera when the step ends, and
+    those a camera hands over after it ended.
     """
 
     cameras: List[PerceptionCamera] = field(
@@ -556,17 +573,50 @@ class PerceptionImages:
     The cameras asked for images, in the order their images are shown.
     """
 
-    steps: Dict[str, List[TakenImage]] = field(default_factory=dict)
+    steps: Dict[str, List[List[TakenImage]]] = field(default_factory=dict)
     """
-    The images of every step that ended, by the step's identity.
+    The images of every step that ended, by the step's identity: those of each camera,
+    in the order of :attr:`cameras`.
     """
 
-    def observe_started(self) -> None:
+    change_listener: Callable[[], None] = lambda: None
+    """
+    Called, without :attr:`lock`, whenever a camera handed over images of a step that
+    ended, so the plan shows them.
+    """
+
+    keys_given: int = field(default=0, init=False)
+    """
+    How many images were given a key; the next one's key ends in this number.
+    """
+
+    lock: threading.Lock = field(default_factory=threading.Lock, init=False)
+    """
+    Guards :attr:`steps` and :attr:`keys_given`, which a camera changes from its own
+    thread too.
+    """
+
+    def copy(self) -> PerceptionImages:
+        """
+        :return: The images every step has now, which later ones do not change.
+        """
+        with self.lock:
+            return PerceptionImages(
+                cameras=self.cameras,
+                steps={
+                    identifier: list(images)
+                    for identifier, images in self.steps.items()
+                },
+            )
+
+    def observe_started(self, *, identifier: str) -> None:
         """
         Note that a perception step started.
+
+        :param identifier: The step's identity.
         """
         for camera in self.cameras:
-            camera.observe_started()
+            camera.observe_started(identifier=identifier)
 
     def observe_ended(
         self,
@@ -576,7 +626,8 @@ class PerceptionImages:
         perceived: Sequence[Body],
     ) -> None:
         """
-        Take the images of a perception step that ended.
+        Take the images of a perception step that ended; a camera hands over the images
+        of it that it receives later.
 
         :param identifier: The step's identity.
         :param world: The world it ran in.
@@ -585,37 +636,96 @@ class PerceptionImages:
         """
         if robot is None:
             return
-        seen = [
-            image
-            for camera in self.cameras
-            for image in camera.images(world, robot, perceived)
-        ]
-        self.steps[identifier] = [
-            TakenImage(key=f"{identifier}_{place}", image=image)
-            for place, image in enumerate(seen)
-        ]
+        with self.lock:
+            for camera in self.cameras:
+                camera.observe_ended(identifier=identifier, perception_images=self)
+            self.steps[identifier] = [
+                self.key_images(
+                    identifier=identifier,
+                    images=camera.images(world, robot, perceived),
+                    before=[],
+                )
+                for camera in self.cameras
+            ]
+
+    def observe_arrived(
+        self,
+        *,
+        identifier: str,
+        camera: PerceptionCamera,
+        images: Sequence[SeenImage],
+    ) -> None:
+        """
+        Keep the images a camera received of a step after it ended in place of those it
+        had of the step before, if the step's images were taken.
+
+        :param identifier: The step's identity.
+        :param camera: The camera.
+        :param images: Every image the camera has of the step now.
+        """
+        with self.lock:
+            taken = self.steps.get(identifier)
+            if taken is None:
+                return
+            place = next(
+                place for place, known in enumerate(self.cameras) if known is camera
+            )
+            taken[place] = self.key_images(
+                identifier=identifier, images=images, before=taken[place]
+            )
+        self.change_listener()
+
+    def key_images(
+        self,
+        *,
+        identifier: str,
+        images: Sequence[SeenImage],
+        before: Sequence[TakenImage],
+    ) -> List[TakenImage]:
+        """
+        Give every image of a step a key, so that a key always names the same image; the
+        caller holds :attr:`lock`.
+
+        :param identifier: The step's identity.
+        :param images: Images of the step.
+        :param before: The images the same camera had of the step before.
+        :return: The images, each keyed as before, or with a new key if it is new.
+        """
+        keys = {taken.image: taken for taken in before}
+        for image in images:
+            if image not in keys:
+                keys[image] = TakenImage(
+                    key=f"{identifier}_{self.keys_given}", image=image
+                )
+                self.keys_given += 1
+        return [keys[image] for image in images]
 
     def of_step(self, identifier: str) -> List[TakenImage]:
         """
         :param identifier: A step's identity.
         :return: Its images, empty before it ended.
         """
-        return list(self.steps.get(identifier, []))
+        with self.lock:
+            return [
+                image for images in self.steps.get(identifier, []) for image in images
+            ]
 
     def image(self, key: str) -> Optional[TakenImage]:
         """
         :param key: An image's key.
         :return: The image, or None when no step took one under the key.
         """
-        return next(
-            (
-                image
-                for images in self.steps.values()
-                for image in images
-                if image.key == key
-            ),
-            None,
-        )
+        with self.lock:
+            return next(
+                (
+                    image
+                    for taken in self.steps.values()
+                    for images in taken
+                    for image in images
+                    if image.key == key
+                ),
+                None,
+            )
 
     def stop(self) -> None:
         """

@@ -102,6 +102,10 @@ class CrameraVisualization(WorldVisualization, TickingExecutorExtension):
         nodes it held.
         """
 
+    def before_tick(self, *, executor: StatechartExecutor) -> None:
+        if self.progress is not None and self.shows(executor):
+            self.progress.before_tick(executor=executor)
+
     def after_tick(self, *, executor: StatechartExecutor) -> None:
         if self.progress is not None and self.shows(executor):
             self.progress.after_tick(executor=executor)
