@@ -53,7 +53,7 @@ test('what ticks reached since the last read lights up in the drawn tree, also w
   const statuses = ['RUNNING', 'SUCCEEDED', 'CREATED'];
   panel.showPipeline(ticked(statuses, [1, 1, 0], [true, false, false]));
   const marks = root.findAll((element) => element.tagName === 'g' && element.getAttribute('class')?.startsWith('graph-node'));
-  const lines = root.findAll((element) => element.tagName === 'line');
+  const lines = root.findAll((element) => element.tagName === 'polyline');
   const looks = (elements) => elements.map((element) => element.getAttribute('class'));
   assert.deepEqual(looks(marks), ['graph-node series-0 active', 'graph-node series-2', 'graph-node series-1']);
   marks[1].dispatch('click');
@@ -65,18 +65,4 @@ test('what ticks reached since the last read lights up in the drawn tree, also w
   panel.showPipeline(ticked(['RUNNING', 'SUCCEEDED', 'FAILED'], [3, 2, 1], [true, false, false]));
   assert.deepEqual(looks(marks), ['graph-node series-0 active', 'graph-node series-2 selected', 'graph-node series-3']);
   assert.deepEqual(looks(lines), ['graph-edge', 'graph-edge']);
-});
-
-test('a tree drawn while its view was hidden is sized anew once the view has a width', () => {
-  const document = new FakeDocument();
-  const resized = [];
-  document.defaultView = { ResizeObserver: class { constructor(callback) { this.callback = callback; } observe() { resized.push(this.callback); } } };
-  const panel = new PerceptionPanel(document, new EventBus());
-  panel.showPipeline(PIPELINE);
-  const [drawing] = panel.panel.element.findAll((element) => element.tagName === 'svg');
-  const width = Number(drawing.getAttribute('viewBox').split(' ')[2]);
-  drawing.clientWidth = width / 2;
-  for (const callback of resized) callback();
-  const [mark] = drawing.findAll((element) => element.getAttribute('class')?.startsWith('graph-node'));
-  assert.ok(mark.getAttribute('transform').endsWith('scale(2)'));
 });

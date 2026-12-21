@@ -620,7 +620,7 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .graph-controls button { width: 31px; padding: 6px 0; font-size: 14px; line-height: 1; text-align: center; background: var(--overlay); }
 .graph-controls button:first-child { margin-bottom: 10px; }
 .graph.graph-fullscreen { position: fixed; inset: 0; z-index: 1000; background: var(--page); }
-.graph-edge { stroke: var(--border-strong); }
+.graph-edge { stroke: var(--border-strong); fill: none; }
 .graph-edge.type { stroke-dasharray: 4 3; }
 .graph-node { cursor: pointer; }
 .graph-node circle, .graph-node path { stroke: var(--surface-raised); stroke-width: 2; }
@@ -651,6 +651,8 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .graph-node.active circle, .graph-node.active path { stroke: color-mix(in srgb, var(--series-color) 40%, transparent); stroke-width: 9; paint-order: stroke; transition: none; }
 .graph-edge.active { stroke: var(--accent); transition: none; }
 .graph-node.selected circle, .graph-node.selected path { stroke: var(--text); transition: none; }
+/* the lines of a tree pass behind its slanted names */
+.graph-node text.name { text-anchor: start; paint-order: stroke; stroke: var(--page); stroke-width: 3px; }
 
 /* %% perception */
 
@@ -709,9 +711,15 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .perception:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
 .perception-view { display: grid; gap: 8px; align-content: start; }
 .perception-view[hidden] { display: none; }
-/* the tree fills the panel, as the kinematics do */
+/* the tree is as high as its names need, and the panel scrolls */
 .perception-view:has(> .graph:not([hidden])):not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; }
-.perception-view > .graph svg { flex-basis: 0px; }
+.perception-view > .graph { flex: none; }
+.perception-view > .graph svg { flex: none; height: auto; max-height: max(var(--graph-height), 36vh); }
+.perception-view > .graph.graph-fullscreen svg { flex: 1; max-height: none; }
+/* beside the switch of the views, so the buttons never cover a name */
+.perception-view > .graph .graph-controls { order: -1; position: static; flex-direction: row; align-self: flex-end; margin-top: -37px; }
+.perception-view > .graph.graph-fullscreen .graph-controls { margin: 12px; }
+.perception-view > .graph .graph-controls button:first-child { margin: 0 10px 0 0; }
 .perception-view > .graph > * { --series-1: var(--text-faint); --series-2: var(--success); --series-3: var(--danger); }
 .perception-view > .muted { margin: 0; font-size: 12px; }
 .perception-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

@@ -55,12 +55,6 @@ export const SIGNS_NOTE = '→ sequence · ? fallback · ⇉ parallel · ◇ dec
 const STATUS_TITLES = Object.freeze({ RUNNING: 'running', CREATED: 'waiting', SUCCEEDED: 'succeeded', FAILED: 'failed' });
 
 /**
- * How many lines below its node a name may move to, as the many annotators of a sequence
- * stand close together.
- */
-const NAME_LINES = 4;
-
-/**
  * @param {Object} pipeline The live pipeline.
  * @param {Object} [before={}] The pipeline as it was read before.
  * @returns {Object} The graph view of its tree: each node in the colour of its status
@@ -120,13 +114,9 @@ export class PipelineView {
    * @param {Document} document The page.
    */
   constructor(document) {
-    this.#graph = new GraphView(document, () => {}, NAME_LINES);
+    this.#graph = new GraphView(document, () => {}, true);
     this.#note = element(document, 'p', 'muted');
     this.element = element(document, 'div', VIEW_CLASS, null, [this.#graph.element, this.#note]);
-    // zooming by one keeps the framing and sizes the nodes for the width the drawing has
-    // now, as a tree drawn while its view was hidden did not know it
-    const { ResizeObserver } = document.defaultView ?? {};
-    if (ResizeObserver) new ResizeObserver(() => this.#graph.zoom(1)).observe(this.#graph.element);
     this.show({});
   }
 

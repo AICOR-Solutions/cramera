@@ -75,7 +75,7 @@ test('the view draws edges, nodes coloured by legend order, and the legend', () 
   const document = new FakeDocument();
   const graph = new GraphView(document, () => {});
   graph.show(treeView(GraphLayout.HIERARCHY));
-  const lines = graph.element.findAll((element) => element.tagName === 'line');
+  const lines = graph.element.findAll((element) => element.tagName === 'polyline');
   assert.equal(lines.length, 2);
   assert.ok(lines[1].getAttribute('class').includes(GraphEdgeKind.TYPE));
   const marks = graph.element.findAll((element) => element.getAttribute('class')?.startsWith('graph-node'));
@@ -169,18 +169,67 @@ test('a few well-spaced nodes keep all their labels', () => {
   assert.ok(labelsOf(graph).every((label) => label.getAttribute('class') !== 'crowded'));
 });
 
-test('a crowded label moves to the next of the lines a view gives its labels', () => {
-  const nodes = ['first_long_name', 'second_long_name'].map((name) => ({ [GraphNodeKey.IDENTIFIER]: name, [GraphNodeKey.LABEL]: name }));
-  const drawnWith = (lines) => {
-    const graph = new GraphView(new FakeDocument(), () => {}, lines);
-    graph.show({ [GraphViewKey.LAYOUT]: GraphLayout.HIERARCHY, [GraphViewKey.NODES]: nodes });
-    graph.zoom(4);
-    return graph.element.findAll((element) => element.tagName === 'text');
+/**
+ * @param {GraphView} graph A drawn graph with slanted names.
+ * @returns {Array<{x: number, y: number, name: Array<Array<number>>}>} Every node with
+ *   points along the middle of its name, at most two units apart, as drawn.
+ */
+function drawnNames(graph) {
+  return graph.element.findAll((element) => element.getAttribute('class')?.startsWith('graph-node')).map((mark) => {
+    const [x, y] = mark.getAttribute('transform').match(/-?[\d.]+/g).map(Number);
+    const label = mark.findAll((element) => element.getAttribute('class') === 'name')[0];
+    const [right, down, angle] = label.getAttribute('transform').match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+    const width = labelWidth(label.textContent);
+    const slope = (angle * Math.PI) / 180;
+    const steps = Math.ceil(width / 2);
+    const name = Array.from({ length: steps + 1 }, (_, step) => (step * width) / steps).map((along) => [x + right + along * Math.cos(slope), y + down + along * Math.sin(slope)]);
+    return { x, y, name };
+  });
+}
+
+/**
+ * @param {number} seed Which tree.
+ * @returns {Object} The view of a tree of a random shape with names of random lengths.
+ */
+function randomTree(seed) {
+  let state = seed;
+  const random = (below) => { state = (state * 48271) % 2147483647; return state % below; };
+  const names = Array.from({ length: 2 + random(28) }, (_, position) => `${position}`.padEnd(1 + random(40), 'n'));
+  const parents = names.map((_, position) => (position ? random(position) : null));
+  const order = [];
+  const visit = (position) => { order.push(position); parents.forEach((parent, child) => { if (parent === position) visit(child); }); };
+  visit(0);
+  return {
+    [GraphViewKey.LAYOUT]: GraphLayout.HIERARCHY,
+    [GraphViewKey.NODES]: order.map((position) => ({ ...node(`${position}`, 'link'), [GraphNodeKey.LABEL]: names[position] })),
+    [GraphViewKey.EDGES]: order.slice(1).map((position) => edge(`${parents[position]}`, `${position}`)),
   };
-  assert.deepEqual(drawnWith(1).map((label) => label.getAttribute('class')), ['', 'crowded']);
-  const labels = drawnWith(2);
-  assert.deepEqual(labels.map((label) => label.getAttribute('class')), ['', '']);
-  assert.ok(Number(labels[1].getAttribute('y')) > Number(labels[0].getAttribute('y')));
+}
+
+test('no slanted name of any tree overlaps another, covers a node, is left out or leaves the drawing', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const graph = new GraphView(new FakeDocument(), () => {}, true);
+    graph.show(randomTree(seed));
+    const names = drawnNames(graph);
+    const [left, top, width, height] = graph.element.children[0].getAttribute('viewBox').split(' ').map(Number);
+    for (const { name } of names) {
+      for (const [x, y] of name) assert.ok(x > left && x < left + width && y > top && y < top + height, `tree ${seed}: a name leaves the drawing`);
+      for (const other of names) {
+        assert.ok(name.every(([x, y]) => Math.hypot(x - other.x, y - other.y) >= 15), `tree ${seed}: a name covers a node`);
+        if (other.name === name) continue;
+        assert.ok(name.every(([x, y]) => other.name.every(([u, v]) => Math.hypot(x - u, y - v) >= 12)), `tree ${seed}: two names overlap`);
+      }
+    }
+  }
+});
+
+test('slanted names zoom with their tree, so what does not overlap never does', () => {
+  const graph = new GraphView(new FakeDocument(), () => {}, true);
+  graph.show(randomTree(7));
+  const drawn = JSON.stringify(drawnNames(graph));
+  graph.zoom(4);
+  assert.equal(JSON.stringify(drawnNames(graph)), drawn);
+  assert.ok(labelsOf(graph).every((label) => label.getAttribute('class') !== 'crowded'));
 });
 
 test('the legend sits beside the drawing in the flow of the view, not over the graph', () => {

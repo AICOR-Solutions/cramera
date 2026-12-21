@@ -7,7 +7,7 @@
  */
 
 import { GraphDetailKey, GraphEdgeKey, GraphNodeKey, GraphViewKey, LegendEntryKey } from '../protocol.js';
-import { LabelSize, labelWidth, placeNodes } from './graph-layout.js';
+import { LabelSize, labelWidth, placeNodes, slantedLayout } from './graph-layout.js';
 
 /**
  * The SVG namespace.
@@ -38,7 +38,7 @@ const NAMESPACE_SEPARATOR = '/';
 /**
  * The classes a node's mark and label carry besides the mark's colour.
  */
-const NodeClass = Object.freeze({ NODE: 'graph-node', SELECTED: 'selected', ACTIVE: 'active', CROWDED: 'crowded' });
+const NodeClass = Object.freeze({ NODE: 'graph-node', SELECTED: 'selected', ACTIVE: 'active', CROWDED: 'crowded', NAME: 'name' });
 
 /**
  * What a view built in the browser may say besides its document: the `SYMBOL` drawn for
@@ -148,7 +148,7 @@ export class GraphView {
 
   /**
    * The drawn lines, each with the position of its edge in the view.
-   * @type {Array<{line: SVGLineElement, position: number}>}
+   * @type {Array<{line: SVGPolylineElement, position: number}>}
    */
   #lines = [];
 
@@ -159,27 +159,20 @@ export class GraphView {
   #view = {};
 
   /**
-   * How many lines below its node a label may move to before it is left out.
-   * @type {number}
+   * Whether the names are slanted, so that none overlaps another.
+   * @type {boolean}
    */
-  #labelLines;
-
-  /**
-   * How much farther apart the layers stand to make room for those lines.
-   * @type {number}
-   */
-  #spread;
+  #slanted;
 
   /**
    * @param {Document} document The page.
    * @param {function(string): void} onSelect Called with a clicked node's identity.
-   * @param {number} [labelLines=1] How many lines below its node a label may move to
-   *     before it is left out; the drawing makes room for them.
+   * @param {boolean} [slanted=false] Draw a tree top-down with every name slanted, at a
+   *   size that follows the zoom, so that none overlaps another or is left out.
    */
-  constructor(document, onSelect, labelLines = 1) {
+  constructor(document, onSelect, slanted = false) {
     this.#onSelect = onSelect;
-    this.#labelLines = labelLines;
-    this.#spread = (1 + labelLines) / 2;
+    this.#slanted = slanted;
     this.element = document.createElement('div');
     this.element.className = 'graph';
     this.#drawing = document.createElementNS(SVG, 'svg');
@@ -203,19 +196,15 @@ export class GraphView {
     const nodes = view[GraphViewKey.NODES] ?? [];
     const texts = shownLabels(nodes.map((node) => node[GraphNodeKey.LABEL] ?? ''));
     const labels = new Map(nodes.map((node, position) => [node[GraphNodeKey.IDENTIFIER], texts[position]]));
-    const placements = placeNodes(view, labels);
-    for (const place of placements.values()) place.y *= this.#spread;
+    const placements = this.#slanted ? slantedLayout(nodes, view[GraphViewKey.EDGES] ?? [], labels) : placeNodes(view, labels);
     const edges = document.createElementNS(SVG, 'g');
     this.#lines = [];
     for (const [position, edge] of (view[GraphViewKey.EDGES] ?? []).entries()) {
       const from = placements.get(edge[GraphEdgeKey.SOURCE]);
       const to = placements.get(edge[GraphEdgeKey.DESTINATION]);
       if (!from || !to) continue;
-      const line = document.createElementNS(SVG, 'line');
-      line.setAttribute('x1', from.x);
-      line.setAttribute('y1', from.y);
-      line.setAttribute('x2', to.x);
-      line.setAttribute('y2', to.y);
+      const line = document.createElementNS(SVG, 'polyline');
+      line.setAttribute('points', [[from.x, from.y], [to.x, to.bend ?? to.y], [to.x, to.y]].join(' '));
       edges.append(line);
       this.#lines.push({ line, position });
     }
@@ -229,7 +218,9 @@ export class GraphView {
       const mark = document.createElementNS(SVG, 'g');
       mark.setAttribute('transform', `translate(${place.x} ${place.y})`);
       const label = document.createElementNS(SVG, 'text');
+      label.setAttribute('y', Size.NODE * 2.2);
       label.textContent = labels.get(identity);
+      if (this.#slanted) this.#slant(label, place);
       const title = document.createElementNS(SVG, 'title');
       mark.append(...this.#shape(document, node[LiveMarkKey.SYMBOL]), label, title);
       const drawn = { identity, mark, label, title, place, look: '' };
@@ -243,7 +234,7 @@ export class GraphView {
     }
     this.#dress(view);
     this.#drawing.replaceChildren(edges, marks);
-    this.#places = [...placements.values()];
+    this.#places = [...placements.values()].flatMap((place) => [place, ...(place.ends ?? [])]);
     if (keepFraming) this.#applyBox();
     else this.#fit(this.#places);
     this.#showLegend(view[GraphViewKey.LEGEND] ?? []);
@@ -300,6 +291,18 @@ export class GraphView {
   }
 
   /**
+   * Write a name from where it begins towards where it ends.
+   * @param {SVGTextElement} label A node's label.
+   * @param {import('./graph-layout.js').NamedPlacement} place Where its name goes.
+   */
+  #slant(label, place) {
+    const [begin] = place.ends;
+    label.setAttribute('class', NodeClass.NAME);
+    label.setAttribute('transform', `translate(${begin.x - place.x} ${begin.y - place.y}) rotate(${place.angle})`);
+    label.setAttribute('y', LabelSize.LINE / 4);
+  }
+
+  /**
    * Remove the drawing, the legend and the details.
    */
   clear() {
@@ -353,11 +356,11 @@ export class GraphView {
   #fit(places) {
     const xs = places.map((place) => place.x);
     const ys = places.map((place) => place.y);
-    const margin = Size.MARGIN * this.#spread;
-    const side = Size.MARGIN * this.#labelLines;
-    const left = Math.min(0, ...xs) - side;
+    const margin = this.#slanted ? LabelSize.LINE : Size.MARGIN;
+    const left = Math.min(0, ...xs) - margin;
     const top = Math.min(0, ...ys) - margin;
-    this.#box = [left, top, Math.max(0, ...xs) + side - left, Math.max(0, ...ys) + margin * 1.5 - top];
+    this.#box = [left, top, Math.max(0, ...xs) + margin - left, Math.max(0, ...ys) + margin * 1.5 - top];
+    this.#drawing.style.setProperty('--graph-height', `${this.#box[3]}px`);
     this.#applyBox();
   }
 
@@ -366,6 +369,10 @@ export class GraphView {
    */
   #applyBox() {
     this.#drawing.setAttribute('viewBox', this.#box.join(' '));
+    if (this.#slanted) {
+      this.#edges?.setAttribute('stroke-width', String(Size.EDGE));
+      return;
+    }
     const scale = Math.max(1, this.#box[2] / (this.#drawing.clientWidth || ASSUMED_WIDTH));
     for (const { mark, place } of this.#marks) mark.setAttribute('transform', `translate(${place.x} ${place.y}) scale(${scale})`);
     this.#edges?.setAttribute('stroke-width', String(Size.EDGE * scale));
@@ -373,9 +380,9 @@ export class GraphView {
   }
 
   /**
-   * Move every label that would overlap one drawn before it, in the order of the nodes,
-   * to the next of its lines, and leave it out when none is free, so the labels shown
-   * stay readable; the left-out ones show on hovering their node or choosing it.
+   * Leave out every label that would overlap one drawn before it, in the order of the
+   * nodes, so the labels shown stay readable; the left-out ones show on hovering their
+   * node or choosing it.
    * @param {number} scale How much the marks are enlarged to keep their size on screen.
    */
   #leaveOutCrowdedLabels(scale) {
@@ -383,14 +390,10 @@ export class GraphView {
     for (const { label, place } of this.#marks) {
       const width = (labelWidth(label.textContent) + LabelSize.GAP) * scale;
       const height = LabelSize.LINE * scale;
-      const boxes = Array.from({ length: this.#labelLines }, (_, line) => {
-        const top = place.y + Size.NODE * scale + line * height;
-        return { left: place.x - width / 2, right: place.x + width / 2, top, bottom: top + height };
-      });
-      const line = boxes.findIndex((box) => !shown.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom));
-      label.setAttribute('class', line < 0 ? NodeClass.CROWDED : '');
-      label.setAttribute('y', Size.NODE * 2.2 + Math.max(line, 0) * LabelSize.LINE);
-      if (line >= 0) shown.push(boxes[line]);
+      const box = { left: place.x - width / 2, right: place.x + width / 2, top: place.y + Size.NODE * scale, bottom: place.y + Size.NODE * scale + height };
+      const crowded = shown.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom);
+      label.setAttribute('class', crowded ? NodeClass.CROWDED : '');
+      if (!crowded) shown.push(box);
     }
   }
 

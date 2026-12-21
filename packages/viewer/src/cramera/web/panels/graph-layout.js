@@ -18,6 +18,13 @@ export const Spacing = Object.freeze({ LAYER: 90, SIBLING: 70, EDGE: 80 });
 export const LabelSize = Object.freeze({ CHARACTER: 6, LINE: 12, GAP: 12 });
 
 /**
+ * How a tree with slanted names is drawn: the angle of the names in degrees, the
+ * distance of neighbouring leaves, that of an only child from its neighbours, as its
+ * parent's symbol is wider, and how far from its node's middle a name stands.
+ */
+export const Slant = Object.freeze({ ANGLE: 50, SIBLING: 22, ONLY_CHILD: 36, START: 20 });
+
+/**
  * @param {string} text A label.
  * @returns {number} How wide it is drawn at the drawing's own scale, in drawing units.
  */
@@ -82,9 +89,10 @@ export function placeNodes(view, labels = new Map()) {
  * @param {Array<Object>} edges The edges, from parent to child.
  * @param {function(string): number} [widthOf] How wide the label of a node, by its
  *   identity, is drawn; by default no node has a label to make room for.
+ * @param {number} [sibling] The least distance of neighbouring leaves.
  * @returns {Map<string, Placement>} The places, top-down.
  */
-export function treeLayout(nodes, edges, widthOf = () => 0) {
+export function treeLayout(nodes, edges, widthOf = () => 0, sibling = Spacing.SIBLING) {
   const identities = nodes.map((node) => node[GraphNodeKey.IDENTIFIER]);
   const children = new Map(identities.map((identity) => [identity, []]));
   const hasParent = new Set();
@@ -98,7 +106,7 @@ export function treeLayout(nodes, edges, widthOf = () => 0) {
   const placements = new Map();
   let previousLeaf = null;
   const leafAt = (identity) => {
-    const width = Math.max(Spacing.SIBLING, widthOf(identity) + LabelSize.GAP);
+    const width = Math.max(sibling, widthOf(identity) + LabelSize.GAP);
     const x = previousLeaf === null ? 0 : previousLeaf.x + (previousLeaf.width + width) / 2;
     previousLeaf = { x, width };
     return x;
@@ -114,6 +122,76 @@ export function treeLayout(nodes, edges, widthOf = () => 0) {
   for (const identity of identities) if (!hasParent.has(identity) && !placements.has(identity)) place(identity, 0);
   for (const identity of identities) if (!placements.has(identity)) place(identity, 0);
   return placements;
+}
+
+// %% slanted names
+
+/**
+ * Where a node and its slanted name are drawn.
+ */
+export class NamedPlacement extends Placement {
+  /**
+   * @param {Placement} place The node's place.
+   * @param {number} bend The height down to which the edge to the node leads straight;
+   *   from there it goes down to the node.
+   * @param {number} angle The angle of the name, in degrees, zero for a level one.
+   * @param {Array<Placement>} ends Where the name begins and ends.
+   */
+  constructor({ x, y }, bend, angle, ends) {
+    super(x, y);
+    /**
+     * The height down to which the edge to the node leads straight.
+     * @type {number}
+     */
+    this.bend = bend;
+    /**
+     * The angle of the name, in degrees, zero for a level one.
+     * @type {number}
+     */
+    this.angle = angle;
+    /**
+     * Where the name begins and ends.
+     * @type {Array<Placement>}
+     */
+    this.ends = ends;
+  }
+}
+
+/**
+ * Places a tree whose names cannot overlap: the leaves stand in one row at the bottom
+ * with their names below them, every other node in the row of its depth with its name
+ * above it. The names of a row are slanted alike, so they run side by side, that of a
+ * node alone in its row is level, and the rows stand as far apart as their names need.
+ * @param {Array<Object>} nodes The nodes.
+ * @param {Array<Object>} edges The edges, from parent to child.
+ * @param {Map<string, string>} labels The name of every node, by its identity.
+ * @returns {Map<string, NamedPlacement>} The places, top-down.
+ */
+export function slantedLayout(nodes, edges, labels) {
+  const children = new Map(nodes.map((node) => [node[GraphNodeKey.IDENTIFIER], []]));
+  for (const edge of edges) children.get(edge[GraphEdgeKey.SOURCE])?.push(edge[GraphEdgeKey.DESTINATION]);
+  const only = new Set([...children.values()].filter((below) => below.length === 1).flat());
+  const places = treeLayout(nodes, edges, (identity) => (only.has(identity) ? Slant.ONLY_CHILD - LabelSize.GAP : 0), Slant.SIBLING);
+  const rowOf = (identity) => places.get(identity).y / Spacing.LAYER;
+  const rows = [];
+  for (const [identity, below] of children) if (below.length) (rows[rowOf(identity)] ??= []).push(identity);
+  const slope = (Slant.ANGLE * Math.PI) / 180;
+  const heights = [];
+  for (const row of rows) {
+    const names = row.length === 1 ? LabelSize.LINE : Math.max(...row.map((identity) => labelWidth(labels.get(identity)))) * Math.sin(slope);
+    heights.push((heights.length ? heights.at(-1) + Slant.START : 0) + names + Slant.START);
+  }
+  const bottom = (heights.at(-1) ?? 0) + 2 * Slant.START;
+  return new Map([...places].map(([identity, { x }]) => {
+    const row = rowOf(identity);
+    const inner = children.get(identity).length > 0;
+    const place = new Placement(x, inner ? heights[row] : bottom);
+    const width = labelWidth(labels.get(identity));
+    const bend = heights[row] ?? bottom;
+    if (inner && rows[row].length === 1) return [identity, new NamedPlacement(place, bend, 0, [-width / 2, width / 2].map((aside) => new Placement(x + aside, place.y - Slant.START)))];
+    const along = inner ? [-Slant.START - width, -Slant.START] : [Slant.START, Slant.START + width];
+    return [identity, new NamedPlacement(place, bend, Slant.ANGLE, along.map((distance) => new Placement(x + distance * Math.cos(slope), place.y + distance * Math.sin(slope))))];
+  }));
 }
 
 // %% force
