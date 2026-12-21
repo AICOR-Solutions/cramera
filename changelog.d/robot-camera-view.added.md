@@ -18,5 +18,4 @@
   `RobotCamera`), every live state places them (`LiveState.camera_poses`) and a
   recording keeps their poses per frame (`Trajectory.camera_poses`); a model or
   recording without cameras leaves the key out, so readers from before still read it,
-  and older recordings show no inset. cramera-bridge publishes the cameras from the CRAM
-  workspace with cram2/cognitive_robot_abstract_machine#1209 (#164).
+  and older recordings show no inset (#164).
