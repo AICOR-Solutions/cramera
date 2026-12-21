@@ -253,7 +253,7 @@ class FixedCamera(PerceptionCamera):
     How many perception steps started.
     """
 
-    def observe_started(self) -> None:
+    def observe_started(self, *, identifier: str) -> None:
         self.starts += 1
 
     def images(

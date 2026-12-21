@@ -311,17 +311,19 @@ class PerceptionCamera(ABC):
     Takes images of what a perception step saw.
     """
 
-    def observe_started(self) -> None:
+    def observe_started(self, *, identifier: str) -> None:
         """
         Note that a perception step started, so only what it saw is taken when it ends.
+
+        :param identifier: The step's identity.
         """
 
     def observe_ended(
         self, *, identifier: str, perception_images: PerceptionImages
     ) -> None:
         """
-        Note that the perception step that started last ended, before its images are
-        taken; a camera that receives images of the step later hands them over with
+        Note that a perception step ended, before its images are taken; a camera that
+        receives images of the step later hands them over with
         :meth:`PerceptionImages.observe_arrived`.
 
         :param identifier: The step's identity.
@@ -603,12 +605,27 @@ class PerceptionImages:
     thread too.
     """
 
-    def observe_started(self) -> None:
+    def copy(self) -> PerceptionImages:
+        """
+        :return: The images every step has now, which later ones do not change.
+        """
+        with self.lock:
+            return PerceptionImages(
+                cameras=self.cameras,
+                steps={
+                    identifier: list(images)
+                    for identifier, images in self.steps.items()
+                },
+            )
+
+    def observe_started(self, *, identifier: str) -> None:
         """
         Note that a perception step started.
+
+        :param identifier: The step's identity.
         """
         for camera in self.cameras:
-            camera.observe_started()
+            camera.observe_started(identifier=identifier)
 
     def observe_ended(
         self,

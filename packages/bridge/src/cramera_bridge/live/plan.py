@@ -541,6 +541,15 @@ class PerformedPlan:
             ],
         )
 
+    def with_present_images(self) -> PerformedPlan:
+        """
+        :return: The plan with the images its steps have now, its newest snapshot naming
+            exactly those, whichever arrive later.
+        """
+        plan = replace(self, images=self.images.copy())
+        plan.refresh_images()
+        return plan
+
     @staticmethod
     def reason(node: StatechartNode) -> Optional[str]:
         """
@@ -665,16 +674,26 @@ class PlanPublisher:
         """
         :param node: A plan node that started.
         """
-        if PerformedPlan.is_perception(node):
-            self.images.observe_started()
+        performed = self.performed_plan_of(node)
+        if performed is not None and performed.is_perception(node):
+            self.images.observe_started(identifier=performed.identifier(node))
 
     def observe_ended(self, node: StatechartNode, object_keys: Set[str]) -> None:
         """
         :param node: A plan node that ended.
         :param object_keys: The keys of the published objects.
         """
+        performed = self.performed_plan_of(node)
+        if performed is not None:
+            performed.observe_ended(node, object_keys)
+
+    def performed_plan_of(self, node: StatechartNode) -> Optional[PerformedPlan]:
+        """
+        :param node: A plan node.
+        :return: The plan performed that holds the node, or None when none does.
+        """
         with self.lock:
-            performed = next(
+            return next(
                 (
                     entry
                     for entry in self.performed
@@ -682,8 +701,6 @@ class PlanPublisher:
                 ),
                 None,
             )
-        if performed is not None:
-            performed.observe_ended(node, object_keys)
 
     def performed_plans(self) -> List[PerformedPlan]:
         """

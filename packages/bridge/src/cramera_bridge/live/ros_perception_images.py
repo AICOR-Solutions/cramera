@@ -101,6 +101,11 @@ class ListenedStep:
     topic that is one of its images.
     """
 
+    identifier: str
+    """
+    The step's identity.
+    """
+
     started: float
     """
     When the step started, on the listener's clock.
@@ -109,11 +114,6 @@ class ListenedStep:
     ended: Optional[float] = None
     """
     When the step ended, on the listener's clock; None while it runs.
-    """
-
-    identifier: Optional[str] = None
-    """
-    The step's identity, once its images were taken.
     """
 
     perception_images: Optional[PerceptionImages] = None
@@ -246,9 +246,16 @@ class RoboKudoImageListener(PerceptionCamera):
     The perception steps an image may still be one of, in the order they started.
     """
 
+    ended_step: Optional[ListenedStep] = field(default=None, init=False)
+    """
+    The step that ended last, the images of which are taken next; None when the listener
+    did not see it start.
+    """
+
     lock: threading.Lock = field(default_factory=threading.Lock, init=False)
     """
-    Guards :attr:`subscriptions`, :attr:`steps` and the steps' images.
+    Guards :attr:`subscriptions`, :attr:`steps`, :attr:`ended_step` and the steps'
+    images.
     """
 
     def start(self) -> RoboKudoImageListener:
@@ -340,12 +347,14 @@ class RoboKudoImageListener(PerceptionCamera):
             with self.lock:
                 step.images[topic] = image
                 step.published[topic] = info["source_timestamp"]
-                taken, identifier = step.perception_images, step.identifier
+                taken = step.perception_images
                 images = step.select_input_and_result(
                     input_annotator=self.input_annotator
                 )
             if taken is not None:
-                taken.observe_arrived(identifier=identifier, camera=self, images=images)
+                taken.observe_arrived(
+                    identifier=step.identifier, camera=self, images=images
+                )
 
         return deliver
 
@@ -381,7 +390,7 @@ class RoboKudoImageListener(PerceptionCamera):
             return None
         return last
 
-    def observe_started(self) -> None:
+    def observe_started(self, *, identifier: str) -> None:
         """
         Extends :meth:`PerceptionCamera.observe_started` by ending a step still running,
         and forgetting the steps that ended more than :attr:`step_retention` ago.
@@ -393,7 +402,7 @@ class RoboKudoImageListener(PerceptionCamera):
             self.steps = [
                 step for step in self.steps if now - step.ended <= self.step_retention
             ]
-            self.steps.append(ListenedStep(started=now))
+            self.steps.append(ListenedStep(identifier=identifier, started=now))
 
     def observe_ended(
         self, *, identifier: str, perception_images: PerceptionImages
@@ -403,20 +412,26 @@ class RoboKudoImageListener(PerceptionCamera):
         where the images of it that arrive later are handed over.
         """
         with self.lock:
-            if not self.steps:
+            self.ended_step = next(
+                (
+                    step
+                    for step in reversed(self.steps)
+                    if step.identifier == identifier
+                ),
+                None,
+            )
+            if self.ended_step is None:
                 return
-            step = self.steps[-1]
-            step.ended = self.clock()
-            step.identifier = identifier
-            step.perception_images = perception_images
+            self.ended_step.ended = self.clock()
+            self.ended_step.perception_images = perception_images
 
     def images(
         self, world: World, robot: AbstractRobot, perceived: Sequence[Body]
     ) -> List[SeenImage]:
         with self.lock:
-            if not self.steps:
+            if self.ended_step is None:
                 return []
-            return self.steps[-1].select_input_and_result(
+            return self.ended_step.select_input_and_result(
                 input_annotator=self.input_annotator
             )
 

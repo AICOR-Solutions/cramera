@@ -696,7 +696,7 @@ class PerceptionImageSource(StrEnum):
 
     ROBOKUDO = "robokudo"
     """
-    Published by a RoboKudo pipeline while it answered the step.
+    Published by the RoboKudo pipeline that answered the step, often after it ended.
     """
 
 
@@ -729,8 +729,9 @@ class PerceptionImage(JsonDocument):
 
     title: str = document_field(PerceptionImageKey.TITLE)
     """
-    What the image shows, for people reading it, such as ``Camera`` or the RoboKudo
-    annotator that drew it.
+    What the image shows, for people reading it, such as ``Camera`` or ``Input:
+
+    ImagePreprocessor``, naming the RoboKudo annotator that drew it.
     """
 
     source: str = document_field(PerceptionImageKey.SOURCE)
