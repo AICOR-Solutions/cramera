@@ -177,27 +177,20 @@ class ListenedStep:
 class RoboKudoImageListener(PerceptionCamera):
     """
     Subscribes to every image topic of RoboKudo's visualizers and keeps the newest image
-    of each topic for the perception step it shows: the one that ran when its stamp says,
-    else the one that started last, while it runs and shortly after. A step shows its
-    input and its result.
+    of each topic for the perception step that ran when its stamp says.
+
+    A step shows its input and its result.
     """
 
     clock: Callable[[], float] = time.time
     """
-    The wall clock steps and arrivals are timed with, which RoboKudo stamps its images
-    by.
+    The wall clock steps are timed with, which RoboKudo stamps its images by.
     """
 
     stamp_tolerance: float = 0.5
     """
     How far outside the time a perception step ran, in seconds, the stamp of an image
     may lie and still be the step's.
-    """
-
-    unstamped_grace: float = 5.0
-    """
-    How long after a perception step ended, in seconds, an image without a stamp that
-    arrives is still the step's, unless the next step started.
     """
 
     step_retention: float = 60.0
@@ -324,10 +317,7 @@ class RoboKudoImageListener(PerceptionCamera):
         def deliver(message: Image, info: Dict[str, int]) -> None:
             stamp = message.header.stamp
             with self.lock:
-                step = self.find_shown_step(
-                    stamp=stamp.sec + stamp.nanosec / S_TO_NS,
-                    arrival=self.clock(),
-                )
+                step = self.find_shown_step(stamp=stamp.sec + stamp.nanosec / S_TO_NS)
             if step is None:
                 return
             pixels = RawImage(
@@ -358,37 +348,25 @@ class RoboKudoImageListener(PerceptionCamera):
 
         return deliver
 
-    def find_shown_step(
-        self, *, stamp: float, arrival: float
-    ) -> Optional[ListenedStep]:
+    def find_shown_step(self, *, stamp: float) -> Optional[ListenedStep]:
         """
         The step an image shows; the caller holds :attr:`lock`.
 
-        :param stamp: When the analysis the image shows started, zero when unknown.
-        :param arrival: When the image arrived.
-        :return: The step that ran nearest the stamp, within :attr:`stamp_tolerance`;
-            without a stamp, the step that started last, unless it ended more than
-            :attr:`unstamped_grace` before the image arrived; None when the image shows
-            no step.
+        :param stamp: When the analysis the image shows started.
+        :return: The step that ran nearest the stamp, or None when none did within
+            :attr:`stamp_tolerance`.
         """
-        if stamp > 0:
-            nearest = min(
-                self.steps,
-                key=lambda step: step.seconds_outside(moment=stamp),
-                default=None,
-            )
-            if (
-                nearest is None
-                or nearest.seconds_outside(moment=stamp) > self.stamp_tolerance
-            ):
-                return None
-            return nearest
-        if not self.steps:
+        nearest = min(
+            self.steps,
+            key=lambda step: step.seconds_outside(moment=stamp),
+            default=None,
+        )
+        if (
+            nearest is None
+            or nearest.seconds_outside(moment=stamp) > self.stamp_tolerance
+        ):
             return None
-        last = self.steps[-1]
-        if last.ended is not None and arrival - last.ended > self.unstamped_grace:
-            return None
-        return last
+        return nearest
 
     def observe_started(self, *, identifier: str) -> None:
         """

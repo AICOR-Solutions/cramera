@@ -67,20 +67,14 @@ Stands in for the robot that perceived, which the listener does not read.
 """
 
 
-def red_pixel(encoding: str) -> Image:
+def red_pixel() -> Image:
     """
-    :param encoding: How the image is labelled.
     :return: An image of one red pixel, encoded blue first.
     """
-    return Image(height=1, width=1, encoding=encoding, step=3, data=bytes([0, 0, 255]))
+    return Image(height=1, width=1, encoding="bgr8", step=3, data=bytes([0, 0, 255]))
 
 
-@pytest.mark.parametrize(
-    "encoding",
-    # 8UC3 is how cv_bridge labels an OpenCV image converted without an encoding.
-    ["bgr8", "8UC3"],
-)
-def test_an_image_published_after_a_step_ended_is_one_of_its_images(encoding):
+def test_an_image_published_after_a_step_ended_is_one_of_its_images():
     listener = RoboKudoImageListener().start()
     sender_context = Context()
     rclpy.init(context=sender_context)
@@ -95,7 +89,7 @@ def test_an_image_published_after_a_step_ended_is_one_of_its_images(encoding):
     waiting = threading.Event()
     seen = []
     while not seen and time.monotonic() < deadline:
-        publisher.publish(stamped(red_pixel(encoding), started))
+        publisher.publish(stamped(red_pixel(), started))
         waiting.wait(POLL_SECONDS)
         seen = [taken.image for taken in perception_images.of_step("step")]
     thread = listener.thread
@@ -295,7 +289,7 @@ def png(image: Image) -> bytes:
 def test_a_stamped_image_arriving_after_its_step_ended_is_one_of_its_images(steps):
     steps.start(identifier="step", at=10.0)
     steps.end(identifier="step", at=11.0)
-    image = stamped(red_pixel("bgr8"), 10.5)
+    image = stamped(red_pixel(), 10.5)
     steps.receive(image=image, at=30.0)
     assert steps.images(identifier="step") == [png(image)]
 
@@ -306,7 +300,7 @@ def test_a_stamped_image_arriving_while_the_next_step_runs_is_the_earlier_step_s
     steps.start(identifier="earlier", at=10.0)
     steps.end(identifier="earlier", at=11.0)
     steps.start(identifier="next", at=12.0)
-    image = stamped(red_pixel("bgr8"), 10.5)
+    image = stamped(red_pixel(), 10.5)
     steps.receive(image=image, at=12.5)
     steps.end(identifier="next", at=13.0)
     assert (steps.images(identifier="earlier"), steps.images(identifier="next")) == (
@@ -319,43 +313,26 @@ def test_an_image_stamped_while_no_step_ran_is_no_step_s(steps):
     steps.start(identifier="step", at=10.0)
     steps.end(identifier="step", at=11.0)
     steps.receive(
-        image=stamped(red_pixel("bgr8"), 10.0 - 2 * steps.listener.stamp_tolerance),
+        image=stamped(red_pixel(), 10.0 - 2 * steps.listener.stamp_tolerance),
         at=12.0,
     )
     steps.receive(
-        image=stamped(red_pixel("bgr8"), 11.0 + 2 * steps.listener.stamp_tolerance),
+        image=stamped(red_pixel(), 11.0 + 2 * steps.listener.stamp_tolerance),
         at=12.0,
     )
     assert steps.images(identifier="step") == []
 
 
-def test_an_image_without_a_stamp_is_the_step_s_until_a_grace_after_it_ended(steps):
+def test_an_image_without_a_stamp_is_no_step_s(steps):
     steps.start(identifier="step", at=10.0)
+    steps.receive(image=red_pixel(), at=10.5)
     steps.end(identifier="step", at=11.0)
-    image = red_pixel("bgr8")
-    steps.receive(image=image, at=11.0 + steps.listener.unstamped_grace / 2)
-    steps.receive(image=dark_red_pixel(), at=11.0 + 2 * steps.listener.unstamped_grace)
-    assert steps.images(identifier="step") == [png(image)]
-
-
-def test_an_image_without_a_stamp_arriving_once_the_next_step_started_is_its_image(
-    steps,
-):
-    steps.start(identifier="earlier", at=10.0)
-    steps.end(identifier="earlier", at=11.0)
-    steps.start(identifier="next", at=12.0)
-    image = red_pixel("bgr8")
-    steps.receive(image=image, at=12.5)
-    steps.end(identifier="next", at=13.0)
-    assert (steps.images(identifier="earlier"), steps.images(identifier="next")) == (
-        [],
-        [png(image)],
-    )
+    assert steps.images(identifier="step") == []
 
 
 def test_a_step_keeps_the_newest_image_of_each_topic(steps):
     steps.start(identifier="step", at=10.0)
-    steps.receive(image=stamped(red_pixel("bgr8"), 10.2), at=10.3)
+    steps.receive(image=stamped(red_pixel(), 10.2), at=10.3)
     steps.end(identifier="step", at=11.0)
     newest = stamped(dark_red_pixel(), 10.4)
     steps.receive(image=newest, at=12.0)
@@ -381,7 +358,7 @@ def test_an_image_arriving_after_its_step_s_images_could_not_be_taken_is_dropped
     steps.start(identifier="step", at=10.0)
     with pytest.raises(RuntimeError):
         steps.end(identifier="step", at=11.0)
-    steps.receive(image=stamped(red_pixel("bgr8"), 10.5), at=12.0)
+    steps.receive(image=stamped(red_pixel(), 10.5), at=12.0)
     assert steps.images(identifier="step") == []
 
 
@@ -412,12 +389,14 @@ def black_pixel() -> Image:
 def test_a_step_shows_its_input_and_the_last_image_drawn_after_it(steps):
     steps.start(identifier="step", at=10.0)
     for at, annotator, image in (
-        (10.1, "QueryAnnotator", red_pixel("bgr8")),
-        (10.2, "ImagePreprocessor", red_pixel("bgr8")),
+        (10.1, "QueryAnnotator", red_pixel()),
+        (10.2, "ImagePreprocessor", red_pixel()),
         (10.3, "ClusterColorAnnotator", dark_red_pixel()),
         (10.4, "GenerateQueryResult", black_pixel()),
     ):
-        steps.receive(image=image, at=at, topic=annotator_topic(annotator))
+        steps.receive(
+            image=stamped(image, 10.0), at=at, topic=annotator_topic(annotator)
+        )
     steps.end(identifier="step", at=11.0)
     assert steps.titles(identifier="step") == [
         "Input: ImagePreprocessor",
@@ -428,16 +407,18 @@ def test_a_step_shows_its_input_and_the_last_image_drawn_after_it(steps):
 def test_the_result_is_the_image_published_last_not_the_one_arriving_last(steps):
     steps.start(identifier="step", at=10.0)
     steps.receive(
-        image=red_pixel("bgr8"), at=10.1, topic=annotator_topic("ImagePreprocessor")
+        image=stamped(red_pixel(), 10.0),
+        at=10.1,
+        topic=annotator_topic("ImagePreprocessor"),
     )
     steps.receive(
-        image=dark_red_pixel(),
+        image=stamped(dark_red_pixel(), 10.0),
         at=10.2,
         topic=annotator_topic("ClusterColorAnnotator"),
         published=10.15,
     )
     steps.receive(
-        image=dark_red_pixel(),
+        image=stamped(dark_red_pixel(), 10.0),
         at=10.3,
         topic=annotator_topic("ImageClusterExtractor"),
         published=10.12,
@@ -454,12 +435,16 @@ def test_the_image_a_pipeline_shows_of_one_of_its_annotators_is_never_the_result
 ):
     steps.start(identifier="step", at=10.0)
     steps.receive(
-        image=red_pixel("bgr8"), at=10.1, topic=annotator_topic("ImagePreprocessor")
+        image=stamped(red_pixel(), 10.0),
+        at=10.1,
+        topic=annotator_topic("ImagePreprocessor"),
     )
     steps.receive(
-        image=dark_red_pixel(), at=10.2, topic=annotator_topic("ClusterColorAnnotator")
+        image=stamped(dark_red_pixel(), 10.0),
+        at=10.2,
+        topic=annotator_topic("ClusterColorAnnotator"),
     )
-    steps.receive(image=red_pixel("bgr8"), at=10.3, topic=PIPELINE_TOPIC)
+    steps.receive(image=stamped(red_pixel(), 10.0), at=10.3, topic=PIPELINE_TOPIC)
     steps.end(identifier="step", at=11.0)
     assert steps.titles(identifier="step") == [
         "Input: ImagePreprocessor",
@@ -604,22 +589,22 @@ def perform_detections(
 
 def test_a_plan_s_first_step_shows_the_images_arriving_after_it(perform_detections):
     plan = perform_detections(1)
-    plan.receive(image=red_pixel("bgr8"), step=0)
-    assert plan.images() == [[png(red_pixel("bgr8"))]]
+    plan.receive(image=red_pixel(), step=0)
+    assert plan.images() == [[png(red_pixel())]]
 
 
 def test_detect_steps_in_a_row_each_show_their_own_late_images(perform_detections):
     plan = perform_detections(2)
-    plan.receive(image=red_pixel("bgr8"), step=0)
+    plan.receive(image=red_pixel(), step=0)
     plan.receive(image=dark_red_pixel(), step=1)
-    assert plan.images() == [[png(red_pixel("bgr8"))], [png(dark_red_pixel())]]
+    assert plan.images() == [[png(red_pixel())], [png(dark_red_pixel())]]
 
 
 def test_a_recording_holds_every_image_it_names_when_one_arrives_while_it_is_written(
     perform_detections, locations, monkeypatch
 ):
     plan = perform_detections(2)
-    plan.receive(image=red_pixel("bgr8"), step=1)
+    plan.receive(image=red_pixel(), step=1)
     write_trajectory = LiveBundleWriter.trajectory
 
     def receive_and_write(*arguments: object) -> object:
@@ -630,6 +615,4 @@ def test_a_recording_holds_every_image_it_names_when_one_arrives_while_it_is_wri
     plan.publisher.finish_recording()
     (scene,) = locations.data.rglob(BundleFile.SCENE)
     named = re.findall(r'"file": "([^"]+\.png)"', scene.read_text())
-    assert [(scene.parent / file).read_bytes() for file in named] == [
-        png(red_pixel("bgr8"))
-    ]
+    assert [(scene.parent / file).read_bytes() for file in named] == [png(red_pixel())]

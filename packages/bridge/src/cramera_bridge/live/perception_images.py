@@ -218,9 +218,6 @@ class ImageEncoding(StrEnum):
     RGBA8 = "rgba8"
     BGRA8 = "bgra8"
     MONO8 = "mono8"
-    OPENCV_8UC3 = "8UC3"
-    OPENCV_8UC4 = "8UC4"
-    OPENCV_8UC1 = "8UC1"
 
 
 CHANNEL_ORDERS = {
@@ -229,9 +226,6 @@ CHANNEL_ORDERS = {
     ImageEncoding.RGBA8: (0, 1, 2),
     ImageEncoding.BGRA8: (2, 1, 0),
     ImageEncoding.MONO8: (0, 0, 0),
-    ImageEncoding.OPENCV_8UC3: (2, 1, 0),
-    ImageEncoding.OPENCV_8UC4: (2, 1, 0),
-    ImageEncoding.OPENCV_8UC1: (0, 0, 0),
 }
 """
 Which of an encoding's channels hold red, green and blue.
@@ -243,9 +237,6 @@ CHANNEL_COUNTS = {
     ImageEncoding.RGBA8: 4,
     ImageEncoding.BGRA8: 4,
     ImageEncoding.MONO8: 1,
-    ImageEncoding.OPENCV_8UC3: 3,
-    ImageEncoding.OPENCV_8UC4: 4,
-    ImageEncoding.OPENCV_8UC1: 1,
 }
 """
 How many bytes an encoding's pixel takes.
