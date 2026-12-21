@@ -6,4 +6,4 @@
   and lights up what each tick reaches; choosing a node shows its policy and message.
   cramera-bridge follows it on `/robokudo/snapshots` and offers it as
   `Capability.PERCEPTION_PIPELINE`. The questions plugin's graph drawing (`GraphView`)
-  moves into the viewer, where both use it.
+  moves into the viewer, where both use it (#192).
