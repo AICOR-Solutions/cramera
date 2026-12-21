@@ -15,7 +15,7 @@ import { StreamState, liveTopic } from '../core/updates.js';
 /**
  * How often each part of the publisher is polled, in milliseconds.
  */
-export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000, PERCEPTION_PIPELINE: 100 });
+export const PollInterval = Object.freeze({ INFO: 1000, STATE: 100, PLAN: 500, RECORDING: 1000, RESOLUTIONS: 400, QUERY_STEPS: 250, DETECTED_EVENTS: 500, MARKER_TOPICS: 2000, PERCEPTION_PIPELINE: 250 });
 
 /**
  * How often each part is polled while the world rests, in milliseconds: a world whose
