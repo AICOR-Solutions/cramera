@@ -953,7 +953,6 @@ export class Application {
     this.#markers.place(state[LiveStateKey.MARKERS_VERSION], state[LiveStateKey.MARKER_POSES] ?? {});
     this.#follow.follow(this.#scene.robotPosition());
     this.#picking.update();
-    this.#highlights.update();
     this.#view.requestRender();
   }
 
@@ -1100,7 +1099,6 @@ export class Application {
     if (filmed) this.#follow.reset(robot);
     else this.#follow.follow(robot);
     this.#picking.update();
-    this.#highlights.update();
     this.#view.requestRender();
     this.bus.publish(ViewerEvent.FRAME_CHANGED, frame);
   }

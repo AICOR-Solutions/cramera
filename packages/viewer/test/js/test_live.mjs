@@ -194,6 +194,24 @@ test('a state that arrived before the scene was shown applies once it is', async
   assert.deepEqual(calls.filter(([kind]) => kind === 'state').map(([, sequence]) => sequence), [7]);
 });
 
+test('a scene shown again gets the plan of a resting publisher again', async () => {
+  const { client } = fakeClient({ [LiveRoute.INFO]: INFO });
+  const { updates, sources } = fakeStream();
+  const { calls, listener } = recordingListener();
+  const session = new LiveSession(client, new ManualTimers(), new EventBus(), listener, () => 0, updates, TopicPrefix.LIVE);
+  session.start();
+  sources[0].opened();
+  sources[0].send(LiveRoute.INFO, INFO);
+  sources[0].send(LiveRoute.STATECHART, {});
+  sources[0].send(LiveRoute.PLAN, { nodes: [] });
+  await settledLive();
+  calls.length = 0;
+  session.sceneShown();
+  await settledLive();
+  assert.equal(calls.filter(([kind]) => kind === 'plan').length, 1);
+  session.stop();
+});
+
 test('while the update stream is not open, the session polls as it does without one', () => {
   const timers = new ManualTimers();
   const { updates, sources } = fakeStream();

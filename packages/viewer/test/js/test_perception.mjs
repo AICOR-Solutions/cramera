@@ -46,7 +46,7 @@ function openPanel() {
   bus.subscribe(ViewerEvent.ENTITY_HIGHLIGHTED, (keys) => published.push(['highlight', keys]));
   bus.subscribe(ViewerEvent.FRAME_REQUESTED, (frame) => published.push(['frame', frame]));
   const panel = new PerceptionPanel(new FakeDocument(), bus);
-  return { panel, published, root: panel.panel.element };
+  return { bus, panel, published, root: panel.panel.element };
 }
 
 const scene = (trees) => ({ description: { planTrees: trees }, objects: { named: () => [{ key: 'k-milk', name: 'milk' }] } });
@@ -132,4 +132,94 @@ test('a live step shows the images the publisher serves once it ended', () => {
   const [picture] = root.findAll((element) => element.tagName === 'IMG');
   assert.equal(picture.src, 'http://robot:8765/perception_image?key=b_0');
   assert.equal(panel.steps[0].images[0].title, 'ClusterColorAnnotator');
+});
+
+// %% lighting up what a step reported
+
+/**
+ * @param {string} identifier The step's identity.
+ * @param {number|null} start The frame it started at.
+ * @param {Array<string>} perceived The keys of the objects it reported.
+ * @param {string} status How it ended.
+ * @returns {Object} A recorded perception step.
+ */
+const recorded = (identifier, start, perceived, status = 'SUCCEEDED') => ({ [PlanNodeKey.STATUS]: status, [PlanNodeKey.IDENTIFIER]: identifier, [PlanNodeKey.LABEL]: 'DetectAction', [PlanNodeKey.START]: start, [PlanNodeKey.PERCEIVED]: perceived });
+
+/**
+ * @param {string} identifier The step's identity.
+ * @param {string} status How far it is.
+ * @param {Array<string>} perceived The keys of the objects it reported.
+ * @returns {Object} A perception step of a live plan.
+ */
+const step = (identifier, status, perceived = []) => ({ [LivePlanNodeKey.IDENTIFIER]: identifier, [LivePlanNodeKey.LABEL]: 'DetectAction', [LivePlanNodeKey.STATUS]: status, [LivePlanNodeKey.PERCEIVED]: perceived });
+
+test('playback lights up what the step it passed last reported, in place of the step before', () => {
+  const { bus, panel, published } = openPanel();
+  panel.show(scene([recorded('b', 50, ['k-cup']), recorded('a', 40, ['k-milk']), recorded('c', 60, []), recorded('d', null, ['k-bowl'])]), 'planTrees');
+  for (const frame of [39, 40, 41, 50, 60, 45, 0]) bus.publish(ViewerEvent.FRAME_CHANGED, frame);
+  assert.deepEqual(published, [['highlight', ['k-milk']], ['highlight', ['k-cup']], ['highlight', []], ['highlight', ['k-milk']], ['highlight', []]]);
+});
+
+test('a live step puts out what the step before lit up and lights up what it reports', () => {
+  const { bus, panel, published } = openPanel();
+  const show = (...nodes) => panel.showLive({ [LivePlanKey.NODES]: nodes });
+  show(step('a', 'RUNNING'), step('b', 'CREATED'));
+  assert.deepEqual(published, []);
+  show(step('a', 'SUCCEEDED', ['k-milk']), step('b', 'CREATED'));
+  show(step('a', 'SUCCEEDED', ['k-milk']), step('b', 'CREATED'));
+  bus.publish(ViewerEvent.FRAME_CHANGED, 0);
+  assert.deepEqual(published, [['highlight', ['k-milk']]]);
+  show(step('a', 'SUCCEEDED', ['k-milk']), step('b', 'RUNNING'));
+  show(step('a', 'SUCCEEDED', ['k-milk']), step('b', 'SUCCEEDED', ['k-milk']));
+  assert.deepEqual(published.slice(1), [['highlight', []], ['highlight', ['k-milk']]]);
+});
+
+test('a live step started again lights up nothing until it succeeds again', () => {
+  const { panel, published } = openPanel();
+  for (const status of ['SUCCEEDED', 'RUNNING', 'FAILED']) {
+    panel.showLive({ [LivePlanKey.NODES]: [step('a', status, ['k-milk'])] });
+  }
+  assert.deepEqual(published, [['highlight', ['k-milk']], ['highlight', []]]);
+});
+
+test('a recorded step that failed lights up nothing, whatever it reported before', () => {
+  const { bus, panel, published } = openPanel();
+  panel.show(scene([recorded('a', 40, ['k-milk'], 'FAILED')]), 'planTrees');
+  bus.publish(ViewerEvent.FRAME_CHANGED, 40);
+  assert.deepEqual(published, []);
+});
+
+test('replaying a step lights up its objects again after people lit up others', () => {
+  const { bus, panel, published, root } = openPanel();
+  panel.show(scene([recorded('a', 40, ['k-milk'])]), 'planTrees');
+  bus.subscribe(ViewerEvent.FRAME_REQUESTED, (frame) => bus.publish(ViewerEvent.FRAME_CHANGED, frame));
+  bus.publish(ViewerEvent.FRAME_CHANGED, 40);
+  bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, ['k-cup']);
+  root.findAll((element) => element.tagName === 'BUTTON' && element.textContent.includes('Replay'))[0].dispatch('click');
+  assert.deepEqual(published, [['highlight', ['k-milk']], ['highlight', ['k-cup']], ['frame', 40], ['highlight', ['k-milk']]]);
+});
+
+test('a recorded step that never ran leaves the highlight of the step before', () => {
+  const { bus, panel, published } = openPanel();
+  panel.show(scene([recorded('a', 40, ['k-milk']), recorded('b', 40, [], 'CREATED')]), 'planTrees');
+  bus.publish(ViewerEvent.FRAME_CHANGED, 40);
+  assert.deepEqual(published, [['highlight', ['k-milk']]]);
+});
+
+test('replaying a step that failed takes the highlight of the step before away', () => {
+  const { bus, panel, published, root } = openPanel();
+  panel.show(scene([recorded('a', 10, ['k-milk']), recorded('b', 20, [], 'FAILED')]), 'planTrees');
+  bus.subscribe(ViewerEvent.FRAME_REQUESTED, (frame) => bus.publish(ViewerEvent.FRAME_CHANGED, frame));
+  bus.publish(ViewerEvent.FRAME_CHANGED, 15);
+  root.findAll((element) => element.tagName === 'BUTTON' && element.textContent.includes('Replay'))[1].dispatch('click');
+  assert.deepEqual(published, [['highlight', ['k-milk']], ['frame', 20], ['highlight', []]]);
+});
+
+test('a scene shown again lights up its step again', () => {
+  const { bus, panel, published } = openPanel();
+  for (let shown = 0; shown < 2; shown += 1) {
+    panel.show(scene([recorded('a', 40, ['k-milk'])]), 'planTrees');
+    bus.publish(ViewerEvent.FRAME_CHANGED, 40);
+  }
+  assert.deepEqual(published, [['highlight', ['k-milk']], ['highlight', ['k-milk']]]);
 });

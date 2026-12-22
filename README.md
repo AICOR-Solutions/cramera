@@ -283,8 +283,8 @@ it live, stops it and replays its recording.
 The **Scene graph** tab shows the shown world as a tree: the models with their links
 nested by their joints, the free objects, the robot's parts and the world's other
 semantic annotations, such as a drawer with its handle or a cabinet with its doors,
-each referring to the links and objects it gives a meaning to. Choosing a node makes
-what it stands for glow in the 3D view, a model all its links, an annotation all its
+each referring to the links and objects it gives a meaning to. Choosing a node outlines
+what it stands for in the 3D view, a model all its links, an annotation all its
 bodies and a group all its members, and **Focus** moves the camera onto it. Where the
 scene names the classes of its entities, a node links each class, such as
 `PR2LeftArm`, `Drawer`, `Body` or the joint's `ScrewAxisConnection`, to the

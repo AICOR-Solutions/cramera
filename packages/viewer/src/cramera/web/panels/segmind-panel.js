@@ -392,8 +392,9 @@ export class SegmindPanel {
    * @param {SegmindEvent} event An event shown.
    */
   choose(event) {
-    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, event.keys);
+    // the frame first: showing it lights up what was perceived last by then
     if (this.#framesPerSecond !== null && event.frame !== null) this.#bus.publish(ViewerEvent.FRAME_REQUESTED, event.frame);
+    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, event.keys);
   }
 
   /**

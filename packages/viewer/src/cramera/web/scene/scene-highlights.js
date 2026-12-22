@@ -1,24 +1,9 @@
 /**
- * Lighting up the links and free objects an answer or a chosen node names: their meshes
- * glow, and one box surrounds the highlighted links of each model and each highlighted
- * free object.
+ * Lighting up links and free objects by their keys: an outline surrounds their meshes.
  */
-
-import * as THREE from 'three';
 
 import { PartKey, RobotKey, SceneKey } from '../protocol.js';
-import { ownBounds } from './scene-picking.js';
-
-/**
- * The colour of the glow and of the boxes around highlighted links and objects: a light
- * neon blue, apart from the teal box of the part clicked in the 3D view.
- */
-export const HIGHLIGHT_COLOR = 0x00c8ff;
-
-/**
- * How strongly a highlighted mesh glows in the highlight colour.
- */
-export const GLOW_INTENSITY = 0.45;
+import { HIGHLIGHT_LAYER, HighlightOutline } from './highlight-outline.js';
 
 // %% matching
 
@@ -56,23 +41,6 @@ export function partLinks(description, keys) {
 }
 
 /**
- * @param {Array<THREE.Object3D>} parts Highlighted links and object holders.
- * @returns {Array<Array<THREE.Object3D>>} The parts sharing a box: the links of each
- *   model together, each free object alone.
- */
-export function boxedGroups(parts) {
-  const groups = new Map();
-  for (const part of parts) {
-    let owner = part;
-    while (part.isURDFLink && owner.parent && !owner.isURDFRobot) owner = owner.parent;
-    const holder = owner.isURDFRobot ? owner : part;
-    if (!groups.has(holder)) groups.set(holder, []);
-    groups.get(holder).push(part);
-  }
-  return [...groups.values()];
-}
-
-/**
  * @param {THREE.Object3D} owner A link or a free object.
  * @returns {Array<THREE.Mesh>} Its own meshes; the links below a link are left out.
  */
@@ -87,44 +55,29 @@ export function ownMeshes(owner) {
   return meshes;
 }
 
-/**
- * @param {THREE.Material} material A mesh's material.
- * @returns {THREE.Material} A copy glowing in the highlight colour.
- */
-export function glowing(material) {
-  const copy = material.clone();
-  if (copy.emissive) {
-    copy.emissive.setHex(HIGHLIGHT_COLOR);
-    copy.emissiveIntensity = GLOW_INTENSITY;
-  } else if (copy.color) {
-    copy.color.lerp(new THREE.Color(HIGHLIGHT_COLOR), GLOW_INTENSITY);
-  }
-  return copy;
-}
-
 // %% highlights
 
 export class SceneHighlights {
   /**
-   * The view the boxes are drawn in.
+   * The view whose content is highlighted.
    * @type {import('./scene-view.js').SceneView}
    */
   #view;
 
   /**
-   * The boxes, each with the parts it surrounds.
-   * @type {Array<{parts: Array<THREE.Object3D>, box: THREE.Box3Helper}>}
+   * The outline around the highlighted meshes, in the scene while there are any.
+   * @type {HighlightOutline}
    */
-  #boxes = [];
+  #outline = new HighlightOutline();
 
   /**
-   * The glowing meshes with the materials they had before.
-   * @type {Array<{mesh: THREE.Mesh, material: THREE.Material|Array<THREE.Material>}>}
+   * The highlighted meshes.
+   * @type {Array<THREE.Mesh>}
    */
-  #glows = [];
+  #meshes = [];
 
   /**
-   * @param {import('./scene-view.js').SceneView} view The view the boxes are drawn in.
+   * @param {import('./scene-view.js').SceneView} view The view whose content is highlighted.
    */
   constructor(view) {
     this.#view = view;
@@ -138,49 +91,19 @@ export class SceneHighlights {
   show(keys) {
     this.clear();
     const parts = highlightedParts(this.#view.content, keys);
-    for (const mesh of parts.flatMap(ownMeshes)) {
-      if (!mesh.material) continue;
-      this.#glows.push({ mesh, material: mesh.material });
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(glowing) : glowing(mesh.material);
-    }
-    for (const group of boxedGroups(parts)) {
-      const box = new THREE.Box3Helper(this.#bounds(group), HIGHLIGHT_COLOR);
-      this.#view.scene.add(box);
-      this.#boxes.push({ parts: group, box });
-    }
-    this.#view.requestRender();
+    this.#meshes = parts.flatMap(ownMeshes);
+    for (const mesh of this.#meshes) mesh.layers.enable(HIGHLIGHT_LAYER);
+    if (this.#meshes.length) this.#view.scene.add(this.#outline);
     return parts.length;
   }
 
   /**
-   * Keep each box around its parts as the parts move.
-   */
-  update() {
-    for (const { parts, box } of this.#boxes) box.box.copy(this.#bounds(parts));
-  }
-
-  /**
-   * Remove every highlight, giving each mesh back the material it had.
+   * Remove every highlight.
    */
   clear() {
-    for (const { box } of this.#boxes) {
-      box.removeFromParent();
-      box.dispose();
-    }
-    for (const { mesh, material } of this.#glows) {
-      for (const copy of [mesh.material].flat()) copy.dispose();
-      mesh.material = material;
-    }
-    this.#boxes = [];
-    this.#glows = [];
+    for (const mesh of this.#meshes) mesh.layers.disable(HIGHLIGHT_LAYER);
+    this.#meshes = [];
+    this.#outline.removeFromParent();
     this.#view.requestRender();
-  }
-
-  /**
-   * @param {Array<THREE.Object3D>} parts Links and object holders.
-   * @returns {THREE.Box3} The box around their own meshes.
-   */
-  #bounds(parts) {
-    return parts.reduce((box, part) => box.union(ownBounds(part)), new THREE.Box3());
   }
 }

@@ -118,6 +118,12 @@ export class QuestionsPanel {
   #answer;
 
   /**
+   * The keys of what the shown answer lights up.
+   * @type {Array<string>}
+   */
+  #highlighted = [];
+
+  /**
    * @param {Document} document The page.
    * @param {import('../../core/event-bus.js').EventBus} bus The application's event bus.
    */
@@ -205,7 +211,6 @@ export class QuestionsPanel {
   showScene(scene, source) {
     this.#scene = scene;
     this.#client = source.client;
-    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, []);
     this.#showReading(null);
     this.#answer.clear();
     const readOnly = source.client.readOnly;
@@ -264,7 +269,8 @@ export class QuestionsPanel {
     const answer = await this.#client.query(this.#scene, code, scope).catch((error) => ({ [QueryAnswerKey.OK]: false, [QueryAnswerKey.ERROR]: error.message }));
     this.#showReading(answer[QueryAnswerKey.VERBALIZATION] ?? reading);
     this.#answer.show(answer);
-    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, answer[QueryAnswerKey.HIGHLIGHT] ?? []);
+    this.#highlighted = answer[QueryAnswerKey.HIGHLIGHT] ?? [];
+    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, this.#highlighted);
   }
 
   /**
@@ -329,6 +335,8 @@ export class QuestionsPanel {
    */
   #replay(window) {
     this.#bus.publish(ViewerEvent.FRAME_REQUESTED, window[ReplayWindowKey.FIRST_FRAME]);
+    // showing the frame may have lit up what was perceived last by then
+    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, this.#highlighted);
     this.#bus.publish(ViewerEvent.PLAYBACK_REQUESTED, true);
   }
 }

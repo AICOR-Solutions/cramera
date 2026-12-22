@@ -418,7 +418,7 @@ export class LiveSession {
   }
 
   /**
-   * Tell the session that the publisher's scene is shown, so states apply to it.
+   * Tell the session that the publisher's scene is shown, so states and the plan apply to it.
    */
   sceneShown() {
     this.#changed();
@@ -426,8 +426,11 @@ export class LiveSession {
     this.#sequenceNumber = -1;
     this.#markersVersion = null;
     this.#collisionChecksVersion = null;
-    // a world that rests sends no state again; the one the stream delivered applies now
-    if (this.#updates?.open) this.pollState();
+    // a world that rests sends no state or plan again; those the stream delivered apply now
+    if (this.#updates?.open) {
+      this.pollState();
+      this.pollPlan();
+    }
   }
 
   /**

@@ -148,7 +148,8 @@ test('a link\'s box encloses its own meshes, not the links below it', () => {
 
 // %% highlights
 
-import { boxedGroups, GLOW_INTENSITY, HIGHLIGHT_COLOR, highlightedParts, partLinks, SceneHighlights } from '../../src/cramera/web/scene/scene-highlights.js';
+import { HIGHLIGHT_LAYER, HighlightOutline } from '../../src/cramera/web/scene/highlight-outline.js';
+import { highlightedParts, partLinks, SceneHighlights } from '../../src/cramera/web/scene/scene-highlights.js';
 
 test('highlight keys name links by their URDF name and objects by their key', () => {
   const content = new THREE.Group();
@@ -193,34 +194,51 @@ function highlightedScene() {
   return { view, shoulder, elbow, cup, material, meshes: [shoulderMesh, elbowMesh, cupMesh] };
 }
 
-test('the links of one model share a box, and each free object has its own', () => {
-  const { shoulder, elbow, cup } = highlightedScene();
-  assert.deepEqual(boxedGroups([shoulder, cup, elbow]), [[shoulder, elbow], [cup]]);
-});
+/**
+ * @param {Array<THREE.Mesh>} meshes Meshes of the scene.
+ * @returns {Array<boolean>} Which of them the outline surrounds.
+ */
+const outlined = (meshes) => meshes.map((mesh) => mesh.layers.isEnabled(HIGHLIGHT_LAYER));
 
-test('highlighted meshes glow and get their own material back when cleared', () => {
+test('highlighted meshes are outlined, keep their material and stay in the picture', () => {
   const { view, material, meshes } = highlightedScene();
   const highlights = new SceneHighlights(view);
+  const outlines = () => view.scene.children.filter((child) => child instanceof HighlightOutline).length;
   assert.equal(highlights.show(['shoulder', 'elbow', 'cup']), 3);
-  for (const mesh of meshes) {
-    assert.notEqual(mesh.material, material);
-    assert.equal(mesh.material.emissive.getHex(), HIGHLIGHT_COLOR);
-    assert.equal(mesh.material.emissiveIntensity, GLOW_INTENSITY);
-  }
-  const boxes = view.scene.children.filter((child) => child instanceof THREE.Box3Helper);
-  assert.equal(boxes.length, 2, 'one box for the arm, one for the cup');
-  assert.deepEqual(boxes[0].box.min.toArray(), [-0.5, -0.5, -0.5]);
-  assert.deepEqual(boxes[0].box.max.toArray(), [2.5, 0.5, 0.5]);
+  assert.deepEqual(outlined(meshes), [true, true, true]);
+  assert.ok(meshes.every((mesh) => mesh.material === material && mesh.layers.isEnabled(0)));
+  assert.equal(outlines(), 1);
   highlights.clear();
-  for (const mesh of meshes) assert.equal(mesh.material, material);
-  assert.deepEqual(view.scene.children.filter((child) => child instanceof THREE.Box3Helper), []);
+  assert.deepEqual(outlined(meshes), [false, false, false]);
+  assert.equal(outlines(), 0);
 });
 
-test('a link\'s glow leaves the links below it as they are', () => {
-  const { view, material, meshes } = highlightedScene();
+test('drawing the outline draws the highlighted meshes alone and leaves renderer and scene as they were', () => {
+  const { view } = highlightedScene();
+  const outline = new HighlightOutline();
+  view.scene.background = new THREE.Color(0x123456);
+  const camera = new THREE.PerspectiveCamera();
+  let shown = 'canvas';
+  const drawn = [];
+  const renderer = {
+    getPixelRatio: () => 2,
+    getDrawingBufferSize: (size) => size.set(640, 480),
+    getRenderTarget: () => shown,
+    setRenderTarget: (target) => { shown = target; },
+    render: (scene) => drawn.push([scene.background.getHex(), camera.layers.mask, shown.width, shown.height]),
+  };
+  outline.onBeforeRender(renderer, view.scene, camera);
+  assert.deepEqual(drawn, [[0x000000, (1 << HIGHLIGHT_LAYER) >>> 0, 640, 480]]);
+  assert.equal(shown, 'canvas');
+  assert.equal(camera.layers.mask, 1);
+  assert.equal(view.scene.background.getHex(), 0x123456);
+  assert.equal(view.scene.overrideMaterial, null);
+});
+
+test('a link\'s outline leaves out the links below it', () => {
+  const { view, meshes } = highlightedScene();
   new SceneHighlights(view).show(['shoulder']);
-  assert.notEqual(meshes[0].material, material);
-  assert.equal(meshes[1].material, material);
+  assert.deepEqual(outlined(meshes), [true, false, false]);
 });
 
 test('a key naming a robot part, as an answer names an arm, lights up the links it alone names', () => {

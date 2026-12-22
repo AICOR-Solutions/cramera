@@ -145,7 +145,7 @@ test('choosing an event lights its objects up and shows its moment', () => {
   const { panel, root, published } = openPanel();
   panel.show(scene(EVENTS));
   entries(root)[3].children[0].click();
-  assert.deepEqual(published, [['highlight', ['k-milk', 'kitchen/table']], ['frame', 30]]);
+  assert.deepEqual(published, [['frame', 30], ['highlight', ['k-milk', 'kitchen/table']]]);
 });
 
 test('the sorts of event are counted and hiding one hides it here and on the timeline', () => {

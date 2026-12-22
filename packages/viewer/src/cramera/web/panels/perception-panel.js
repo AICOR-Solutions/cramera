@@ -3,7 +3,8 @@
  * entry per perception step of the shown recording's plans, or of the live plan: the
  * action it belongs to with its parameters, how it ended, why it failed, and the
  * objects it reported, which light up in the 3D view, and the images of what it saw; a
- * step whose frames are recorded replays its moment.
+ * step whose frames are recorded replays its moment. What the newest step reported lights
+ * up by itself, until the next step starts.
  */
 
 import { LivePlanKey, LivePlanNodeKey, PerceptionImageKey, PerceptionImageSource, PlanNodeKey, ViewerEvent } from '../protocol.js';
@@ -36,6 +37,11 @@ export const IMAGE_SOURCES = {
  * What a step that ended without images says where its images would be.
  */
 export const NO_IMAGES = 'No images were taken.';
+
+/**
+ * The statuses of a step the panel tells apart, as the plan names them.
+ */
+const StepStatus = Object.freeze({ CREATED: 'CREATED', RUNNING: 'RUNNING', SUCCEEDED: 'SUCCEEDED' });
 
 // %% steps
 
@@ -133,6 +139,13 @@ export class PerceptionPanel {
   steps = [];
 
   /**
+   * What the panel lit up by itself, the step and its objects as text to compare: null
+   * for nothing, undefined to publish the next step's objects in any case.
+   * @type {string|null|undefined}
+   */
+  #lit = null;
+
+  /**
    * The list of steps.
    * @type {HTMLElement}
    */
@@ -154,6 +167,7 @@ export class PerceptionPanel {
     this.#list.className = 'perception-steps';
     this.panel.element.append(sources, this.#list);
     this.showSteps([]);
+    bus.subscribe(ViewerEvent.FRAME_CHANGED, (frame) => this.setFrame(frame));
   }
 
   /**
@@ -162,6 +176,7 @@ export class PerceptionPanel {
    * @param {function(string): string} fileUrl The URL of one of the scene's files.
    */
   show(scene, plansKey, fileUrl) {
+    this.#lit = null;
     this.#names = new Map(scene.objects.named().map(({ key, name }) => [key, name]));
     this.showSteps(perceptionSteps(flattened(scene.description[plansKey] ?? []), fileUrl));
   }
@@ -178,6 +193,31 @@ export class PerceptionPanel {
       [PlanNodeKey.IMAGES]: node[LivePlanNodeKey.IMAGES],
     }));
     this.showSteps(perceptionSteps(nodes, imageUrl));
+    this.#lightUp(this.steps.filter((step) => step.status !== StepStatus.CREATED).at(-1));
+  }
+
+  /**
+   * Light up what the step the playback passed last reported; steps without recorded
+   * frames, such as a live plan's, are left as they are.
+   * @param {number} frame The frame shown.
+   */
+  setFrame(frame) {
+    const timed = this.steps.filter((step) => step.start !== null && step.status !== StepStatus.CREATED).sort((one, other) => one.start - other.start);
+    if (timed.length) this.#lightUp(timed.filter((step) => step.start <= frame).at(-1));
+  }
+
+  /**
+   * Light up the objects a step reported in place of those lit up before, once per step
+   * and report, so what people light up meanwhile stays.
+   * @param {PerceptionStep|undefined} step The step, or undefined to light up none.
+   */
+  #lightUp(step) {
+    // a step started again still names what it reported before
+    const perceived = step?.status === StepStatus.SUCCEEDED ? step.perceived : [];
+    const lit = perceived.length ? JSON.stringify([step.identifier, perceived]) : null;
+    if (lit === this.#lit) return;
+    this.#lit = lit;
+    this.#bus.publish(ViewerEvent.ENTITY_HIGHLIGHTED, perceived);
   }
 
   /**
@@ -220,7 +260,10 @@ export class PerceptionPanel {
       replay.type = 'button';
       replay.textContent = '↺ Replay';
       replay.title = 'Show the moment this step ran';
-      replay.addEventListener('click', () => this.#bus.publish(ViewerEvent.FRAME_REQUESTED, step.start));
+      replay.addEventListener('click', () => {
+        this.#lit = undefined;
+        this.#bus.publish(ViewerEvent.FRAME_REQUESTED, step.start);
+      });
       head.append(replay);
     }
     const asked = document.createElement('dl');
@@ -248,7 +291,7 @@ export class PerceptionPanel {
       parts.push(this.#text(document, 'p', 'muted', step.reason ?? NOTHING_REPORTED));
     }
     if (step.reason && step.perceived.length) parts.push(this.#text(document, 'p', 'perception-reason', step.reason));
-    if (step.status !== 'RUNNING' && step.status !== 'CREATED') parts.push(this.#text(document, 'h4', '', 'Saw'), this.#images(document, step));
+    if (step.status !== StepStatus.RUNNING && step.status !== StepStatus.CREATED) parts.push(this.#text(document, 'h4', '', 'Saw'), this.#images(document, step));
     entry.append(...parts);
     return entry;
   }
