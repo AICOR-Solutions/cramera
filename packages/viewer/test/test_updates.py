@@ -516,6 +516,8 @@ def test_a_live_topic_is_null_while_no_publisher_answers(closed_port):
     assert all(topic.read() is None for topic in relay.topics())
 
 
-def test_the_live_world_rests_together():
-    topics = LiveRelay().topics()
-    assert len({id(topic.signal) for topic in topics}) == 1
+def test_the_live_world_rests_together_and_the_perception_pipeline_on_its_own():
+    topics = {topic.name: topic for topic in LiveRelay().topics()}
+    pipeline = topics.pop(f"{TopicPrefix.LIVE}{LiveRoute.PERCEPTION_PIPELINE}")
+    [world] = {id(topic.signal) for topic in topics.values()}
+    assert id(pipeline.signal) != world

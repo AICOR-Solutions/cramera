@@ -546,16 +546,19 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .query-slot .fold-button { margin-left: auto; background: none; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-muted); font: inherit; font-size: 14px; line-height: 1; padding: 4px 8px; cursor: pointer; }
 .query-slot .fold-button:hover { color: var(--text); border-color: var(--accent); }
 
+/* %% the switch between the views of a panel */
+
+.panel-views { display: flex; flex-wrap: wrap; gap: 6px; }
+.panel-views button { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--text-muted); }
+.panel-views button:hover { color: var(--text); border-color: var(--accent); }
+.panel-views button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+
 /* %% knowledge: the questions docked above, then one view at a time behind a switch */
 
 .knowledge-panel:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
 .knowledge-dock[hidden] { display: none; }
 .knowledge-dock .query-slot { flex: none; box-shadow: none; margin: 0; }
 .knowledge-dock .query-slot > .slot-body { max-height: 46vh; }
-.knowledge-switch { display: flex; flex-wrap: wrap; gap: 6px; }
-.knowledge-switch button { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-sunken); color: var(--text-muted); }
-.knowledge-switch button:hover { color: var(--text); border-color: var(--accent); }
-.knowledge-switch button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .knowledge-view { flex: 1 0 auto; min-height: 380px; display: flex; flex-direction: column; min-width: 0; }
 .knowledge-view[hidden] { display: none; }
 .knowledge-view .ontology-bar { margin: 0 0 6px; font-size: 12.5px; color: var(--text-muted); }
@@ -607,6 +610,48 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .graph-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .graph-chips li { display: flex; align-items: center; gap: 4px; }
 .graph-chips .field { font-size: 11px; color: var(--text-faint); }
+
+/* %% a graph drawn as nodes and edges: the statechart, the kinematics, the perception pipeline */
+
+.graph { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.graph[hidden] { display: none; }
+.graph svg { flex: 1; width: 100%; min-height: 260px; cursor: grab; touch-action: none; }
+.graph-controls { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
+.graph-controls button { width: 31px; padding: 6px 0; font-size: 14px; line-height: 1; text-align: center; background: var(--overlay); }
+.graph-controls button:first-child { margin-bottom: 10px; }
+.graph.graph-fullscreen { position: fixed; inset: 0; z-index: 1000; background: var(--page); }
+.graph-edge { stroke: var(--border-strong); fill: none; }
+.graph-edge.type { stroke-dasharray: 4 3; }
+.graph-node { cursor: pointer; }
+.graph-node circle, .graph-node path { stroke: var(--surface-raised); stroke-width: 2; }
+.graph-node text { font: 10px var(--font); fill: var(--text); text-anchor: middle; pointer-events: none; }
+/* a label that would overlap another shows only while its node is hovered or chosen */
+.graph-node text.crowded { display: none; }
+.graph-node:hover text.crowded, .graph-node.selected text.crowded { display: inline; paint-order: stroke; stroke: var(--page); stroke-width: 3px; }
+/* the legend is a row below the drawing, so it never covers a node */
+.graph .legend { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 0; padding: 8px 14px; list-style: none; font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border); }
+.graph .legend:empty { display: none; }
+.graph .legend li::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; background: var(--series-color); }
+.graph-details:empty { display: none; }
+.graph-details h2 { margin: 0 0 4px; }
+.graph-details p { margin: 2px 0; font: 12px var(--mono); overflow-wrap: anywhere; }
+
+.graph { --series-0: #39d5c8; --series-1: #ffb648; --series-2: #b98cff; --series-3: #ff6b8b; --series-4: #5b8cff; --series-5: #facc15; --series-6: #f472b6; --series-7: #4bd38a; }
+:root[data-theme="light"] .graph { --series-0: #0f766e; --series-1: #c2410c; --series-2: #6d28d9; --series-3: #b91c1c; --series-4: #0369a1; --series-5: #a16207; --series-6: #be185d; --series-7: #4d7c0f; }
+.series-0 { --series-color: var(--series-0); } .series-1 { --series-color: var(--series-1); }
+.series-2 { --series-color: var(--series-2); } .series-3 { --series-color: var(--series-3); }
+.series-4 { --series-color: var(--series-4); } .series-5 { --series-color: var(--series-5); }
+.series-6 { --series-color: var(--series-6); } .series-7 { --series-color: var(--series-7); }
+.graph-node circle, .graph-node path { fill: var(--series-color); }
+.graph-node .sign { font: 700 13px var(--font); fill: var(--page); }
+/* what the perception pipeline lights up fades out slowly, so a short tick is still seen */
+.perception-view .graph-node circle, .perception-view .graph-node path { transition: fill 0.3s, stroke 1.5s, stroke-width 1.5s; }
+.perception-view .graph-edge { transition: stroke 1.5s; }
+.graph-node.active circle, .graph-node.active path { stroke: color-mix(in srgb, var(--series-color) 40%, transparent); stroke-width: 9; paint-order: stroke; transition: none; }
+.graph-edge.active { stroke: var(--accent); transition: none; }
+.graph-node.selected circle, .graph-node.selected path { stroke: var(--text); transition: none; }
+/* the lines of a tree pass behind its slanted names */
+.graph-node text.name { text-anchor: start; paint-order: stroke; stroke: var(--page); stroke-width: 3px; }
 
 /* %% perception */
 
@@ -662,8 +707,20 @@ body.scene-page { display: flex; flex-direction: column; overflow: hidden; backg
 .segmind-label { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .segmind-objects { overflow: hidden; font-size: 12px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 
-.perception { display: grid; gap: 8px; align-content: start; }
-.perception > .muted { margin: 0; font-size: 12px; }
+.perception:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.perception-view { display: grid; gap: 8px; align-content: start; }
+.perception-view[hidden] { display: none; }
+/* the tree is as high as its names need, and the panel scrolls */
+.perception-view:has(> .graph:not([hidden])):not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; }
+.perception-view > .graph { flex: none; }
+.perception-view > .graph svg { flex: none; height: auto; max-height: max(var(--graph-height), 36vh); }
+.perception-view > .graph.graph-fullscreen svg { flex: 1; max-height: none; }
+/* beside the switch of the views, so the buttons never cover a name */
+.perception-view > .graph .graph-controls { order: -1; position: static; flex-direction: row; align-self: flex-end; margin-top: -37px; }
+.perception-view > .graph.graph-fullscreen .graph-controls { margin: 12px; }
+.perception-view > .graph .graph-controls button:first-child { margin: 0 10px 0 0; }
+.perception-view > .graph > * { --series-1: var(--text-faint); --series-2: var(--success); --series-3: var(--danger); }
+.perception-view > .muted { margin: 0; font-size: 12px; }
 .perception-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .perception-step { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--text-faint); border-radius: var(--radius); background: var(--surface-sunken); }
 .perception-step[data-status="SUCCEEDED"] { border-left-color: var(--success); }

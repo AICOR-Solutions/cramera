@@ -87,6 +87,7 @@ from cramera_protocol.live_messages import (
     MoveRequest,
     ObjectCatalog,
     ObjectPoses,
+    PerceptionPipeline,
     RecordingSaveRequest,
     RecordingState,
     RecordingStatus,
@@ -191,6 +192,11 @@ class LivePublisher:
     detections: Optional[DetectedEventSource] = None
     """
     The detectors watching the run, when its events are detected.
+    """
+
+    perception_pipeline: Optional[Callable[[], PerceptionPipeline]] = None
+    """
+    Reads the RoboKudo pipeline followed, when ROS and its messages are available.
     """
 
     clock: Callable[[], float] = time.monotonic
@@ -583,6 +589,8 @@ class LivePublisher:
             offered.append(Capability.DETECTED_EVENTS)
         if self.collision_checks.is_watching():
             offered.append(Capability.COLLISION_CHECKS)
+        if self.perception_pipeline is not None:
+            offered.append(Capability.PERCEPTION_PIPELINE)
         return offered
 
     def info(self) -> LiveInfo:
@@ -667,6 +675,14 @@ class LivePublisher:
         if image is None:
             raise UnknownPerceptionImage(key)
         return image
+
+    def current_perception_pipeline(self) -> PerceptionPipeline:
+        """
+        :return: The perception pipeline as its last tick left it, empty without one.
+        """
+        if self.perception_pipeline is None:
+            return PerceptionPipeline()
+        return self.perception_pipeline()
 
     def mesh_file(self, key: str, side: Optional[str]) -> Path:
         """

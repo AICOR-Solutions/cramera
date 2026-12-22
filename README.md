@@ -221,9 +221,9 @@ A running plan is followed from the phone as on the machine: open
 with its default address. The live publisher keeps answering this machine only, so a
 page opened at the network address reads it through the viewer, below `/api/live/`:
 the world, its states, the plan, the statecharts, the recording's status, the
-resolutions, the query steps and the perception images of the publisher at
-`127.0.0.1:8765`, and nothing that changes the run. Stopping and saving the recording
-stay with the machine.
+resolutions, the query steps, the perception images and the RoboKudo pipeline of the
+publisher at `127.0.0.1:8765`, and nothing that changes the run. Stopping and saving the
+recording stay with the machine.
 
 ### Watch a remote server or container
 
