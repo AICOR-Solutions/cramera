@@ -179,13 +179,14 @@ test('a scene offers its ready-made questions, and one runs, reads back, highlig
   presets[0].dispatch('click');
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(calls.at(-1), ['query', 'cell', 'the(entity(robot))', QueryScope.EPISODIC_MEMORY]);
-  assert.deepEqual(highlights, [[], ANSWER[QueryAnswerKey.HIGHLIGHT]]);
+  assert.deepEqual(highlights, [ANSWER[QueryAnswerKey.HIGHLIGHT]]);
   const [reading] = panel.element.findAll((element) => element.className === 'question');
   assert.equal(reading.textContent, ANSWER[QueryAnswerKey.VERBALIZATION][VerbalizationKey.TEXT]);
   const table = panel.element.findAll((element) => element.tagName === 'TABLE')[0];
   table.children[1].children[3].children[0].dispatch('click');
   assert.deepEqual(frames, [12]);
   assert.deepEqual(playback, [true]);
+  assert.deepEqual(highlights, [ANSWER[QueryAnswerKey.HIGHLIGHT], ANSWER[QueryAnswerKey.HIGHLIGHT]]);
 });
 
 test('before anything is asked only the question box says what to do', () => {
